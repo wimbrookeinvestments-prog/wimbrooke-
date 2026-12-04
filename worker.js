@@ -203,7 +203,7 @@ return json({branch,from,to,currencies:Object.values(out).map(g=>({...g,netProfi
  const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);
  await ensureNotificationReads(env);
  const filter=new URL(req.url).searchParams.get("filter")||"all";
- const r=await env.DB.prepare("SELECT a.id,a.staff_id,a.action,a.details,a.created_at,s.full_name,s.branch FROM audit_logs a LEFT JOIN staff s ON s.id=a.staff_id ORDER BY a.created_at DESC LIMIT 500").all();
+ const r=await env.DB.prepare("SELECT a.id,a.staff_id,a.action,a.details,a.created_at,s.full_name AS full_name,s.branch FROM audit_logs a LEFT JOIN staff s ON s.id=a.staff_id ORDER BY a.created_at DESC LIMIT 500").all();
  const rr=await env.DB.prepare("SELECT notification_id FROM notification_reads WHERE user_id=?").bind(u.id).all();
  const readSet=new Set((rr.results||[]).map(x=>String(x.notification_id))),items=[];
  for(const a of (r.results||[])){
@@ -249,4 +249,38 @@ return json({branch,from,to,currencies:Object.values(out).map(g=>({...g,netProfi
  const filtered=items.filter(n=>filter==="unread"?!n.is_read:filter==="urgent"?["high","urgent"].includes(n.severity):filter==="approvals"?["APPROVALS","FINANCE"].includes(n.category):true);
  return json({notifications:filtered.slice(0,100),unreadCount:items.filter(n=>!n.is_read).length});
 }
-if(p==="/api/notifications/read"&&req.method==="POST"){const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);await ensureNotificationReads(env);const d=await body(req)||{};if(d.all===true){await env.DB.prepare("INSERT OR IGNORE INTO notification_reads(notification_id,user_id) SELECT id,? FROM audit_logs").bind(u.id).run();return json({ok:true});}const id=String(d.id||"");if(!id||id.length>100)return json({error:"Valid notification ID required."},400);const found=await env.DB.prepare("SELECT id FROM audit_logs WHERE id=?").bind(id).first();if(!found)return json({error:"Notification not found."},404);await env.DB.prepare("INSERT OR IGNORE INTO notification_reads(notification_id,user_id) VALUES(?,?)").bind(id,u.id).run();return json({ok:true});} return json({error:"Not found."},404);}catch(error){console.error("Wimbrooke API runtime error",error?.stack||error);const detail=String(error?.message||error||"Unknown server error");return json({error:"Server request failed: "+detail,detail},500);}}};
+if(p==="/api/notifications/read"&&req.method==="POST"){
+ const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);
+ await ensureNotificationReads(env);const d=await body(req)||{};
+ const rows=await env.DB.prepare("SELECT a.id,a.staff_id,a.action,a.details,a.created_at,s.branch FROM audit_logs a LEFT JOIN staff s ON s.id=a.staff_id ORDER BY a.created_at DESC LIMIT 500").all();
+ const visible=[];
+ for(const a of rows.results||[]){
+  const action=String(a.action||"");let category="";
+  if(action.indexOf("stock.request.")===0)category="APPROVALS";
+  else if(action.indexOf("accounting.")===0||action.indexOf("payment.")===0)category="FINANCE";
+  else if(action.indexOf("payroll.")===0)category="PAYROLL";
+  else if(action.indexOf("inventory.")===0||action.indexOf("branch.transfer.")===0)category="STOCK";
+  else if(action.indexOf("orders.")===0||action.indexOf("document.")===0)category="ORDERS";
+  else if(action.indexOf("staff.")===0)category="STAFF";
+  else continue;
+  let meta={};try{meta=JSON.parse(a.details||"{}")}catch{}
+  const branch=String(meta.branch||a.branch||"ALL"),transfer=action.indexOf("branch.transfer.")===0;
+  const transferMatch=transfer&&(String(meta.from||"")===String(u.branch||"")||String(meta.to||"")===String(u.branch||""));
+  let ok=u.role==="admin";
+  if(u.role==="worker"){
+   if(action==="stock.request.created")ok=String(a.staff_id||"")===String(u.id);
+   else if(action.indexOf("stock.request.")===0&&meta.requestId){const q=await env.DB.prepare("SELECT requested_by FROM stock_requests WHERE id=?").bind(String(meta.requestId)).first();ok=!!q&&String(q.requested_by)===String(u.id);}
+   else ok=String(a.staff_id||"")===String(u.id)&&(!transfer||transferMatch)&&(branch==="ALL"||branch===String(u.branch||""));
+  }else if(u.role==="manager")ok=(category==="APPROVALS"||category==="STOCK"||category==="ORDERS")&&(transfer?transferMatch:(branch==="ALL"||branch===String(u.branch||"")));
+  else if(u.role==="accountant")ok=(category==="FINANCE"||category==="PAYROLL")&&(branch==="ALL"||branch===String(u.branch||""));
+  if(ok)visible.push(String(a.id));
+ }
+ if(d.all===true){
+  for(const id of visible)await env.DB.prepare("INSERT OR IGNORE INTO notification_reads(notification_id,user_id) VALUES(?,?)").bind(id,u.id).run();
+  return json({ok:true});
+ }
+ const id=String(d.id||"");if(!id||id.length>100)return json({error:"Valid notification ID required."},400);
+ if(!visible.includes(id))return json({error:"Notification not found or not assigned to this account."},404);
+ await env.DB.prepare("INSERT OR IGNORE INTO notification_reads(notification_id,user_id) VALUES(?,?)").bind(id,u.id).run();return json({ok:true});
+}
+ return json({error:"Not found."},404);}catch(error){console.error("Wimbrooke API runtime error",error?.stack||error);const detail=String(error?.message||error||"Unknown server error");return json({error:"Server request failed: "+detail,detail},500);}}};
