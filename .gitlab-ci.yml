@@ -1,0 +1,9 @@
+image: node:22-alpine
+
+stages:
+  - validate
+
+validate-worker:
+  stage: validate
+  script:
+    - node --check worker.js
