@@ -3,7 +3,7 @@ image: node:22-alpine
 stages:
   - validate
 
-validate-worker:
+worker-syntax:
   stage: validate
   script:
     - node --check worker.js
