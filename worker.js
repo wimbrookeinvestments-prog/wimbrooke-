@@ -89,8 +89,20 @@ async function wpBluetoothPrintReceipt(){
    target.setAttribute('style',styles.join(';'));
   });
   clone.style.width=sourceWidth+'px';clone.style.maxWidth='none';clone.style.margin='0';clone.style.boxShadow='none';
+  // Android WebView can mark a canvas as tainted when an <img> (even a data-URL
+  // SVG logo) is nested inside an SVG foreignObject. Inline the logo as vector
+  // markup so the receipt canvas contains no external/image-backed resources.
   const images=Array.from(clone.querySelectorAll('img'));
-  await Promise.all(images.map(img=>img.decode?img.decode().catch(()=>{}):Promise.resolve()));
+  images.forEach(img=>{
+   const svgDoc=new DOMParser().parseFromString(LOGO_SVG,'image/svg+xml');
+   const svgLogo=document.importNode(svgDoc.documentElement,true);
+   const imageStyle=img.getAttribute('style')||'';
+   svgLogo.setAttribute('style',imageStyle+';display:block;');
+   if(img.className)svgLogo.setAttribute('class',img.className);
+   svgLogo.setAttribute('role','img');
+   svgLogo.setAttribute('aria-label',img.getAttribute('alt')||'Wimbrooke logo');
+   img.replaceWith(svgLogo);
+  });
   const sourceHeight=Math.ceil(rect.height),scale=targetWidth/sourceWidth,targetHeight=Math.ceil(sourceHeight*scale);
   if(targetHeight>30000)throw new Error('Receipt is too long for one image print. Please shorten the receipt or use PDF/system printing.');
   clone.setAttribute('xmlns','http://www.w3.org/1999/xhtml');
