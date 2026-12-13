@@ -26,3 +26,14 @@ test("first administrator setup endpoints are present", () => {
   assert.match(worker, /\/api\/setup\/status/);
   assert.match(worker, /\/api\/setup\/admin/);
 });
+
+test("offline sale queue is retained unless the server returns a confirmed receipt", () => {
+  const start = worker.indexOf("function wpSyncPendingCashierSales()");
+  const end = worker.indexOf('window.addEventListener("online"', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const sync = worker.slice(start, end);
+  assert.match(sync, /if\(!d\.sale\)[\s\S]*?continue;/);
+  assert.ok(sync.indexOf("if(!d.sale)") < sync.indexOf("wpSaveCashierOfflineQueue(remainingQueue)"));
+  assert.match(sync, /if\(!wpSaveCashierOfflineQueue\(remainingQueue\)\)[\s\S]*?return;/);
+});
