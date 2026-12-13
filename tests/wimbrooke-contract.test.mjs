@@ -62,3 +62,37 @@ test("admin live refresh starts after the normal successful sign-in flow", () =>
   const loginFlow = html.slice(loginStart, loginEnd);
   assert.match(loginFlow, /startNotificationPolling\(\);\s*startAdminLiveRefresh\(\);\s*checkNetworkStatus\(\);/);
 });
+
+
+test("a confirmed cashier sale advances the shared POS revision used by admin polling", () => {
+  const start = worker.indexOf('if(p==="/api/cashier/sales"&&req.method==="POST")');
+  const end = worker.indexOf('if(p.startsWith("/api/cashier/receipts/")', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /UPDATE app_records SET payload=\?,updated_at=\?/);
+  assert.match(route, /updated_at=\? WHERE record_type=\? AND record_id=\? AND updated_at=\?/);
+  assert.match(route, /return json\(\{ok:true,sale,updatedAt:newStamp\}\)/);
+  assert.match(route, /cashier_sale_idempotency/);
+});
+
+test("admin branch projection reads the same branch stock and wallet data written by cashier sales", () => {
+  const start = worker.indexOf('if(p==="/api/pos/state"&&req.method==="GET")');
+  const end = worker.indexOf('if(p==="/api/pos/state"&&req.method==="PUT")', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /shared\.branchStock\?\.\[b\]/);
+  assert.match(route, /shared\.branchWallets\?\.\[b\]/);
+  assert.match(route, /shared\.branchWalletsByCurrency\?\.\[b\]/);
+  assert.match(route, /return json\(\{state:projected,updatedAt:r\.updated_at/);
+});
+
+test("unverified electronic payments do not increase confirmed branch wallet balances", () => {
+  const start = worker.indexOf('if(p==="/api/cashier/sales"&&req.method==="POST")');
+  const end = worker.indexOf('if(p.startsWith("/api/cashier/receipts/")', start);
+  const route = worker.slice(start, end);
+  assert.match(route, /pendingElectronic&&leg\.mode!==\"CASH\"\)\{\/\* keep electronic funds out of branch balances until verified \*\//);
+  assert.match(route, /paymentVerificationPending:pendingElectronic/);
+  assert.match(route, /PENDING PAYMENT VERIFICATION/);
+});
