@@ -3,37 +3,40 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const htmlMatch = worker.match(/^const HTML = ("(?:\\.|[^"\\\\])*");/);
+assert.ok(htmlMatch, "Worker must embed the POS HTML");
+const html = JSON.parse(htmlMatch[1]);
 
 test("offline cashier sales retain an idempotency key and queue until sync succeeds", () => {
-  assert.match(worker, /clientRequestId/);
-  assert.match(worker, /Idempotency-Key/);
-  assert.match(worker, /wpSyncPendingCashierSales/);
-  assert.match(worker, /Offline sale retained for reconciliation/);
+  assert.match(html, /clientRequestId/);
+  assert.match(html, /Idempotency-Key/);
+  assert.match(html, /wpSyncPendingCashierSales/);
+  assert.match(html, /Offline sale retained for reconciliation/);
 });
 
 test("offline electronic payments are explicitly held for verification", () => {
-  assert.match(worker, /offlinePendingVerification/);
-  assert.match(worker, /PENDING PAYMENT VERIFICATION/);
-  assert.match(worker, /pending-payment-verifications/);
+  assert.match(html, /offlinePendingVerification/);
+  assert.match(html, /PENDING PAYMENT VERIFICATION/);
+  assert.match(html, /pending-payment-verifications/);
 });
 
 test("receipt printing includes the Bluetooth thermal print path", () => {
-  assert.match(worker, /wpBluetoothPrintReceipt/);
-  assert.match(worker, /ESC\/POS/);
+  assert.match(html, /wpBluetoothPrintReceipt/);
+  assert.match(html, /ESC\\/POS/);
 });
 
 test("first administrator setup endpoints are present", () => {
-  assert.match(worker, /\/api\/setup\/status/);
-  assert.match(worker, /\/api\/setup\/admin/);
+  assert.match(html, /\\/api\\/setup\\/status/);
+  assert.match(html, /\\/api\\/setup\\/admin/);
 });
 
 test("offline sale queue is retained unless the server returns a confirmed receipt", () => {
-  const start = worker.indexOf("function wpSyncPendingCashierSales()");
-  const end = worker.indexOf('window.addEventListener("online"', start);
+  const start = html.indexOf("function wpSyncPendingCashierSales()");
+  const end = html.indexOf('window.addEventListener("online"', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
-  const sync = worker.slice(start, end);
-  assert.match(sync, /if\(!d\.sale\)[\s\S]*?continue;/);
+  const sync = html.slice(start, end);
+  assert.match(sync, /if\\(!d\\.sale\\)[\\s\\S]*?continue;/);
   assert.ok(sync.indexOf("if(!d.sale)") < sync.indexOf("wpSaveCashierOfflineQueue(remainingQueue)"));
-  assert.match(sync, /if\(!wpSaveCashierOfflineQueue\(remainingQueue\)\)[\s\S]*?return;/);
+  assert.match(sync, /if\\(!wpSaveCashierOfflineQueue\\(remainingQueue\\)\\)[\\s\\S]*?return;/);
 });
