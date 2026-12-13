@@ -40,3 +40,17 @@ test("offline sale queue is retained unless the server returns a confirmed recei
   assert.ok(sync.indexOf("if(!d.sale)") < sync.indexOf("wpSaveCashierOfflineQueue(remainingQueue)"));
   assert.ok(sync.includes("if(!wpSaveCashierOfflineQueue(remainingQueue))") && sync.includes("queue cleanup failed") && sync.includes("return;"));
 });
+
+test("admin branch revision polling is authenticated and avoids full-state downloads until a change", () => {
+  assert.match(worker, /p===\"\/api\/pos\/revision\"&&req\.method===\"GET\"/);
+  const routeStart = worker.indexOf('if(p==="/api/pos/revision"&&req.method==="GET")');
+  const routeEnd = worker.indexOf('if(p==="/api/pos/state"&&req.method==="GET")', routeStart);
+  assert.notEqual(routeStart, -1);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /sessionUser\(req,env\)/);
+  assert.match(route, /u\.role!==\"admin\"/);
+  assert.match(route, /updated_at/);
+  assert.match(html, /wpRefreshAdminLiveState/);
+  assert.match(html, /wpAdminLiveTimer=setInterval\(\(\)=>wpRefreshAdminLiveState\(\),4000\)/);
+  assert.match(html, /wpSyncPending\|\|wpSyncInProgress\|\|wpSaveTimer/);
+});
