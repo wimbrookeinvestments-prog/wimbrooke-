@@ -96,3 +96,9 @@ test("unverified electronic payments do not increase confirmed branch wallet bal
   assert.match(route, /paymentVerificationPending:pendingElectronic/);
   assert.match(route, /PENDING PAYMENT VERIFICATION/);
 });
+
+test("admin live refresh pauses while a visible modal or dialog is open", () => {
+  assert.match(html, /function wpAdminHasBlockingOverlay\(\)/);
+  assert.match(html, /wpAdminHasFocusedEditor\(\)\|\|wpAdminHasBlockingOverlay\(\)/);
+  assert.match(html, /getClientRects\(\)\.length>0/);
+});
