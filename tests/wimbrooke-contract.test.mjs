@@ -22,12 +22,12 @@ test("offline electronic payments are explicitly held for verification", () => {
 
 test("receipt printing includes the Bluetooth thermal print path", () => {
   assert.match(html, /wpBluetoothPrintReceipt/);
-  assert.match(html, /ESC\\/POS/);
+  assert.ok(html.includes("ESC/POS"));
 });
 
 test("first administrator setup endpoints are present", () => {
-  assert.match(html, /\\/api\\/setup\\/status/);
-  assert.match(html, /\\/api\\/setup\\/admin/);
+  assert.ok(html.includes("/api/setup/status"));
+  assert.ok(html.includes("/api/setup/admin"));
 });
 
 test("offline sale queue is retained unless the server returns a confirmed receipt", () => {
