@@ -7,3 +7,8 @@ worker-syntax:
   stage: validate
   script:
     - node --check worker.js
+
+pos-contract-checks:
+  stage: validate
+  script:
+    - node --test tests/wimbrooke-contract.test.mjs
