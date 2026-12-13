@@ -36,7 +36,7 @@ test("offline sale queue is retained unless the server returns a confirmed recei
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const sync = html.slice(start, end);
-  assert.match(sync, /if\\(!d\\.sale\\)[\\s\\S]*?continue;/);
+  assert.ok(sync.includes("if(!d.sale)") && sync.includes("retaining queue item") && sync.includes("continue;"));
   assert.ok(sync.indexOf("if(!d.sale)") < sync.indexOf("wpSaveCashierOfflineQueue(remainingQueue)"));
-  assert.match(sync, /if\\(!wpSaveCashierOfflineQueue\\(remainingQueue\\)\\)[\\s\\S]*?return;/);
+  assert.ok(sync.includes("if(!wpSaveCashierOfflineQueue(remainingQueue))") && sync.includes("queue cleanup failed") && sync.includes("return;"));
 });
