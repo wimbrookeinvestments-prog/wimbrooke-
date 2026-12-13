@@ -56,9 +56,9 @@ test("admin branch revision polling is authenticated and avoids full-state downl
 });
 
 test("admin live refresh starts after the normal successful sign-in flow", () => {
-  const loginStart = worker.indexOf("async function wpEnterApp(user)");
-  const loginEnd = worker.indexOf("window.wpEnterApp = wpEnterApp", loginStart);
+  const loginStart = html.indexOf("async function wpEnterApp(user)");
+  const loginEnd = html.indexOf("window.wpEnterApp = wpEnterApp", loginStart);
   assert.notEqual(loginStart, -1);
   const loginFlow = html.slice(loginStart, loginEnd);
-  assert.match(loginFlow, /startNotificationPolling\(\);\\n      startAdminLiveRefresh\(\);\\n      checkNetworkStatus\(\);/);
+  assert.match(loginFlow, /startNotificationPolling\(\);\s*startAdminLiveRefresh\(\);\s*checkNetworkStatus\(\);/);
 });
