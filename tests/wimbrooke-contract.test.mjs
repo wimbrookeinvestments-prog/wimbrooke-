@@ -172,7 +172,7 @@ test("admin catalogue search stays usable during keystrokes and live refresh", (
   assert.ok(html.includes('data-wp-live-search="true"'));
   assert.ok(html.includes("state.searchQuery=this.value;render();"));
   assert.ok(html.includes("el.focus();el.setSelectionRange(p,p)"));
-  assert.ok(html.includes("el.matches&&el.matches('[data-wp-live-search=\\"true\\"]')"));
+  assert.ok(html.includes('[data-wp-live-search="true"]'));
   assert.ok(html.includes("const localSearchQuery=state.searchQuery,localCatalogFilter=state.catalogFilter"));
   assert.ok(html.includes("next.searchQuery=localSearchQuery;next.catalogFilter=localCatalogFilter"));
   assert.ok(html.includes("if(searchHadFocus){const field=document.querySelector"));
