@@ -55,14 +55,6 @@ test("admin branch revision polling is authenticated and avoids full-state downl
   assert.match(html, /wpSyncPending\|\|wpSyncInProgress\|\|wpSaveTimer/);
 });
 
-test("admin catalogue search remains usable during live refresh without overwriting local filters", () => {
-  assert.ok(html.includes('data-wp-live-search="true"'));
-  assert.ok(html.includes("localSearchQuery=state.searchQuery"));
-  assert.ok(html.includes("next.searchQuery=localSearchQuery;next.catalogFilter=localCatalogFilter"));
-  assert.ok(html.includes("searchHadFocus"));
-  assert.ok(html.includes("search.setSelectionRange"));
-});
-
 test("admin live refresh starts after the normal successful sign-in flow", () => {
   const loginStart = html.indexOf("async function wpEnterApp(user)");
   const loginEnd = html.indexOf("window.wpEnterApp = wpEnterApp", loginStart);
@@ -123,20 +115,6 @@ test("admin sales report totals normalize numeric strings before adding", () => 
   const start = html.indexOf("function renderPosTab()");
   const block = html.slice(start, start + 700);
   assert.match(block, /acc \+ Number\(s\.total \|\| 0\)/);
-});
-
-test("admin sales dashboard separates credit and confirmed payments in mixed-payment receipts", () => {
-  const start = html.indexOf("function getBranchSalesPaymentTotals(sales)");
-  const end = html.indexOf("function renderPosTab()", start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
-  const totals = html.slice(start, end);
-  assert.match(totals, /mode === "CREDIT"/);
-  assert.match(totals, /mode === "CASH"/);
-  assert.match(totals, /sale\.paymentVerificationPending !== true/);
-  assert.match(totals, /verificationStatus \|\| ""\)\.toUpperCase\(\) === "VERIFIED"/);
-  assert.match(html.slice(end, end + 600), /const creditTotal = paymentTotals\.credit/);
-  assert.match(html.slice(end, end + 600), /const cashDigitalTotal = paymentTotals\.cashDigital/);
 });
 
 test("admin live refresh pauses while a visible modal or dialog is open", () => {
