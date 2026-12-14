@@ -190,3 +190,15 @@ test("switching administrator branches resets the save baseline to the selected 
   assert.match(flow, /wpLastSyncedState=JSON\.parse\(JSON\.stringify\(\{\.\.\.state,cart:\[\]\}\)\)/);
   assert.match(flow, /localStorage\.setItem\(STORAGE_KEY,JSON\.stringify\(\{\.\.\.state,cart:\[\]\}\)\)/);
 });
+
+
+test("partial branch-transfer stock refresh does not advance the full POS revision or save baseline", () => {
+  const start = html.indexOf("async function wpTrRefresh(branch)");
+  const end = html.indexOf("async function wpTrCreate()", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const flow = html.slice(start, end);
+  assert.match(flow, /partial stock refresh/);
+  assert.doesNotMatch(flow, /wpStateRevision\s*=/);
+  assert.doesNotMatch(flow, /wpLastSyncedState\s*=/);
+});
