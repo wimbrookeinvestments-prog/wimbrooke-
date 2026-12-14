@@ -125,6 +125,20 @@ test("admin sales report totals normalize numeric strings before adding", () => 
   assert.match(block, /acc \+ Number\(s\.total \|\| 0\)/);
 });
 
+test("admin sales dashboard separates credit and confirmed payments in mixed-payment receipts", () => {
+  const start = html.indexOf("function getBranchSalesPaymentTotals(sales)");
+  const end = html.indexOf("function renderPosTab()", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const totals = html.slice(start, end);
+  assert.match(totals, /mode === "CREDIT"/);
+  assert.match(totals, /mode === "CASH"/);
+  assert.match(totals, /sale\.paymentVerificationPending !== true/);
+  assert.match(totals, /verificationStatus \|\| ""\)\.toUpperCase\(\) === "VERIFIED"/);
+  assert.match(html.slice(end, end + 600), /const creditTotal = paymentTotals\.credit/);
+  assert.match(html.slice(end, end + 600), /const cashDigitalTotal = paymentTotals\.cashDigital/);
+});
+
 test("admin live refresh pauses while a visible modal or dialog is open", () => {
   assert.match(html, /function wpAdminHasBlockingOverlay\(\)/);
   assert.match(html, /wpAdminHasFocusedEditor\(\)\|\|wpAdminHasBlockingOverlay\(\)/);
