@@ -75,7 +75,7 @@ test("the original POS dashboard virtual-balance and branch-sales panels remain 
   assert.ok(Math.abs(balancePanel - salesPanel) < 12000, "Both summary panels must remain together in the original dashboard area");
   assert.match(html, /Cash\s*\/\s*Digital Sales/);
   assert.match(html, /Credit Sales/);
-  assert.match(html, /Day[\s\S]{0,300}Week[\s\S]{0,300}Month[\s\S]{0,300}Year/);
+  assert.match(html, /DAY[\\s\\S]{0,300}WEEK[\\s\\S]{0,300}MONTH[\\s\\S]{0,300}YEAR/);
 });
 
 test("a confirmed cashier sale advances the shared POS revision used by admin polling", () => {
