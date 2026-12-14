@@ -111,6 +111,12 @@ test("unverified electronic payments do not increase confirmed branch wallet bal
   assert.match(route, /PENDING PAYMENT VERIFICATION/);
 });
 
+test("admin sales report totals normalize numeric strings before adding", () => {
+  const start = html.indexOf("function renderPosTab()");
+  const block = html.slice(start, start + 700);
+  assert.match(block, /acc \+ Number\(s\.total \|\| 0\)/);
+});
+
 test("admin live refresh pauses while a visible modal or dialog is open", () => {
   assert.match(html, /function wpAdminHasBlockingOverlay\(\)/);
   assert.match(html, /wpAdminHasFocusedEditor\(\)\|\|wpAdminHasBlockingOverlay\(\)/);
