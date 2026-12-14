@@ -128,8 +128,8 @@ test("first admin sign-in initializes an empty shared POS workspace when no stat
 });
 
 test("branch inventory is isolated and transfers never fall back to shared catalogue stock", () => {
-  const transferStart = worker.indexOf('if(p==="/api/admin/branch-transfers"&&req.method==="POST")');
-  const transferEnd = worker.indexOf('if(p.startsWith("/api/admin/branch-transfers/")', transferStart);
+  const transferStart = worker.indexOf('if(p==="/api/branch-transfers"&&req.method==="POST")');
+  const transferEnd = worker.indexOf('if(p.startsWith("/api/branch-transfers/")&&req.method==="POST"&&(p.endsWith("/receive")', transferStart);
   assert.notEqual(transferStart, -1, "branch transfer creation route must exist");
   assert.notEqual(transferEnd, -1, "branch transfer decision route must exist");
   const transferRoute = worker.slice(transferStart, transferEnd);
