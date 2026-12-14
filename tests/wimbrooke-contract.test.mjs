@@ -66,10 +66,10 @@ test("admin live refresh starts after the normal successful sign-in flow", () =>
 test("the original POS dashboard virtual-balance and branch-sales panels remain present and in order", () => {
   const balancePanel = html.indexOf("Virtual Payment Mode Balances");
   const salesPanel = html.indexOf("Branch Sales Summary");
-  const catalogue = html.indexOf("Catalog Search & Filter");
+  const catalogue = html.indexOf('placeholder="Search stocks or services..."');
   assert.notEqual(balancePanel, -1, "Virtual Payment Mode Balances panel must remain in the POS dashboard");
   assert.notEqual(salesPanel, -1, "Branch Sales Summary panel must remain in the POS dashboard");
-  assert.notEqual(catalogue, -1, "POS catalogue must remain after the dashboard summaries");
+  assert.notEqual(catalogue, -1, "the original catalogue search must remain after the dashboard summaries");
   assert.ok(balancePanel < catalogue, "Virtual balance panel must stay above the catalogue");
   assert.ok(salesPanel < catalogue, "Branch sales panel must stay above the catalogue");
   assert.ok(Math.abs(balancePanel - salesPanel) < 12000, "Both summary panels must remain together in the original dashboard area");
