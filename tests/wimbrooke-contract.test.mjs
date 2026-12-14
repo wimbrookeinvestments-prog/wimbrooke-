@@ -55,6 +55,14 @@ test("admin branch revision polling is authenticated and avoids full-state downl
   assert.match(html, /wpSyncPending\|\|wpSyncInProgress\|\|wpSaveTimer/);
 });
 
+test("admin catalogue search remains usable during live refresh without overwriting local filters", () => {
+  assert.match(html, /data-wp-live-search=\\?"true\\?"/);
+  assert.match(html, /localSearchQuery=state\\.searchQuery/);
+  assert.match(html, /next\\.searchQuery=localSearchQuery;next\\.catalogFilter=localCatalogFilter/);
+  assert.match(html, /searchHadFocus/);
+  assert.match(html, /search\\.setSelectionRange/);
+});
+
 test("admin live refresh starts after the normal successful sign-in flow", () => {
   const loginStart = html.indexOf("async function wpEnterApp(user)");
   const loginEnd = html.indexOf("window.wpEnterApp = wpEnterApp", loginStart);
