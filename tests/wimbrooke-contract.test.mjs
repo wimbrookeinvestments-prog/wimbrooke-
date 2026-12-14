@@ -178,3 +178,15 @@ test("admin catalogue search stays usable during keystrokes and live refresh", (
   assert.ok(html.includes("if(searchHadFocus){const field=document.querySelector"));
   assert.ok(html.includes("field.setSelectionRange(caret,caret)"));
 });
+
+
+test("switching administrator branches resets the save baseline to the selected branch projection", () => {
+  const start = html.indexOf("async function changeBranch(branch)");
+  const end = html.indexOf("function toggleAdminSidebar()", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const flow = html.slice(start, end);
+  assert.match(flow, /wpStateRevision=data\.updatedAt\|\|null/);
+  assert.match(flow, /wpLastSyncedState=JSON\.parse\(JSON\.stringify\(\{\.\.\.state,cart:\[\]\}\)\)/);
+  assert.match(flow, /localStorage\.setItem\(STORAGE_KEY,JSON\.stringify\(\{\.\.\.state,cart:\[\]\}\)\)/);
+});
