@@ -102,3 +102,13 @@ test("admin live refresh pauses while a visible modal or dialog is open", () => 
   assert.match(html, /wpAdminHasFocusedEditor\(\)\|\|wpAdminHasBlockingOverlay\(\)/);
   assert.match(html, /getClientRects\(\)\.length>0/);
 });
+
+test("first admin sign-in initializes an empty shared POS workspace when no state record exists", () => {
+  const start = html.indexOf("async function wpEnterApp(user)");
+  const end = html.indexOf("window.wpEnterApp = wpEnterApp", start);
+  const flow = html.slice(start, end);
+  assert.match(flow, /response\.status === 409 && user && user\.role === "admin"/);
+  assert.match(flow, /clean\.branches = \["Hwange Branch","Victoria Falls Branch","Bulawayo Branch"\]/);
+  assert.match(flow, /expectedUpdatedAt:null/);
+  assert.match(flow, /Test workspace initialised/);
+});
