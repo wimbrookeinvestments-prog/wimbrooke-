@@ -56,11 +56,11 @@ test("admin branch revision polling is authenticated and avoids full-state downl
 });
 
 test("admin catalogue search remains usable during live refresh without overwriting local filters", () => {
-  assert.match(html, /data-wp-live-search=\\?"true\\?"/);
-  assert.match(html, /localSearchQuery=state\\.searchQuery/);
-  assert.match(html, /next\\.searchQuery=localSearchQuery;next\\.catalogFilter=localCatalogFilter/);
-  assert.match(html, /searchHadFocus/);
-  assert.match(html, /search\\.setSelectionRange/);
+  assert.ok(html.includes('data-wp-live-search="true"'));
+  assert.ok(html.includes("localSearchQuery=state.searchQuery"));
+  assert.ok(html.includes("next.searchQuery=localSearchQuery;next.catalogFilter=localCatalogFilter"));
+  assert.ok(html.includes("searchHadFocus"));
+  assert.ok(html.includes("search.setSelectionRange"));
 });
 
 test("admin live refresh starts after the normal successful sign-in flow", () => {
