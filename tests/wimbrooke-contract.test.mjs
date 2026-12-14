@@ -139,3 +139,17 @@ test("branch inventory is isolated and transfers never fall back to shared catal
   assert.match(worker, /branchStock\[branch\]=branchStock/, "POS state writes must save stock under the selected branch");
   assert.match(worker, /branchStock\[from\]=stock/, "stock transfers must deduct from the sending branch");
 });
+
+test("administrator state saves cannot erase server-recorded cashier sales", () => {
+  const start = worker.indexOf('if(p==="/api/pos/state"&&req.method==="PUT")');
+  const end = worker.indexOf('if(p==="/api/state"', start);
+  const route = worker.slice(start, end);
+  assert.match(route, /baseline=d\.baselineState/);
+  assert.match(route, /next\.sales=Array\.isArray\(old\.sales\)\?old\.sales/);
+  assert.match(route, /acceptBranchValue\("wallets"\)/);
+  assert.match(route, /stockChanged=!current\|\|!!baseline/);
+  assert.match(route, /state:responseState/);
+  assert.match(html, /baselineState\}\)/);
+  assert.match(html, /saved\.state && typeof saved\.state === "object"/);
+});
+
