@@ -159,3 +159,11 @@ test("administrator state saves cannot erase server-recorded cashier sales", () 
   assert.match(html, /saved\.state && typeof saved\.state === "object"/);
 });
 
+
+test("admin catalogue search does not block safe live refresh and keeps its query", async () => {
+  assert.match(worker, /data-wp-live-search/);
+  assert.match(worker, /localSearchQuery=state\\.searchQuery/);
+  assert.match(worker, /next\\.searchQuery=localSearchQuery/);
+  assert.match(worker, /search\\.setSelectionRange\\(searchSelectionStart,searchSelectionEnd\\)/);
+});
+
