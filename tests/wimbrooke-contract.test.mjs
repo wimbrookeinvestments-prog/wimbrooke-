@@ -126,3 +126,16 @@ test("first admin sign-in initializes an empty shared POS workspace when no stat
   assert.match(flow, /expectedUpdatedAt:null/);
   assert.match(flow, /Test workspace initialised/);
 });
+
+test("branch inventory is isolated and transfers never fall back to shared catalogue stock", () => {
+  const transferStart = worker.indexOf('if(p==="/api/admin/branch-transfers"&&req.method==="POST")');
+  const transferEnd = worker.indexOf('if(p.startsWith("/api/admin/branch-transfers/")', transferStart);
+  assert.notEqual(transferStart, -1, "branch transfer creation route must exist");
+  assert.notEqual(transferEnd, -1, "branch transfer decision route must exist");
+  const transferRoute = worker.slice(transferStart, transferEnd);
+  assert.ok(transferRoute.includes('stock[String(item.id)]??0'), "transfer availability must come only from the sending branch inventory");
+  assert.ok(!transferRoute.includes('item.stock'), "shared catalogue stock must never be used as a branch inventory fallback");
+  assert.match(worker, /branchStock\?\.\[b\]/, "POS state reads must project the selected branch stock");
+  assert.match(worker, /branchStock\[branch\]=branchStock/, "POS state writes must save stock under the selected branch");
+  assert.match(worker, /branchStock\[from\]=stock/, "stock transfers must deduct from the sending branch");
+});
