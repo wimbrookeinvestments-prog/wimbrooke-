@@ -159,3 +159,11 @@ test("administrator state saves cannot erase server-recorded cashier sales", () 
   assert.match(html, /saved\.state && typeof saved\.state === "object"/);
 });
 
+test("admin credit sales totals include credit legs in mixed-payment receipts and preserve legacy credit receipts", () => {
+  const start = html.indexOf("function renderPosTab()");
+  const block = html.slice(start, start + 1400);
+  assert.match(block, /payments\.filter\(p => String\(p\.mode \|\| ""\)\.toUpperCase\(\) === "CREDIT"\)/);
+  assert.match(block, /payments\.length \? 0 :/);
+  assert.match(block, /Number\(p\.amount \|\| 0\)/);
+  assert.match(block, /Number\(s\.total \|\| 0\)/);
+});
