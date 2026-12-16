@@ -21,6 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import java.util.UUID
+import com.google.gson.JsonArray
+
+private data class NativeCartLine(val id: String, val name: String, val uom: String, val unitPrice: Double, val qty: Double)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,6 +125,14 @@ private fun NativeHomeScreen(
     var branch by remember(session.token) { mutableStateOf(if (role == "admin") "" else assignedBranch.orEmpty()) }
     var tab by remember(session.token) { mutableStateOf(if (role == "manager") "manager-home" else if (role == "accountant") "accountant-home" else "pos") }
     var menuOpen by remember { mutableStateOf(false) }
+    val cart = remember(session.token) { mutableStateListOf<NativeCartLine>() }
+    var paymentMode by remember { mutableStateOf("CASH") }
+    var currency by remember { mutableStateOf("USD") }
+    var customerName by remember { mutableStateOf("") }
+    var customerPhone by remember { mutableStateOf("") }
+    var checkoutOpen by remember { mutableStateOf(false) }
+    var saleBusy by remember { mutableStateOf(false) }
+    var receiptMessage by remember { mutableStateOf<String?>(null) }
     var branchPicker by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -234,6 +246,61 @@ private fun NativeHomeScreen(
                 }
             )
         }
+
+        if (checkoutOpen) {
+            val total = cart.sumOf { it.qty * it.unitPrice }
+            AlertDialog(onDismissRequest = { if (!saleBusy) checkoutOpen = false },
+                title = { Text("Payment Confirmation") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Total: " + currency + " " + "%.2f".format(total), fontWeight = FontWeight.Bold)
+                        OutlinedTextField(customerName, { customerName = it }, label = { Text("Customer name") }, singleLine = true)
+                        OutlinedTextField(customerPhone, { customerPhone = it }, label = { Text("Customer phone (optional)") }, singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("USD", "ZiG").forEach { c -> FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c) }) }
+                        }
+                        Text("Payment mode", fontWeight = FontWeight.Bold)
+                        listOf("CASH", "ECOCASH", "BANK / SWIPE", "DIRECT DEPOSIT", "CREDIT").forEach { mode ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = paymentMode == mode, onClick = { paymentMode = mode })
+                                Text(mode)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = !saleBusy && cart.isNotEmpty(), onClick = {
+                        scope.launch {
+                            saleBusy = true
+                            try {
+                                val body = com.google.gson.JsonObject()
+                                val lines = JsonArray()
+                                cart.forEach { line ->
+                                    val row = com.google.gson.JsonObject()
+                                    row.addProperty("id", line.id); row.addProperty("qty", line.qty); lines.add(row)
+                                }
+                                val payments = JsonArray()
+                                val leg = com.google.gson.JsonObject()
+                                leg.addProperty("mode", paymentMode); leg.addProperty("amount", total); payments.add(leg)
+                                body.add("lines", lines); body.add("payments", payments)
+                                body.addProperty("currency", currency); body.addProperty("customerName", customerName)
+                                body.addProperty("customerPhone", customerPhone); body.addProperty("docType", "CASH RECEIPT")
+                                val response = WimbrookeRepository.createCashierSale(session, UUID.randomUUID().toString(), body)
+                                val sale = response.getAsJsonObject("sale")
+                                val receiptId = sale?.get("id")?.asString ?: "Saved"
+                                cart.clear(); customerName = ""; customerPhone = ""; checkoutOpen = false
+                                receiptMessage = "Sale " + receiptId + " saved. Receipt printing is the next native cashier step."
+                                refreshState()
+                            } catch (e: Exception) {
+                                error = e.message ?: "Sale could not be completed."
+                            } finally { saleBusy = false }
+                        }
+                    }) { Text(if (saleBusy) "Saving…" else "Verify Payment & Save Sale") }
+                },
+                dismissButton = { TextButton(enabled = !saleBusy, onClick = { checkoutOpen = false }) { Text("Cancel") } }
+            )
+        }
+
         if (branchPicker) {
             AlertDialog(
                 onDismissRequest = { branchPicker = false },
@@ -281,6 +348,7 @@ private fun NativeHomeScreen(
                     }
                     tab == "pos" -> {
                         Text("POS & Catalogue", style = MaterialTheme.typography.titleLarge, color = ProductionUi.black, fontWeight = FontWeight.ExtraBold)
+                        receiptMessage?.let { msg -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(msg, color = ProductionUi.blue); TextButton(onClick = { receiptMessage = null }) { Text("Dismiss") } } } }
                         Text("Live catalogue • " + catalogue.size + " configured items", color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             value = catalogueQuery,
@@ -290,13 +358,45 @@ private fun NativeHomeScreen(
                             placeholder = { Text("Search catalogue") },
                             label = { Text("Search items") }
                         )
+
+                        if (role != "admin") {
+                            Card(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Current sale · " + cart.size + " item(s)", fontWeight = FontWeight.Bold)
+                                        Text("%.2f".format(cart.sumOf { it.qty * it.unitPrice }), color = ProductionUi.blue, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    cart.forEachIndexed { index, line ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(line.name, fontWeight = FontWeight.Bold)
+                                                Text(line.qty.toString() + " " + line.uom + " × " + line.unitPrice, color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            TextButton(onClick = { if (line.qty <= 1) cart.removeAt(index) else cart[index] = line.copy(qty = line.qty - 1) }) { Text("−") }
+                                            TextButton(onClick = { cart[index] = line.copy(qty = line.qty + 1) }) { Text("+") }
+                                        }
+                                    }
+                                    Button(onClick = { checkoutOpen = true }, enabled = cart.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                                        Text("Checkout · " + "%.2f".format(cart.sumOf { it.qty * it.unitPrice }))
+                                    }
+                                }
+                            }
+                        }
+
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                             items(visibleCatalogue) { item ->
                                 val itemName = item.get("name")?.takeUnless { it.isJsonNull }?.asString ?: "Item"
                                 val type = item.get("type")?.takeUnless { it.isJsonNull }?.asString ?: "ITEM"
                                 val unit = item.get("uom")?.takeUnless { it.isJsonNull }?.asString ?: "each"
                                 val price = item.get("price")?.takeUnless { it.isJsonNull }?.toString() ?: "0"
-                                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                                Card(Modifier.fillMaxWidth().clickable {
+                                    val id = item.get("id")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+                                    if (id.isNotBlank()) {
+                                        val existing = cart.indexOfFirst { it.id == id }
+                                        if (existing >= 0) cart[existing] = cart[existing].copy(qty = cart[existing].qty + 1.0)
+                                        else cart.add(NativeCartLine(id, itemName, unit, item.get("price")?.takeUnless { it.isJsonNull }?.asDouble ?: 0.0, 1.0))
+                                    }
+                                }, shape = RoundedCornerShape(12.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(Modifier.weight(1f)) {
                                             Text(type, color = ProductionUi.blue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
