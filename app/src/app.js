@@ -54,7 +54,7 @@ function renderBusinessContacts() {
   const suppliers=contactRecords.suppliers||[];
   const customerRows=customers.length?customers.map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||"Unnamed customer")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">No customer records are cached for this branch yet.</p>';
   const supplierContent=suppliers.length?suppliers.slice(0,50).map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||row.company||"Unnamed supplier")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">Supplier records are not provided to this cashier account. An authorised management role is required to access the supplier directory.</p>';
-  return `<section class="status-panel"><div class="panel-title"><h3>Customer & supplier records</h3><span class="source-tag">${contactRecords.source==="device"?"Device cache":"Cached workspace"}</span></div>
+  return `<section class="status-panel contacts-panel"><div class="panel-title"><h3>Customer & supplier records</h3><span class="source-tag">${contactRecords.source==="device"?"Device cache":"Cached workspace"}</span></div>
     <label for="customer-search">Find customer</label><input id="customer-search" placeholder="Search name, phone or ID" autocomplete="off">
     <div id="customer-record-list">${customerRows}</div>
     <details><summary>Supplier directory</summary><div>${supplierContent}</div></details>
@@ -66,6 +66,13 @@ function bindBusinessContacts() {
     const rows=findCustomers(contactRecords.customers,event.target.value);
     document.querySelector("#customer-record-list").innerHTML=rows.length?rows.map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||"Unnamed customer")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">No matching customers.</p>';
   });
+}
+async function refreshContactRecords() {
+  if(!currentSession || !navigator.onLine) return;
+  currentWorkspace=await loadPosWorkspace(currentSession);
+  contactRecords=await cacheBusinessContacts(currentSession,currentWorkspace);
+  const panel=document.querySelector(".contacts-panel");
+  if(panel){panel.outerHTML=renderBusinessContacts();bindBusinessContacts();}
 }
 function renderNotifications() {
   const unread = notificationItems.filter(item => item && !item.is_read).length;
@@ -318,7 +325,7 @@ async function enterWorkspace(session) {
   if (navigator.onLine && session.user.role === "worker") {
     const results = await syncCashierSales(currentWorkspace, session.token);
     const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
-    if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); await renderPending(); }
+    if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); await refreshContactRecords(); await renderPending(); }
   }
 }
 form.addEventListener("submit", async event => {
@@ -337,7 +344,7 @@ window.addEventListener("online", async () => {
   if (currentSession?.user.role === "worker" && currentWorkspace) {
     const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
     const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
-    if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); document.querySelector("#sync-state")?.replaceChildren("Synced"); await renderPending(); }
+    if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); document.querySelector("#sync-state")?.replaceChildren("Synced"); await refreshContactRecords(); await renderPending(); }
   }
 });
 window.addEventListener("offline", updateConnection);
