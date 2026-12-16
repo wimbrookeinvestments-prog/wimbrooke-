@@ -93,7 +93,8 @@ function bindCashier() {
   function drawCart() {
     cartEl.innerHTML = cart.length ? cart.map((line, index) => {
       const item = itemById.get(String(line.id));
-      return `<div class="cart-line"><span>${escapeHtml(item?.name)} × ${line.qty}</span><strong>${format(Number(item?.price || 0) * line.qty * (currency.value === "ZiG" ? Number(currentWorkspace.state.exchangeRateZiGPerUSD || currentWorkspace.state.currencySettings?.exchangeRateZiGPerUSD) : 1))}</strong><button type="button" data-remove="${index}" class="remove-line">Remove</button></div>`;
+      const rate = currency.value === "ZiG" ? Number(currentWorkspace.state.exchangeRateZiGPerUSD || currentWorkspace.state.currencySettings?.exchangeRateZiGPerUSD) : 1;
+      return `<div class="cart-line"><span>${escapeHtml(item?.name)} × ${line.qty}</span><strong>${format(Number(item?.price || 0) * line.qty * rate)}</strong><button type="button" data-remove="${index}" class="remove-line">Remove</button></div>`;
     }).join("") : '<p class="muted">No items in this sale.</p>';
     totalEl.textContent = `Total: ${currency.value} ${format(total())}`;
     paymentAmount.value = format(total());
@@ -114,19 +115,14 @@ function bindCashier() {
   });
   currency.addEventListener("change", drawCart);
   paymentMode.addEventListener("change", () => {
-    if (paymentMode.value === "CREDIT" && !document.querySelector("#customer-name").value.trim()) {
-      document.querySelector("#customer-name").focus();
-    }
+    if (paymentMode.value === "CREDIT" && !document.querySelector("#customer-name").value.trim()) document.querySelector("#customer-name").focus();
   });
   document.querySelector("#complete-sale").addEventListener("click", async () => {
+    const button = document.querySelector("#complete-sale");
+    button.disabled = true;
     try {
-      if (paymentMode.value !== "CASH" && paymentMode.value !== "CREDIT") {
-        // Electronic payments are recorded as pending verification when replayed online.
-        // The cashier must not be told the payment has been verified offline.
-      }
       const draft = createSaleDraft({
-        workspace: currentWorkspace,
-        lines: cart,
+        workspace: currentWorkspace, lines: cart,
         payments: [{ mode: paymentMode.value, amount: Number(paymentAmount.value) }],
         customerName: document.querySelector("#customer-name").value,
         customerPhone: document.querySelector("#customer-phone").value,
@@ -137,12 +133,23 @@ function bindCashier() {
       document.querySelector("#customer-name").value = "";
       document.querySelector("#customer-phone").value = "";
       await renderPending();
-      alert("Sale saved as a provisional receipt on this device. It is not yet a server-confirmed receipt.");
       if (navigator.onLine) {
         const results = await syncCashierSales(currentWorkspace, currentSession.token);
-        if (results.some(x => x.status === "synced")) await renderPending();
+        const confirmed = results.filter(x => x.status === "synced").map(x => x.sale.id);
+        if (confirmed.length) {
+          document.querySelector("#sync-state").textContent = "Server confirmed";
+          alert(`Sale confirmed by the server. Receipt: ${confirmed.join(", ")}`);
+        } else {
+          document.querySelector("#sync-state").textContent = "Awaiting sync";
+          alert("Sale is safely saved on this device as a provisional receipt. The server has not confirmed it yet.");
+        }
+      } else {
+        document.querySelector("#sync-state").textContent = "Offline · queued";
+        alert("Sale saved on this device as a provisional receipt. It will sync automatically when the connection returns.");
       }
+      await renderPending();
     } catch (error) { alert(error.message || "Could not save this sale."); }
+    finally { button.disabled = false; }
   });
   drawCart();
   renderPending();
@@ -175,18 +182,17 @@ form.addEventListener("submit", async event => {
     const session = await signIn(document.querySelector("#identifier").value, document.querySelector("#password").value);
     document.querySelector("#password").value = "";
     await enterWorkspace(session);
-  } catch (error) {
-    message.textContent = error.message || "Sign-in failed.";
-  } finally {
-    signInButton.disabled = false;
-    signInButton.textContent = "Sign in";
-  }
+  } catch (error) { message.textContent = error.message || "Sign-in failed."; }
+  finally { signInButton.disabled = false; signInButton.textContent = "Sign in"; }
 });
 window.addEventListener("online", async () => {
   updateConnection();
   if (currentSession?.user.role === "worker" && currentWorkspace) {
     const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
-    if (results.some(x => x.status === "synced")) await renderPending();
+    if (results.some(x => x.status === "synced")) {
+      document.querySelector("#sync-state")?.replaceChildren("Synced");
+      await renderPending();
+    }
   }
 });
 window.addEventListener("offline", updateConnection);
