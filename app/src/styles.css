@@ -19,3 +19,12 @@ button{border:0;border-radius:10px;padding:13px 16px;background:#263dff;color:wh
 .receipt-warning,.receipt-confirmed{text-align:center;font-weight:bold;border:1px solid #333;padding:9px;margin-top:16px}.receipt-warning{background:#fff5e6}
 footer{padding:18px 24px;border-top:1px solid #edf0f5;color:#778197;font-size:12px}[hidden]{display:none!important}
 @media(max-width:600px){body{padding:0}.app-frame{min-height:100vh;border:0;border-radius:0}.app-header{padding:14px}.connection-status{max-width:100px}.sale-entry,.sale-fields{grid-template-columns:1fr}.workspace-heading{align-items:flex-start;flex-direction:column}.cashier-panel{padding:14px}}
+
+
+.dashboard-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;padding:14px 16px;border:1px solid var(--border,#d9dee7);border-radius:14px;background:var(--panel,#fff)}
+.dashboard-nav>div{display:flex;flex-wrap:wrap;gap:8px}
+.dashboard-nav a{display:inline-flex;align-items:center;padding:8px 11px;border:1px solid var(--border,#d9dee7);border-radius:999px;color:inherit;text-decoration:none;font-size:.9rem}
+.dashboard-nav a:focus-visible,.dashboard-nav a:hover{outline:2px solid currentColor;outline-offset:2px}
+#admin-pos-catalogue{scroll-margin-top:16px}
+#admin-selected-branch{max-width:100%;min-height:42px}
+@media(max-width:640px){.dashboard-nav{align-items:flex-start;flex-direction:column}.dashboard-nav>div{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-nav a{justify-content:center;text-align:center}}
