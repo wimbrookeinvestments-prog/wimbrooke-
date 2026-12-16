@@ -336,7 +336,7 @@ private fun NativeHomeScreen(
                                         if (networkError !is java.io.IOException) throw networkError
                                         leg.addProperty("offlinePendingVerification", true)
                                         leg.addProperty("verificationStatus", "PENDING")
-                                        WimbrookeRepository.queueOfflineSale(requestId, body)
+                                        WimbrookeRepository.queueOfflineSale(requestId, session.user.get("id")?.takeUnless { it.isJsonNull }?.asString.orEmpty(), body)
                                         pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
                                         receiptId = "OFFLINE-" + requestId.take(8).uppercase()
                                     }
