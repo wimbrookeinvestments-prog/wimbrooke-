@@ -24,6 +24,7 @@ let operationDrafts = [];
 let orderPaymentData = {orders:[],vouchers:[],drafts:[],source:"empty",error:""};
 let accountingData={snapshot:null,drafts:[],activity:[],error:"",source:"not loaded"};
 let staffData={staff:[],activity:[],error:"",source:"not loaded"};
+let approvalData={requests:[],transfers:[],error:""};
 let payrollResult=null;
 let contactRecords = {customers:[],suppliers:[],source:"empty"};
 
@@ -70,7 +71,8 @@ function bindApprovals(){
  document.querySelectorAll("[data-stock-decision]").forEach(btn=>btn.addEventListener("click",async()=>{const note=prompt("Optional management note:")||"";try{const r=await fetch("/api/admin/stock-requests/"+encodeURIComponent(btn.dataset.stockId),{method:"PATCH",headers:{"Content-Type":"application/json",Authorization:"Bearer "+currentSession.token},body:JSON.stringify({status:btn.dataset.stockDecision,managementNote:note})});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Stock request update failed.");await refreshApprovals();}catch(e){alert(e.message);}}));
  document.querySelectorAll("[data-transfer-action]").forEach(btn=>btn.addEventListener("click",async()=>{let body={};if(btn.dataset.transferAction==="reject"){const reason=prompt("Enter the reason for rejecting this transfer:");if(reason===null)return;if(!reason.trim()||reason.trim().length>500)return alert("A rejection reason of 1–500 characters is required.");body.reason=reason.trim();}if(!confirm(btn.dataset.transferAction==="receive"?"Confirm that this stock has arrived at the receiving branch?":"Reject this transfer and return its stock to the sending branch?"))return;try{const r=await fetch("/api/branch-transfers/"+encodeURIComponent(btn.dataset.transferId)+"/"+btn.dataset.transferAction,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+currentSession.token},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Transfer action failed.");await refreshApprovals();}catch(e){alert(e.message);}}));
 }
-\nfunction renderWorkspace() {
+
+function renderWorkspace() {
   const user = currentSession.user;
   const adminBranchPicker = user.role === "admin" ? renderAdminBranchPicker(currentWorkspace.state) : "";
   const dashboardNav = renderRoleDashboardNav(user.role);
@@ -87,7 +89,8 @@ function bindApprovals(){
     ${renderBusinessContacts()}
     ${renderOrdersPayments(user, currentWorkspace.state)}
     ${renderAccounting(user)}
-    ${renderStaffAndPayroll(user)}\n    ${renderApprovals(user)}
+    ${renderStaffAndPayroll(user)}
+    ${renderApprovals(user)}
     ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : ""}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
@@ -95,7 +98,8 @@ function bindApprovals(){
   bindBusinessContacts();
   bindOrdersPayments();
   bindAccounting();
-  bindStaffAndPayroll();\n  bindApprovals();
+  bindStaffAndPayroll();
+  bindApprovals();
   if (isCashier) { bindCashier(); bindOfflineOperations(); }
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
@@ -477,6 +481,7 @@ async function enterWorkspace(session) {
   renderWorkspace();
   await refreshOrdersPayments();
   await refreshManagementPanels();
+  if (["admin","manager","accountant"].includes(session.user.role)) await refreshApprovals().catch(error=>{approvalData.error=error.message||"Approval data unavailable.";renderWorkspace();});
   if (navigator.onLine) await syncNotificationReads(session).catch(() => {});
   if (navigator.onLine && session.user.role === "worker") {
     const results = await syncCashierSales(currentWorkspace, session.token);
