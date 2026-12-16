@@ -248,7 +248,10 @@ private fun NativeHomeScreen(
         }
 
         if (checkoutOpen) {
-            val total = cart.sumOf { it.qty * it.unitPrice }
+            val totalUsd = cart.sumOf { it.qty * it.unitPrice }
+            val exchangeRate = posState?.get("exchangeRateZiGPerUSD")?.takeUnless { it.isJsonNull }?.asDouble
+                ?: posState?.getAsJsonObject("currencySettings")?.get("exchangeRateZiGPerUSD")?.takeUnless { it.isJsonNull }?.asDouble ?: 50.0
+            val total = if (currency == "ZiG") totalUsd * exchangeRate else totalUsd
             AlertDialog(onDismissRequest = { if (!saleBusy) checkoutOpen = false },
                 title = { Text("Payment Confirmation") },
                 text = {
