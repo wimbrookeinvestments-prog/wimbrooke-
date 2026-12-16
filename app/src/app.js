@@ -1,7 +1,7 @@
 import { signIn, verifySavedSession, signOut } from "./core/session.js";
 import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
-import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
+import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
@@ -111,6 +111,14 @@ function renderOfflineOperations() {
     <label for="stock-reason">Reason</label><input id="stock-reason" maxlength="500">
     <button type="submit">Save stock request draft</button></form>
     <h4>Request history</h4><div>${requests}</div>
+    <h3>Supplier payment request</h3><form id="supplier-payment-form">
+    <label for="payment-payee">Supplier / payee</label><input id="payment-payee" required maxlength="160">
+    <label for="payment-reference">Reference / PO number</label><input id="payment-reference" maxlength="100">
+    <label for="payment-request-amount">Amount</label><input id="payment-request-amount" type="number" min="0.01" step="0.01" required>
+    <label for="payment-request-currency">Currency</label><select id="payment-request-currency"><option>USD</option><option>ZWG</option></select>
+    <label for="payment-request-mode">Payment method requested</label><select id="payment-request-mode"><option>CASH</option><option>BANK / SWIPE</option><option>ECOCASH</option></select>
+    <label for="payment-request-note">Note</label><input id="payment-request-note" maxlength="500">
+    <button type="submit">Save payment request draft</button></form>
     <h3>Branch transfer history</h3><div>${transfers}</div>
     <h3>Offline drafts</h3><div id="operation-drafts">${drafts}</div>
     <p class="muted">Drafts are not submitted or approved. Submit online explicitly.</p></section>`;
@@ -131,6 +139,14 @@ function bindOfflineOperations() {
       alert("Saved on this device. It has not been sent to management.");
     } catch (error) { alert(error.message || "Could not save draft."); }
   });
+  document.querySelector("#supplier-payment-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      await createPaymentRequestDraft(currentSession,{payee:document.querySelector("#payment-payee").value,reference:document.querySelector("#payment-reference").value,amount:document.querySelector("#payment-request-amount").value,currency:document.querySelector("#payment-request-currency").value,mode:document.querySelector("#payment-request-mode").value,note:document.querySelector("#payment-request-note").value});
+      operationDrafts=await listOperationDrafts(currentSession); renderWorkspace();
+      alert("Saved locally. No money has been paid and management has not yet received this request.");
+    } catch(error) { alert(error.message || "Could not save payment request draft."); }
+  });
   document.querySelectorAll("[data-submit-draft]").forEach(button => button.addEventListener("click", async () => {
     button.disabled = true;
     try {
@@ -139,7 +155,7 @@ function bindOfflineOperations() {
       stockRequests = (await loadStockRequests(currentSession)).items;
       transferRecords = (await loadBranchTransfers(currentSession)).items;
       renderWorkspace();
-      alert(response.request ? "Stock request submitted: " + response.request.id : "Branch transfer submitted: " + response.transfer.id);
+      alert(response.request ? "Stock request submitted: " + response.request.id : response.transfer ? "Branch transfer submitted: " + response.transfer.id : "Supplier payment request submitted for authorization: " + response.voucher.id);
     } catch (error) { alert(error.message || "Draft submission failed. Keep the draft and retry only after checking server status."); button.disabled = false; }
   }));
 }
