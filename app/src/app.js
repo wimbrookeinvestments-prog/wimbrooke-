@@ -36,14 +36,18 @@ function showLogin(text = "") {
   currentSession = null; currentWorkspace = null;
   workspacePanel.hidden = true; form.hidden = false; message.textContent = text;
 }
-function renderWorkspace() {
+function renderAdminBranchPicker(state) {\n  const branches=(state.branches||[]).map(x=>typeof x==="string"?x:(x.name||x.branch||x.id)).filter(Boolean);\n  const selected=state.activeBranch||currentWorkspace.user.branch||"";\n  return `<section class="status-panel" id="admin-branch-picker"><div class="panel-title"><h3>Select Branch</h3><span class="source-tag">Administrator</span></div><label for="admin-selected-branch">Working branch</label><select id="admin-selected-branch"><option value="">Choose a branch</option>${branches.map(name=>`<option value="${escapeHtml(name)}" ${name===selected?"selected":""}>${escapeHtml(name)}</option>`).join("")}</select><p class="muted">Choose the branch before opening the POS catalogue and branch operations.</p></section>`;\n}\nfunction renderRoleDashboardNav(role) {\n const links=role==="admin"?[["admin-branch-picker","Select Branch"],["accounting-panel","Accounting & Finance"],["staff-payroll-panel","Staff & Payroll"],["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="manager"?[["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="accountant"?[["staff-payroll-panel","Payroll"],["orders-payments-panel","Payment Vouchers"]]:[["cashier-panel","POS Catalogue"],["orders-payments-panel","Payment Requests"]];\n return `<nav class="dashboard-nav" aria-label="Workspace sections"><strong>${escapeHtml(role)} dashboard</strong><div>${links.map(([id,label])=>`<a href="#${id}">${label}</a>`).join("")}</div></nav>`;\n}\nfunction renderWorkspace() {
   const user = currentSession.user;
+  const adminBranchPicker = user.role === "admin" ? renderAdminBranchPicker(currentWorkspace.state) : "";
+  const dashboardNav = renderRoleDashboardNav(user.role);
   const isCashier = user.role === "worker";
   const items = currentWorkspace.state.items || [];
   workspaceView.innerHTML = `
     <div class="workspace-heading"><div><span class="eyebrow">SIGNED-IN WORKSPACE</span><h2>${escapeHtml(user.fullName || user.username)}</h2>
     <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
+    ${adminBranchPicker}
+    ${dashboardNav}
     ${renderNotifications()}
     ${renderBusinessContacts()}
     ${renderOrdersPayments(user, currentWorkspace.state)}
@@ -52,6 +56,7 @@ function renderWorkspace() {
     ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : ""}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
+  document.querySelector("#admin-selected-branch")?.addEventListener("change", async event => { const branch=event.target.value; if(!branch)return; try { currentWorkspace=await loadPosWorkspace(currentSession,branch); contactRecords=await cacheBusinessContacts(currentSession,currentWorkspace); orderPaymentData={...orderPaymentData,source:"loading"}; renderWorkspace(); await refreshOrdersPayments(); await refreshManagementPanels(); } catch(error){alert(error.message||"Could not load selected branch.");} });
   bindBusinessContacts();
   bindOrdersPayments();
   bindAccounting();
@@ -218,7 +223,7 @@ function renderCashier(items) {
   const options = items.filter(x => x && x.active !== false && x.saleable !== false && x.internalUse !== true)
     .map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${Number(item.price || 0).toFixed(2)} · stock ${Number(item.stock || 0)}</option>`).join("");
   return `
-    <section class="cashier-panel">
+    <section class="cashier-panel" id="cashier-panel">
       <div class="panel-title"><h3>Cashier · POS Catalogue</h3><span id="sync-state" class="source-tag">Ready</span></div>
       <div class="sale-entry"><label for="item-select">Catalogue item</label><select id="item-select"><option value="">Choose an item</option>${options}</select>
       <label for="item-qty">Quantity</label><input id="item-qty" type="number" min="0.01" step="0.01" value="1"><button id="add-item" type="button">Add to sale</button></div>
