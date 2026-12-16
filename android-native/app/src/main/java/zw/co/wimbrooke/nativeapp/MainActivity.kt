@@ -129,6 +129,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
     busy=true
@@ -344,6 +345,73 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
   Text("Native production authentication is connected. These module entries are navigation placeholders; the production data screens and workflows are not complete yet.",color=Color(0xFF8491A8),fontSize=12.sp)
  }
 }
+private data class StockRequestRow(val id:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val status:String)
+
+private suspend fun loadCashierStockRequests(token:String):List<StockRequestRow> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/stock-requests").header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val array=JSONObject(raw).optJSONArray("requests") ?: org.json.JSONArray()
+  (0 until array.length()).mapNotNull { i ->
+   val o=array.optJSONObject(i) ?: return@mapNotNull null
+   StockRequestRow(o.optString("id"),o.optString("item_name",o.optString("itemName")),o.optDouble("quantity"),o.optString("unit","each"),o.optString("priority","NORMAL"),o.optString("status","PENDING"))
+  }
+ }
+}
+
+private suspend fun createCashierStockRequest(token:String,itemName:String,quantity:Double,unit:String,priority:String,reason:String) = withContext(Dispatchers.IO) {
+ val body=JSONObject().put("itemName",itemName.trim()).put("quantity",quantity).put("unit",unit.trim().ifBlank{"each"}).put("priority",priority).put("reason",reason.trim()).toString().toRequestBody(jsonType)
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/stock-requests").header("Authorization","Bearer "+token).post(body).build()
+ request(req) { raw -> JSONObject(raw) }
+}
+
+@Composable
+private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit) {
+ val scope= rememberCoroutineScope()
+ var rows by remember { mutableStateOf<List<StockRequestRow>>(emptyList()) }
+ var itemName by remember { mutableStateOf("") }
+ var quantity by remember { mutableStateOf("1") }
+ var unit by remember { mutableStateOf("each") }
+ var priority by remember { mutableStateOf("NORMAL") }
+ var reason by remember { mutableStateOf("") }
+ var busy by remember { mutableStateOf(false) }
+ var message by remember { mutableStateOf("Your requests are linked to your assigned branch.") }
+ fun refresh() { scope.launch { busy=true; try { rows=loadCashierStockRequests(token); message="Requests updated." } catch(e:Exception) { message=e.message ?: "Could not load requests." } finally { busy=false } } }
+ LaunchedEffect(token) { refresh() }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(14.dp))
+  OutlinedTextField(itemName,{itemName=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Item name")})
+  Spacer(Modifier.height(8.dp))
+  OutlinedTextField(quantity,{quantity=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+  Spacer(Modifier.height(8.dp))
+  OutlinedTextField(unit,{unit=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Unit (e.g. each, box, kg)")})
+  Spacer(Modifier.height(8.dp))
+  Text("Priority",color=Color(0xFFB8C2D4),fontSize=12.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("NORMAL","HIGH","URGENT").forEach { p -> FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)}) } }
+  OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Reason (optional)")},minLines=2)
+  Spacer(Modifier.height(10.dp))
+  Button(onClick={
+   val qty=quantity.toDoubleOrNull()
+   if(itemName.trim().length<2 || qty==null || !qty.isFinite() || qty<=0.0 || qty>1000000.0) message="Enter an item name and a valid quantity."
+   else scope.launch { busy=true; try { createCashierStockRequest(token,itemName,qty,unit,priority,reason); itemName="";quantity="1";reason="";rows=loadCashierStockRequests(token);message="Stock request submitted. Awaiting management action." } catch(e:Exception) { message=e.message ?: "Request could not be submitted." } finally { busy=false } }
+  },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SUBMIT STOCK REQUEST")}
+  Spacer(Modifier.height(18.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Text("MY REQUESTS",color=Color.White,fontWeight=FontWeight.Bold); TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")} }
+  if(rows.isEmpty()) Text("No stock requests found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach { requestRow ->
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Column(Modifier.padding(13.dp)) {
+     Text(requestRow.itemName,color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(requestRow.quantity.toString()+" "+requestRow.unit+" · "+requestRow.priority,color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(requestRow.status.replace('_',' '),color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    }
+   }
+  }
+ }
+}
+
 @Composable
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
