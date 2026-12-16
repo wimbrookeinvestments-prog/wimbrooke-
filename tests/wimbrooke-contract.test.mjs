@@ -156,3 +156,16 @@ test("idempotent operation drafts automatically sync on sign-in and reconnect", 
   assert.match(app, /syncSupplierPaymentDrafts/);
   assert.match(app, /window\.addEventListener\("online"/);
 });
+
+test("electronic payment verification is required only for sales created offline", () => {
+  const cashier = source("../app/src/core/cashier.js");
+  const start = cashier.indexOf("export function createSaleDraft(");
+  const end = cashier.indexOf("export async function saveProvisionalSale", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const draft = cashier.slice(start, end);
+  assert.match(draft, /const createdOffline = navigator\.onLine === false/);
+  assert.match(draft, /paymentVerificationPending: createdOffline && electronicPending/);
+  assert.match(draft, /\.\.\.\(createdOffline && electronicPending \? \{ offlinePendingVerification: true \} : \{\}\)/);
+  assert.match(draft, /status: createdOffline && electronicPending \? "PENDING PAYMENT VERIFICATION" : "PENDING SYNC"/);
+});
