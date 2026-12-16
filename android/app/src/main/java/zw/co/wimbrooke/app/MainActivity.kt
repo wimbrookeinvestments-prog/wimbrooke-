@@ -73,28 +73,149 @@ private fun WimbrookeApp(isOnline: () -> Boolean) {
                 busy = false
             }
         }, busy)
-        else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Wimbrooke", style = MaterialTheme.typography.headlineLarge, color = ProductionUi.black, fontWeight = FontWeight.Black)
-                Text("Business management", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(identifier, { identifier = it }, Modifier.fillMaxWidth(), label = { Text("Username or email") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                Button(onClick = {
-                    scope.launch {
-                        busy = true
-                        message = try {
-                            session = WimbrookeRepository.signIn(identifier.trim(), password)
-                            password = ""
-                            "Signed in successfully."
-                        } catch (e: Exception) { e.message ?: "Sign-in failed. Check your details." }
+        else -> NativeLoginScreen(
+            identifier = identifier,
+            onIdentifierChange = { identifier = it },
+            password = password,
+            onPasswordChange = { password = it },
+            message = message,
+            busy = busy,
+            online = isOnline(),
+            onSignIn = {
+                scope.launch {
+                    busy = true
+                    message = ""
+                    try {
+                        session = WimbrookeRepository.signIn(identifier.trim(), password)
+                        password = ""
+                    } catch (e: Exception) {
+                        message = e.message ?: "Sign-in failed. Check your details and try again."
+                    } finally {
                         busy = false
                     }
-                }, enabled = !busy && isOnline() && identifier.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Signing in…" else "Sign in")
                 }
-                Text(if (isOnline()) "ONLINE" else "OFFLINE", color = if (isOnline()) ProductionUi.blue else Color(0xFFB45309))
-                Text(message)
             }
+        )
+    }
+}
+
+
+@Composable
+private fun NativeLoginScreen(
+    identifier: String,
+    onIdentifierChange: (String) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    message: String,
+    busy: Boolean,
+    online: Boolean,
+    onSignIn: () -> Unit
+) {
+    var showPassword by remember { mutableStateOf(false) }
+    val navy = Color(0xFF090D16)
+    val card = Color(0xFF101827)
+    val input = Color(0xFF090F1C)
+    val border = Color(0xFF34415A)
+    val white = Color.White
+    Box(
+        Modifier.fillMaxSize().background(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                colors = listOf(Color(0xFF14265A), navy, Color(0xFF05070C)),
+                center = androidx.compose.ui.geometry.Offset(900f, 0f),
+                radius = 1500f
+            )
+        ).padding(22.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.fillMaxWidth().widthIn(max = 390.dp)
+                .background(card, RoundedCornerShape(22.dp))
+                .border(1.dp, Color(0x8C3B5BFF), RoundedCornerShape(22.dp))
+                .padding(horizontal = 22.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            Box(
+                Modifier.size(76.dp).background(white, RoundedCornerShape(50))
+                    .border(3.dp, ProductionUi.blue, RoundedCornerShape(50)),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(0.82f).height(38.dp)
+                        .background(navy, RoundedCornerShape(50))
+                        .border(2.dp, ProductionUi.blue, RoundedCornerShape(50)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("W", color = white, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Text("P", color = ProductionUi.blue, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Wimbrooke Investments", color = white, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(6.dp))
+            Text("PRIVATE LIMITED · POS & ERP", color = Color(0xFF8DA3FF), fontSize = 10.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("Sign in to access your business system", color = Color(0xFFAAB4C8), fontSize = 12.sp)
+            Spacer(Modifier.height(26.dp))
+            Column(Modifier.fillMaxWidth()) {
+                Text("Username or email", color = Color(0xFFDBE4FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(7.dp))
+                OutlinedTextField(
+                    value = identifier, onValueChange = onIdentifierChange,
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    placeholder = { Text("Enter username or email", color = Color(0xFF8792A5), fontSize = 14.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(11.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = white, unfocusedTextColor = white,
+                        focusedContainerColor = input, unfocusedContainerColor = input,
+                        focusedBorderColor = border, unfocusedBorderColor = border,
+                        cursorColor = white
+                    )
+                )
+                Spacer(Modifier.height(17.dp))
+                Text("Password", color = Color(0xFFDBE4FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(7.dp))
+                OutlinedTextField(
+                    value = password, onValueChange = onPasswordChange,
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    placeholder = { Text("Enter your password", color = Color(0xFF8792A5), fontSize = 14.sp) },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showPassword = !showPassword }) {
+                            Text(if (showPassword) "◉" else "◎", color = Color(0xFFAEBBD2), fontSize = 20.sp)
+                        }
+                    },
+                    shape = RoundedCornerShape(11.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = white, unfocusedTextColor = white,
+                        focusedContainerColor = input, unfocusedContainerColor = input,
+                        focusedBorderColor = border, unfocusedBorderColor = border,
+                        cursorColor = white
+                    )
+                )
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(message, color = Color(0xFFFFB4B4), fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onSignIn,
+                    enabled = !busy && online && identifier.isNotBlank() && password.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(49.dp),
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ProductionUi.blue, disabledContainerColor = Color(0xFF26356F))
+                ) {
+                    Text(if (busy) "SIGNING IN..." else "SIGN IN", color = white, fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("Secure staff access · Wimbrooke Investments (Pvt) Ltd",
+                color = Color(0xFF7F8BA2), fontSize = 10.sp)
         }
     }
 }
