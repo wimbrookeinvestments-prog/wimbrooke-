@@ -120,7 +120,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{
+  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)} } catch(_:Exception) {} } },{
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -213,7 +213,7 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 
 @Composable
-private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSignOut:()->Unit) {
+private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSaleAccepted:()->Unit,onSignOut:()->Unit) {
  val scope= rememberCoroutineScope()
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
@@ -230,9 +230,10 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var requestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
  var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
  val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
- val total=cart.sumOf { it.first.price*it.second }
  val rate=snapshot.exchangeRate.takeIf{it>0.0} ?: 50.0
- val receiptTotal=if(currency=="ZiG") total*rate else total
+ val total=cart.sumOf { kotlin.math.round(it.first.price*it.second*100.0)/100.0 }
+ val factor=if(currency=="ZiG") rate else 1.0
+ val receiptTotal=cart.sumOf { kotlin.math.round((kotlin.math.round(it.first.price*it.second*100.0)/100.0)*factor*100.0)/100.0 }
  val split=splitAmount.toDoubleOrNull()?.takeIf{it>=0.0} ?: 0.0
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
@@ -329,7 +330,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
       try {
        acceptedReceipt=submitNativeCashierSale(token,cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
        statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
-       cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
+       cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
       } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
       finally { submitting=false }
      }
@@ -354,9 +355,13 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Text("Cart subtotal",color=Color.White,fontWeight=FontWeight.Bold)
    Text(String.format(java.util.Locale.US,"%.2f",total),color=Color.White,fontWeight=FontWeight.Bold)
   }
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
-   Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CHECKOUT")}
+  if(user.role=="worker") {
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
+    Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CHECKOUT")}
+   }
+  } else {
+   Text("Checkout for this role is not connected yet.",color=Color(0xFF8491A8),fontSize=11.sp)
   }
   }
   acceptedReceipt?.let { r ->
