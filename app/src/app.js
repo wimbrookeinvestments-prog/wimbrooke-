@@ -3,7 +3,7 @@ import { loadNotifications, markNotificationRead, syncNotificationReads } from "
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
 import { cacheBusinessContacts, findCustomers } from "./core/contacts.js";
 import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft, syncOperationDrafts } from "./core/operations.js";
-import { loadOrdersAndVouchers, createPurchaseOrderDraft, createSupplierPaymentDraft, listOrderPaymentDrafts, submitSupplierPaymentDraft } from "./core/orders-payments.js";
+import { loadOrdersAndVouchers, createPurchaseOrderDraft, createSupplierPaymentDraft, listOrderPaymentDrafts, submitSupplierPaymentDraft, syncSupplierPaymentDrafts } from "./core/orders-payments.js";
 import { loadAccountingSnapshot, loadAccountingReport, listJournalDrafts, createJournalDraft, submitJournalDraft } from "./core/accounting.js";
 import { loadStaffDirectory, loadStaffActivity, calculatePayroll } from "./core/staff-payroll.js";
 
@@ -500,7 +500,9 @@ async function renderPending() {
 }
 async function syncOfflineOperations(session=currentSession) {
   if(!session||!navigator.onLine)return [];
-  const results=await syncOperationDrafts(session).catch(()=>[]);
+  const operationResults=await syncOperationDrafts(session).catch(()=>[]);
+  const paymentResults=await syncSupplierPaymentDrafts(session,currentWorkspace?.state?.activeBranch||session.user.branch||"").catch(()=>[]);
+  const results=[...operationResults,...paymentResults];
   if(results.length) {
     operationDrafts=await listOperationDrafts(session).catch(()=>operationDrafts);
     if(results.some(item=>item.status==="synced")) {
