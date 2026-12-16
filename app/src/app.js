@@ -1,6 +1,7 @@
 import { signIn, verifySavedSession, signOut } from "./core/session.js";
 import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
+import { cacheBusinessContacts, findCustomers } from "./core/contacts.js";
 import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
 
 const status = document.querySelector("#connection-status");
@@ -17,6 +18,7 @@ let notificationItems = [];
 let stockRequests = [];
 let transferRecords = [];
 let operationDrafts = [];
+let contactRecords = {customers:[],suppliers:[],source:"empty"};
 
 function updateConnection() {
   const online = navigator.onLine;
@@ -36,13 +38,33 @@ function renderWorkspace() {
     <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
     ${renderNotifications()}
+    ${renderBusinessContacts()}
     ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
+  bindBusinessContacts();
   if (isCashier) { bindCashier(); bindOfflineOperations(); }
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
     await signOut(); showLogin("You have signed out.");
+  });
+}
+function renderBusinessContacts() {
+  const customers=findCustomers(contactRecords.customers,document.querySelector("#customer-search")?.value||"");
+  const suppliers=contactRecords.suppliers||[];
+  const customerRows=customers.length?customers.map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||"Unnamed customer")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">No customer records are cached for this branch yet.</p>';
+  const supplierContent=suppliers.length?suppliers.slice(0,50).map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||row.company||"Unnamed supplier")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">Supplier records are not provided to this cashier account. An authorised management role is required to access the supplier directory.</p>';
+  return `<section class="status-panel"><div class="panel-title"><h3>Customer & supplier records</h3><span class="source-tag">${contactRecords.source==="device"?"Device cache":"Cached workspace"}</span></div>
+    <label for="customer-search">Find customer</label><input id="customer-search" placeholder="Search name, phone or ID" autocomplete="off">
+    <div id="customer-record-list">${customerRows}</div>
+    <details><summary>Supplier directory</summary><div>${supplierContent}</div></details>
+    <p class="muted">Records are read-only here. Customer details entered during an offline sale sync with that sale and are added by the server. Supplier changes require an authorised online management workflow.</p>
+  </section>`;
+}
+function bindBusinessContacts() {
+  document.querySelector("#customer-search")?.addEventListener("input", event => {
+    const rows=findCustomers(contactRecords.customers,event.target.value);
+    document.querySelector("#customer-record-list").innerHTML=rows.length?rows.map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||"Unnamed customer")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">No matching customers.</p>';
   });
 }
 function renderNotifications() {
@@ -288,6 +310,7 @@ async function renderPending() {
 }
 async function enterWorkspace(session) {
   currentSession = session; currentWorkspace = await loadPosWorkspace(session);
+  contactRecords = await cacheBusinessContacts(session,currentWorkspace);
   workspacePanel.hidden = false; form.hidden = true;
   notificationItems = await loadNotifications(session).catch(() => []);
   renderWorkspace();
