@@ -17,13 +17,13 @@ export async function createPaymentRequestDraft(session, input) {
   const payee=String(input.payee||"").trim(), reference=String(input.reference||"").trim(), note=String(input.note||"").trim();
   const amount=Number(input.amount), currency=String(input.currency||"USD").toUpperCase(), mode=String(input.mode||"").toUpperCase();
   if (!payee || payee.length>160 || !Number.isFinite(amount) || amount<=0 || amount>100000000 || !["USD","ZWG"].includes(currency) || !["CASH","BANK / SWIPE","ECOCASH"].includes(mode)) throw new Error("Enter a supplier, valid amount, USD or ZWG, and Cash, Bank or EcoCash.");
-  return saveDraft(session,{id:`local-payment-${crypto.randomUUID()}`,kind:"supplier-payment-request",status:"DRAFT — NOT A PAYMENT",createdAt:new Date().toISOString(),payload:{payee,reference,note,amount:Math.round(amount*100)/100,currency,mode}});
+  return saveDraft(session,{id:`local-payment-${crypto.randomUUID()}`,idempotencyKey:crypto.randomUUID(),kind:"supplier-payment-request",status:"DRAFT — NOT A PAYMENT",createdAt:new Date().toISOString(),payload:{payee,reference,note,amount:Math.round(amount*100)/100,currency,mode}});
 }
 export async function createStockRequestDraft(session, input) {
   if (session.user.role !== "worker" || !session.user.branch) throw new Error("Only a cashier assigned to a branch can request stock.");
   const itemName=String(input.itemName||"").trim(), quantity=Number(input.quantity), unit=String(input.unit||"each").trim(), priority=String(input.priority||"NORMAL").toUpperCase();
   if(itemName.length<2||!Number.isFinite(quantity)||quantity<=0||quantity>1000000||!unit||!["NORMAL","HIGH","URGENT"].includes(priority)) throw new Error("Enter a valid item, quantity, unit and priority.");
-  return saveDraft(session,{id:`local-stock-${crypto.randomUUID()}`,kind:"stock-request",status:"DRAFT — NEEDS ONLINE SUBMISSION",createdAt:new Date().toISOString(),payload:{itemName,quantity,unit,priority,reason:String(input.reason||"").trim().slice(0,500)}});
+  return saveDraft(session,{id:`local-stock-${crypto.randomUUID()}`,idempotencyKey:crypto.randomUUID(),kind:"stock-request",status:"DRAFT — NEEDS ONLINE SUBMISSION",createdAt:new Date().toISOString(),payload:{itemName,quantity,unit,priority,reason:String(input.reason||"").trim().slice(0,500)}});
 }
 export async function createTransferDraft(session, input) {
   const fromBranch=String(input.fromBranch||session.user.branch||"").trim(),toBranch=String(input.toBranch||"").trim(),lines=Array.isArray(input.lines)?input.lines:[];
@@ -32,7 +32,7 @@ export async function createTransferDraft(session, input) {
   if(["manager","worker"].includes(session.user.role)&&fromBranch!==session.user.branch) throw new Error("You can only send stock from your assigned branch.");
   const normalized=lines.map(line=>({itemId:String(line.itemId||""),quantity:Number(line.quantity)}));
   if(normalized.some(line=>!line.itemId||!Number.isFinite(line.quantity)||line.quantity<=0)) throw new Error("Transfer items and quantities must be valid.");
-  return saveDraft(session,{id:`local-transfer-${crypto.randomUUID()}`,kind:"branch-transfer",status:"DRAFT — NEEDS ONLINE SUBMISSION",createdAt:new Date().toISOString(),payload:{fromBranch,toBranch,lines:normalized}});
+  return saveDraft(session,{id:`local-transfer-${crypto.randomUUID()}`,idempotencyKey:crypto.randomUUID(),kind:"branch-transfer",status:"DRAFT — NEEDS ONLINE SUBMISSION",createdAt:new Date().toISOString(),payload:{fromBranch,toBranch,lines:normalized}});
 }
 export async function submitOperationDraft(session,draftId) {
   if(!navigator.onLine) throw new Error("Reconnect before submitting this draft. It has not been sent.");
@@ -48,7 +48,7 @@ export async function submitOperationDraft(session,draftId) {
   await save(submitting);
   let response;
   try {
-    response=await apiRequest(endpoint,{method:"POST",token:session.token,body:draft.payload});
+    response=await apiRequest(endpoint,{method:"POST",token:session.token,headers:{"Idempotency-Key":draft.idempotencyKey||draft.id},body:draft.payload});
   } catch(error) {
     if(error?.code==="NETWORK_ERROR") {
       await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"Connection lost before the server response was received."});
