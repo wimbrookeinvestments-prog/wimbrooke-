@@ -13,9 +13,10 @@ export async function loadPosWorkspace(session) {
     const response = await apiRequest(url, { token });
     if (!response.state || !response.user) throw new Error("The POS workspace response was incomplete.");
     const actualBranch = response.user.branch || response.state.activeBranch;
+    const scopedUser = { ...user, branch: actualBranch };
     const snapshot = {
-      key: snapshotKey({ ...user, branch: actualBranch }),
-      scope: scopeFor({ ...user, branch: actualBranch }),
+      key: snapshotKey(scopedUser),
+      scope: scopeFor(scopedUser),
       savedAt: new Date().toISOString(),
       updatedAt: response.updatedAt,
       user: response.user,
@@ -57,12 +58,7 @@ export function createSaleDraft({ workspace, lines, payments, customerName = "",
     const baseTotal = Math.round(base * qty * 100) / 100;
     const total = Math.round(baseTotal * factor * 100) / 100;
     subtotal = Math.round((subtotal + total) * 100) / 100;
-    receiptLines.push({
-      id: item.id, name: String(item.name || "Item"), type: item.type,
-      uom: String(item.uom || "each"), qty,
-      unitPrice: Math.round(base * factor * 100) / 100, total,
-      baseUsdUnitPrice: base, baseUsdTotal: baseTotal
-    });
+    receiptLines.push({ id: item.id, name: String(item.name || "Item"), type: item.type, uom: String(item.uom || "each"), qty, unitPrice: Math.round(base * factor * 100) / 100, total, baseUsdUnitPrice: base, baseUsdTotal: baseTotal });
   }
   const accepted = new Set(["CASH", "CREDIT", "ECOCASH", "BANK / SWIPE", "DIRECT DEPOSIT"]);
   let paid = 0;
@@ -76,26 +72,19 @@ export function createSaleDraft({ workspace, lines, payments, customerName = "",
   if (Math.abs(paid - subtotal) > 0.009) throw new Error("Payment amounts must equal the sale total.");
   if (normalizedPayments.some(x => x.mode === "CREDIT") && !customerName.trim()) throw new Error("A customer name is required for a credit sale.");
   const electronicPending = normalizedPayments.some(x => !["CASH", "CREDIT"].includes(x.mode));
+  const createdOffline = navigator.onLine === false;
   const clientRequestId = `cashier-${crypto.randomUUID()}`;
   const createdAt = new Date().toISOString();
   const sale = {
-    id: `PENDING-${clientRequestId.slice(-12)}`,
-    clientRequestId,
-    date: createdAt,
+    id: `PENDING-${clientRequestId.slice(-12)}`, clientRequestId, date: createdAt,
     branch: workspace.user.branch || state.activeBranch,
     cashierName: workspace.user.fullName || workspace.user.username,
-    customer: customerName.trim() || "Walk-in Customer",
-    customerPhone: customerPhone.trim(),
-    currency,
-    exchangeRate: factor,
-    lines: receiptLines,
-    subtotal,
-    total: subtotal,
+    customer: customerName.trim() || "Walk-in Customer", customerPhone: customerPhone.trim(),
+    currency, exchangeRate: factor, lines: receiptLines, subtotal, total: subtotal,
     payments: normalizedPayments,
-    status: electronicPending ? "PENDING PAYMENT VERIFICATION" : "PENDING SYNC",
-    paymentVerificationPending: electronicPending,
-    offline: true,
-    provisional: true
+    status: createdOffline && electronicPending ? "PENDING PAYMENT VERIFICATION" : "PENDING SYNC",
+    paymentVerificationPending: createdOffline && electronicPending,
+    offline: createdOffline, provisional: true
   };
   const payload = {
     clientRequestId,
@@ -105,14 +94,14 @@ export function createSaleDraft({ workspace, lines, payments, customerName = "",
     customerPhone: customerPhone.trim(),
     currency,
     docType: "CASH RECEIPT",
-    ...(electronicPending ? { offlinePendingVerification: true } : {})
+    ...(createdOffline && electronicPending ? { offlinePendingVerification: true } : {})
   };
   return { sale, payload, createdAt };
 }
 
 export async function saveProvisionalSale({ workspace, session, draft }) {
-  if (session.user.role !== "worker" || !session.user.branch) throw new Error("Only a cashier with an assigned branch can save an offline sale.");
-  const command = await enqueueCommand({
+  if (session.user.role !== "worker" || !session.user.branch) throw new Error("Only a cashier with an assigned branch can save a sale.");
+  return enqueueCommand({
     type: "cashier-sale",
     scope: workspace.scope,
     actor: session.user.id,
@@ -121,7 +110,6 @@ export async function saveProvisionalSale({ workspace, session, draft }) {
     idempotencyKey: draft.sale.clientRequestId,
     payload: { ...draft.payload, receiptSnapshot: draft.sale, createdAt: draft.createdAt }
   });
-  return command;
 }
 
 export async function listProvisionalSales(workspace) {
@@ -129,16 +117,14 @@ export async function listProvisionalSales(workspace) {
   return commands.filter(x => x.type === "cashier-sale").map(x => ({
     ...x.payload.receiptSnapshot,
     status: x.payload.receiptSnapshot?.status || "PENDING SYNC",
-    offline: true,
+    offline: x.payload.receiptSnapshot?.offline === true,
     provisional: true
   }));
 }
 
 export async function syncCashierSales(workspace, token) {
   if (!navigator.onLine) return [];
-  const commands = (await listPendingCommands(workspace.scope))
-    .filter(x => x.type === "cashier-sale")
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const commands = (await listPendingCommands(workspace.scope)).filter(x => x.type === "cashier-sale").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const results = [];
   for (const command of commands) {
     try {
@@ -146,14 +132,11 @@ export async function syncCashierSales(workspace, token) {
       delete payload.receiptSnapshot;
       delete payload.createdAt;
       const response = await apiRequest("/api/cashier/sales", {
-        method: "POST",
-        token,
+        method: "POST", token,
         headers: { "Idempotency-Key": command.idempotencyKey },
         body: payload
       });
-      if (!response.sale || response.sale.id === command.payload.receiptSnapshot?.id) {
-        throw new Error("The server did not return a confirmed receipt.");
-      }
+      if (!response.sale || response.sale.id === command.payload.receiptSnapshot?.id) throw new Error("The server did not return a confirmed receipt.");
       await acknowledgeCommand(command.id);
       results.push({ id: command.id, status: "synced", sale: response.sale });
     } catch (error) {
