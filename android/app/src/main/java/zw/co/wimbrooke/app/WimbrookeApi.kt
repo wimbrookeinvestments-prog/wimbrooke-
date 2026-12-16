@@ -176,6 +176,10 @@ object WimbrookeRepository {
     suspend fun syncPendingOfflineSales(session: Session): Int = withContext(Dispatchers.IO) {
         var synced = 0
         for (pending in pendingOfflineSales()) {
+            val legs = pending.body.getAsJsonArray("payments")
+            val modes = legs?.mapNotNull { try { it.asJsonObject.get("mode")?.asString } catch (_: Exception) { null } }.orEmpty()
+            // Do not silently mark offline electronic payments as verified. They remain queued for a dedicated verification flow.
+            if (modes.any { it !in listOf("CASH", "CREDIT") }) continue
             api.createCashierSale("Bearer ${session.token}", pending.requestId, pending.body)
             removePendingOfflineSale(pending.requestId)
             synced++
