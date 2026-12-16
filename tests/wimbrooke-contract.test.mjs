@@ -157,6 +157,18 @@ test("idempotent operation drafts automatically sync on sign-in and reconnect", 
   assert.match(app, /window\.addEventListener\("online"/);
 });
 
+test("cashier sale idempotency rejects a reused key with changed sale details", () => {
+  const start = worker.indexOf('if(p==="/api/cashier/sales"&&req.method==="POST"){');
+  const end = worker.indexOf('if(p.startsWith("/api/cashier/receipts/")&&p.endsWith("/void"))', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /crypto\.subtle\.digest\("SHA-256"/);
+  assert.match(route, /canonicalize\(requestPayload\)/);
+  assert.match(route, /saved\.requestHash&&saved\.requestHash!==requestHash/);
+  assert.match(route, /JSON\.stringify\(\{staffId:u\.id,requestHash,sale\}\)/);
+});
+
 test("electronic payment verification is required only for sales created offline", () => {
   const cashier = source("../app/src/core/cashier.js");
   const start = cashier.indexOf("export function createSaleDraft(");
