@@ -358,7 +358,17 @@ private fun NativeHomeScreen(
                                         addProperty("currency", currency)
                                         addProperty("total", total)
                                         addProperty("status", "PENDING SYNC")
-                                        add("lines", lines.deepCopy())
+                                        val receiptLineRows = JsonArray()
+                                        cart.forEach { cartLine ->
+                                            val receiptLine = com.google.gson.JsonObject()
+                                            receiptLine.addProperty("id", cartLine.id)
+                                            receiptLine.addProperty("name", cartLine.name)
+                                            receiptLine.addProperty("qty", cartLine.qty)
+                                            receiptLine.addProperty("unitPrice", cartLine.unitPrice)
+                                            receiptLine.addProperty("total", cartLine.qty * cartLine.unitPrice * if (currency == "ZiG") exchangeRate else 1.0)
+                                            receiptLineRows.add(receiptLine)
+                                        }
+                                        add("lines", receiptLineRows)
                                         add("payments", payments.deepCopy())
                                     }
                                 }
