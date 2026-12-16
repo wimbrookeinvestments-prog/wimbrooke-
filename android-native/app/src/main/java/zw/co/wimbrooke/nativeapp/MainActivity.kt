@@ -348,6 +348,9 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  }
 }
 private data class CashierSaleRow(val id:String,val date:String,val customer:String,val total:Double,val currency:String,val status:String,val paymentSummary:String,val lineSummary:String)
+private data class NativeReceiptLine(val name:String,val quantity:String,val unit:String,val unitPrice:Double,val total:Double)
+private data class NativeReceiptPayment(val mode:String,val amount:Double)
+private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>)
 
 private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).get().build()
@@ -364,10 +367,27 @@ private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withCo
  }
 }
 
+private suspend fun reprintCashierReceipt(token:String,receiptId:String):NativeReceipt = withContext(Dispatchers.IO) {
+ val encoded=java.net.URLEncoder.encode(receiptId,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/receipts/"+encoded+"/reprint").header("Authorization","Bearer "+token).post("".toRequestBody(jsonType)).build()
+ request(req) { raw ->
+  val sale=JSONObject(raw).optJSONObject("sale") ?: throw IOException("The server did not return the receipt.")
+  val lineArray=sale.optJSONArray("lines") ?: org.json.JSONArray()
+  val lines=(0 until lineArray.length()).mapNotNull { i ->
+   val item=lineArray.optJSONObject(i) ?: return@mapNotNull null
+   NativeReceiptLine(item.optString("name",item.optString("itemName","Item")),item.optString("qty",item.optString("quantity","1")),item.optString("uom",item.optString("unit","each")),item.optDouble("unitPrice"),item.optDouble("total",item.optDouble("lineTotal")))
+  }
+  val paymentArray=sale.optJSONArray("payments") ?: org.json.JSONArray()
+  val payments=(0 until paymentArray.length()).mapNotNull { i -> paymentArray.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
+  NativeReceipt(sale.optString("id",receiptId),sale.optString("date"),sale.optString("customer","Walk-in customer"),sale.optString("branch"),sale.optString("currency","USD"),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),lines,payments)
+ }
+}
+
 @Composable
 private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSale:()->Unit) {
  val scope= rememberCoroutineScope()
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
+ var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
  fun refresh() { scope.launch { busy=true; try { sales=loadCashierSales(token); message="Sales history updated." } catch(e:Exception) { message=e.message ?: "Could not load sales history." } finally { busy=false } } }
@@ -382,6 +402,37 @@ private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSa
    OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.weight(1f)){Text("REFRESH")}
   }
   Spacer(Modifier.height(14.dp))
+  receipt?.let { r ->
+   Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+      Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontSize=12.sp,fontWeight=FontWeight.Bold)
+      TextButton(onClick={receipt=null}){Text("CLOSE")}
+     }
+     Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+     Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
+     if(r.date.isNotBlank()) Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp)
+     Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
+     if(r.branch.isNotBlank()) Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp)
+     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp))
+     r.lines.forEach { line ->
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+       Column(Modifier.weight(1f)) {
+        Text(line.name,color=Color.White,fontSize=12.sp)
+        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)
+       }
+       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=12.sp)
+      }
+     }
+     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp))
+     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=11.sp) }
+     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+     Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=11.sp)
+     Text("Server receipt retrieved. Printing and PDF export are still being connected.",color=Color(0xFFCBD5E1),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
+    }
+   }
+   Spacer(Modifier.height(12.dp))
+  }
   Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
    Column(Modifier.padding(16.dp)) {
     Text("RECORDED TRANSACTIONS",color=Color(0xFFB8C8FF),fontSize=11.sp,fontWeight=FontWeight.Bold)
@@ -403,10 +454,17 @@ private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSa
      if(sale.lineSummary.isNotBlank()) Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
      Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
      if(sale.paymentSummary.isNotBlank()) Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
+     OutlinedButton(onClick={
+      scope.launch {
+       busy=true
+       try { receipt=reprintCashierReceipt(token,sale.id); message="Receipt retrieved from production and recorded in the audit history." }
+       catch(e:Exception) { message=e.message ?: "Receipt could not be retrieved. Reconnect and try again." }
+       finally { busy=false }
+      }
+     },enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "REPRINT RECEIPT")}
     }
    }
   }
-  Text("Receipt PDF export and printing are still to be connected.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
 }
 
