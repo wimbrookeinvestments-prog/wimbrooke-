@@ -563,41 +563,147 @@ private fun cashierSaleTime(value:String):Long? {
  }
 }
 private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String,cashier:String,branch:String,selectedDayMillis:Long?=null):ByteArray {
- val bounds=cashierPeriodBounds(period,selectedDayMillis=selectedDayMillis);val periodLabel=if(period=="selected")"SELECTED DAY" else period.uppercase();val selected=rows.filter { val t=cashierSaleTime(it.date);t!=null&&t>=bounds.first&&t<bounds.second }.sortedBy { cashierSaleTime(it.date) }
+ val bounds=cashierPeriodBounds(period,selectedDayMillis=selectedDayMillis)
+ val periodLabel=if(period=="selected")"SELECTED DAY" else period.uppercase()
+ val selected=rows.filter { val t=cashierSaleTime(it.date);t!=null&&t>=bounds.first&&t<bounds.second }.sortedBy { cashierSaleTime(it.date) }
  if(selected.isEmpty()) throw IOException("No transactions found for this $period period.")
- val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG);val pageWidth=595;val pageHeight=842;var pageNo=0;var y=0f;var page:PdfDocument.Page?=null;var canvas:android.graphics.Canvas?=null
+ val doc=PdfDocument()
+ val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ val pageWidth=595
+ val pageHeight=842
+ val left=40f
+ val right=555f
+ var pageNo=0
+ var y=0f
+ var page:PdfDocument.Page?=null
+ var canvas:android.graphics.Canvas?=null
+ val generated=java.text.SimpleDateFormat("dd MMM yyyy, HH:mm",java.util.Locale.getDefault()).format(java.util.Date())
+ val dateFmt=java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault())
+ fun setText(size:Float,bold:Boolean=false,color:Int=android.graphics.Color.rgb(25,30,40),align:Paint.Align=Paint.Align.LEFT) {
+  paint.color=color
+  paint.textSize=size
+  paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+  paint.textAlign=align
+ }
  fun beginPage() {
   if(page!=null) doc.finishPage(page!!)
-  pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(pageWidth,pageHeight,pageNo).create());canvas=page!!.canvas;y=48f
-  paint.color=android.graphics.Color.rgb(9,13,22);paint.textSize=17f;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);canvas!!.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",40f,y,paint);y+=25f
-  paint.textSize=11f;canvas!!.drawText(periodLabel+" CASHIER TRANSACTION REPORT",40f,y,paint);y+=18f
-  paint.typeface=android.graphics.Typeface.DEFAULT;paint.textSize=9f;canvas!!.drawText("Cashier: $cashier    Branch: $branch",40f,y,paint);y+=14f
-  val fmt=java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault())
-  canvas!!.drawText("Period: "+fmt.format(java.util.Date(bounds.first))+" - "+fmt.format(java.util.Date(bounds.second-1)),40f,y,paint);y+=22f
-  paint.color=android.graphics.Color.rgb(0,34,120);canvas!!.drawLine(40f,y,555f,y,paint);y+=20f;paint.color=android.graphics.Color.BLACK
+  pageNo++
+  page=doc.startPage(PdfDocument.PageInfo.Builder(pageWidth,pageHeight,pageNo).create())
+  canvas=page!!.canvas
+  y=40f
+  setText(17f,true,android.graphics.Color.rgb(9,13,22))
+  canvas!!.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",left,y,paint)
+  y+=20f
+  setText(11f,true,android.graphics.Color.rgb(9,13,22))
+  canvas!!.drawText(periodLabel+" CASHIER TRANSACTION REPORT",left,y,paint)
+  y+=15f
+  setText(9f)
+  canvas!!.drawText("Cashier: "+cashier+" | Branch: "+branch,left,y,paint)
+  y+=13f
+  canvas!!.drawText("Period: "+dateFmt.format(java.util.Date(bounds.first))+" - "+dateFmt.format(java.util.Date(bounds.second-1)),left,y,paint)
+  y+=13f
+  canvas!!.drawText("Generated: "+generated+" | Page "+pageNo,left,y,paint)
+  y+=10f
+  paint.color=android.graphics.Color.rgb(0,34,120)
+  paint.strokeWidth=1.2f
+  canvas!!.drawLine(left,y,right,y,paint)
+  y+=23f
  }
- fun line(text:String,bold:Boolean=false) {
-  if(y>790f) beginPage()
-  paint.textSize=10f;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-  val max=92;var remaining=text
-  while(remaining.length>max) { if(y>790f)beginPage();canvas!!.drawText(remaining.take(max),40f,y,paint);remaining=remaining.drop(max);y+=14f }
-  canvas!!.drawText(remaining,40f,y,paint);y+=16f
+ fun pageBreak(required:Float) {
+  if(y+required>790f) beginPage()
+ }
+ fun drawWrapped(value:String,x:Float,maxWidth:Float,baseline:Float,lineHeight:Float,size:Float=9f,bold:Boolean=false,color:Int=android.graphics.Color.rgb(25,30,40)):Float {
+  setText(size,bold,color)
+  val text=value.ifBlank{"—"}
+  var remaining=text
+  var currentY=baseline
+  while(remaining.isNotEmpty()) {
+   val count=paint.breakText(remaining,true,maxWidth,null).coerceAtLeast(1)
+   val piece=remaining.take(count)
+   canvas!!.drawText(piece,x,currentY,paint)
+   remaining=remaining.drop(count).trimStart()
+   currentY+=lineHeight
+  }
+  return currentY-baseline
+ }
+ fun textLine(label:String,value:String) {
+  val prefix=label
+  val text=prefix+(value.ifBlank{"—"})
+  setText(9f)
+  val lines=paint.breakText(text,true,right-left,null).coerceAtLeast(1)
+  val height=lines*12f
+  pageBreak(height+3f)
+  drawWrapped(text,left,right-left,y,12f,9f)
+  y+=height+2f
  }
  try {
-  beginPage();var usd=0.0;var zig=0.0;var voided=0
+  beginPage()
+  var usd=0.0
+  var zig=0.0
+  var voided=0
   selected.forEach { sale ->
-   val isVoid=sale.status.equals("VOIDED",true);if(isVoid)voided++ else if(sale.currency=="ZiG")zig+=sale.total else usd+=sale.total
-   line("RECEIPT "+sale.id+"    "+sale.status,true);line("Date: "+sale.date);line("Customer: "+sale.customer);line("Branch: "+sale.branch+" | Currency: "+sale.currency)
-   sale.lines.forEach { item -> line(item.name+" | Qty: "+item.quantity+" "+item.unit+" | Unit: "+String.format(java.util.Locale.US,"%.2f",item.unitPrice)+" | Line: "+String.format(java.util.Locale.US,"%.2f",item.total)) }
-   if(sale.lines.isEmpty()&&sale.lineSummary.isNotBlank())line("Items: "+sale.lineSummary)
-   if(sale.paymentSummary.isNotBlank())line("Payment: "+sale.paymentSummary)
-   if(sale.voidedAt.isNotBlank())line("Void date: "+sale.voidedAt)
-   if(sale.voidReason.isNotBlank())line("Void reason: "+sale.voidReason)
-   line("Total: "+sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),true);y+=5f
+   val isVoid=sale.status.equals("VOIDED",true)
+   val currency=if(sale.currency.equals("ZiG",true))"ZiG" else "USD"
+   if(isVoid) voided++ else if(currency=="ZiG") zig+=sale.total else usd+=sale.total
+   pageBreak(66f)
+   paint.color=android.graphics.Color.rgb(238,242,248)
+   canvas!!.drawRect(left,y-13f,right,y+5f,paint)
+   val statusColor=if(isVoid)android.graphics.Color.rgb(170,35,35) else android.graphics.Color.rgb(9,13,22)
+   setText(10f,true,statusColor)
+   canvas!!.drawText("RECEIPT "+sale.id,left,y,paint)
+   setText(9f,true,statusColor,Paint.Align.RIGHT)
+   canvas!!.drawText(if(isVoid)"VOIDED" else sale.status.ifBlank{"PAID"},right,y,paint)
+   y+=20f
+   textLine("Date: ",sale.date)
+   textLine("Customer: ",sale.customer.ifBlank{"Walk-in"})
+   textLine("Cashier: ",sale.cashier.ifBlank{cashier})
+   textLine("Branch / Currency: ",(sale.branch.ifBlank{branch})+" / "+currency)
+   if(sale.lines.isNotEmpty()) {
+    pageBreak(20f)
+    setText(8f,true,android.graphics.Color.rgb(25,30,40))
+    canvas!!.drawText("ITEM / SERVICE",left,y,paint)
+    canvas!!.drawText("QTY",385f,y,paint.apply{ textAlign=Paint.Align.RIGHT })
+    canvas!!.drawText("UNIT PRICE",470f,y,paint.apply{ textAlign=Paint.Align.RIGHT })
+    canvas!!.drawText("LINE TOTAL",right,y,paint.apply{ textAlign=Paint.Align.RIGHT })
+    paint.textAlign=Paint.Align.LEFT
+    y+=12f
+    sale.lines.forEach { item ->
+     setText(8f)
+     val nameHeightEstimate=maxOf(1, kotlin.math.ceil(paint.measureText(item.name.ifBlank{"Item"})/260f).toInt())*10f
+     pageBreak(maxOf(12f,nameHeightEstimate)+2f)
+     val actual=drawWrapped(item.name.ifBlank{"Item"},left,260f,y,10f,8f)
+     setText(8f, false, android.graphics.Color.rgb(25,30,40),Paint.Align.RIGHT)
+     canvas!!.drawText(item.quantity+" "+item.unit,385f,y,paint)
+     canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),470f,y,paint)
+     canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.total),right,y,paint)
+     y+=maxOf(10f,actual)+2f
+    }
+   } else if(sale.lineSummary.isNotBlank()) textLine("Items: ",sale.lineSummary)
+   if(sale.paymentSummary.isNotBlank()) textLine("Payment: ",sale.paymentSummary)
+   textLine("Total: ",(if(currency=="ZiG")"ZiG " else "$")+String.format(java.util.Locale.US,"%.2f",sale.total))
+   if(isVoid) {
+    textLine("Void date: ",sale.voidedAt.ifBlank{"—"})
+    textLine("Void reason: ",sale.voidReason.ifBlank{"Not recorded"})
+   }
+   y+=5f
+   pageBreak(8f)
+   paint.color=android.graphics.Color.rgb(210,215,225)
+   canvas!!.drawLine(left,y,right,y,paint)
+   y+=9f
   }
-  line("REGISTER SUMMARY",true);line("Recorded transactions: "+selected.size);line("Voided transactions: "+voided);line("Active USD sales: $"+String.format(java.util.Locale.US,"%.2f",usd));line("Active ZiG sales: ZiG "+String.format(java.util.Locale.US,"%.2f",zig))
-  if(page!=null)doc.finishPage(page!!)
-  val output=java.io.ByteArrayOutputStream();doc.writeTo(output);output.toByteArray()
+  pageBreak(55f)
+  setText(12f,true,android.graphics.Color.rgb(9,13,22))
+  canvas!!.drawText("REGISTER SUMMARY",left,y,paint)
+  y+=18f
+  setText(9f)
+  canvas!!.drawText("Total recorded transactions: "+selected.size,left,y,paint);y+=14f
+  canvas!!.drawText("Voided transactions: "+voided,left,y,paint);y+=14f
+  canvas!!.drawText("Active USD sales: $"+String.format(java.util.Locale.US,"%.2f",usd),left,y,paint);y+=14f
+  canvas!!.drawText("Active ZiG sales: ZiG "+String.format(java.util.Locale.US,"%.2f",zig),left,y,paint)
+  if(page!=null) doc.finishPage(page!!)
+  val output=java.io.ByteArrayOutputStream()
+  doc.writeTo(output)
+  output.toByteArray()
  } finally { doc.close() }
 }
 
