@@ -129,6 +129,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
@@ -324,9 +325,9 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
-  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports")
-  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
-  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers")
+  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports","Notifications")
+  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(Ink).padding(20.dp)) {
@@ -345,6 +346,70 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
   Text("Native production authentication is connected. These module entries are navigation placeholders; the production data screens and workflows are not complete yet.",color=Color(0xFF8491A8),fontSize=12.sp)
  }
 }
+private data class NativeNotificationRow(val id:String,val title:String,val message:String,val createdAt:String,val isRead:Boolean)
+
+private suspend fun loadNativeNotifications(token:String):List<NativeNotificationRow> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/notifications?filter=all").header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val root=JSONObject(raw)
+  val array=root.optJSONArray("notifications") ?: org.json.JSONArray()
+  (0 until array.length()).mapNotNull { i ->
+   val o=array.optJSONObject(i) ?: return@mapNotNull null
+   NativeNotificationRow(
+    o.optString("id"),
+    o.optString("title",o.optString("type","Notification").replace('_',' ')),
+    o.optString("message",o.optString("description",o.optString("body"))),
+    o.optString("createdAt",o.optString("created_at")),
+    o.optBoolean("read",o.optBoolean("isRead",o.optBoolean("is_read",false)))
+   )
+  }
+ }
+}
+
+private suspend fun markNativeNotificationRead(token:String,id:String?=null,all:Boolean=false) = withContext(Dispatchers.IO) {
+ val body=if(all) JSONObject().put("all",true) else JSONObject().put("id",id.orEmpty())
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/notifications/read").header("Authorization","Bearer "+token).post(body.toString().toRequestBody(jsonType)).build()
+ request(req) { raw -> JSONObject(raw) }
+}
+
+@Composable
+private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
+ val scope= rememberCoroutineScope()
+ var rows by remember { mutableStateOf<List<NativeNotificationRow>>(emptyList()) }
+ var busy by remember { mutableStateOf(false) }
+ var message by remember { mutableStateOf("Notifications are private to your signed-in account.") }
+ fun refresh() { scope.launch { busy=true; try { rows=loadNativeNotifications(token); message="Notifications updated." } catch(e:Exception) { message=e.message ?: "Could not load notifications." } finally { busy=false } } }
+ LaunchedEffect(token) { refresh() }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Text("NOTIFICATIONS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
+  }
+  Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
+  val unread=rows.count{!it.isRead}
+  if(unread>0) {
+   Spacer(Modifier.height(8.dp))
+   OutlinedButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,all=true); rows=loadNativeNotifications(token);message="All visible notifications marked as read." } catch(e:Exception) { message=e.message ?: "Could not update read status." } finally { busy=false } }},enabled=!busy){Text("MARK ALL READ ($unread)")}
+  }
+  Spacer(Modifier.height(12.dp))
+  if(rows.isEmpty()) Text("No notifications.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach { item ->
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+      Text(item.title.ifBlank{"Notification"},color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+      if(!item.isRead) Text("NEW",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     if(item.message.isNotBlank()) Text(item.message,color=Color(0xFFB8C2D4),fontSize=13.sp)
+     if(item.createdAt.isNotBlank()) Text(item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
+     if(!item.isRead && item.id.isNotBlank()) TextButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,id=item.id); rows=loadNativeNotifications(token) } catch(e:Exception) { message=e.message ?: "Could not mark notification read." } finally { busy=false } }},enabled=!busy){Text("MARK AS READ")}
+    }
+   }
+  }
+ }
+}
+
 private data class StockRequestRow(val id:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val status:String)
 
 private suspend fun loadCashierStockRequests(token:String):List<StockRequestRow> = withContext(Dispatchers.IO) {
