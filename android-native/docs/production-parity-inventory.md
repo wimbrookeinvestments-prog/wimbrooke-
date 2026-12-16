@@ -1,0 +1,96 @@
+# Wimbrooke production parity inventory
+
+Status: initial reverse-engineering inventory, derived from the read-only production source backup:
+`backups/cloudflare/wimbrooke-enterprise-api-live-2026-12-11.js` on branch `native-apk-live-production`.
+
+This is a native Android rebuild plan, not a replacement backend. The Cloudflare Worker, production database, existing website, accounts and records remain unchanged.
+
+## Native app requirements
+
+- Kotlin + Jetpack Compose native UI; no WebView, Chrome Custom Tabs, or embedded website.
+- Preserve the production product's information architecture, screen names, visual language, workflows, permissions and data semantics.
+- API origin: `https://wimbrooke-enterprise-api.wimbrooke-investments-pvt-ltd.workers.dev/`.
+- Use the existing bearer-token authentication contract. Never hard-code credentials or tokens.
+- Restore an existing session on launch; remain signed in until explicit sign-out or server-side invalidation.
+- Online/offline support must be explicit per operation. Queue only operations designed to be safely replayed; do not represent an unverified electronic payment as paid.
+- Keep local offline data scoped to the authenticated user and assigned branch. Cashiers do not choose a branch; their branch is assigned by their account. Admin branch selection follows sign-in.
+- Sync must be idempotent/conflict-aware and must not overwrite newer shared production state.
+- Preserve separate Administrator, Manager, Accountant and Cashier experiences. Accountant dashboard is a distinct dashboard, not nested inside Administrator dashboard.
+
+## Screens and modules found in production UI
+
+- Sign-in and session restoration
+- POS & Catalogue / POS Sales
+- Cashier workspace: My Sales, Low Stock, transactions, sales history, receipt history, new sale, checkout, payment verification, receipt and print settings
+- Administrator workspace: branch management, staff and activity, stock requests, branch transfers, orders and vouchers, payroll, reports and analytics, customer database, supplier database, documents, currency/exchange rate, ledgers and accounts, accounting and finance
+- Manager dashboard: branch sales, branch transfers, stock requests and branch reports
+- Accountant dashboard: branch transfers and reports/analytics
+- Accounting workspace: chart of accounts, journals, opening balances, trial balance, accounting reports, final reports and exchange-rate settings
+- Documents: quotations and invoices
+- Notifications and notification read state
+- Receipt export/print/share and PDF/CSV/Excel report exports
+
+## API paths observed in the production client
+
+These are paths referenced by the production UI/client source. The HTTP method and permission rules must be confirmed against the corresponding Worker handlers before each native feature is implemented.
+
+### Authentication and shared state
+- `/api/auth/login`
+- `/api/auth/me`
+- `/api/auth/logout`
+- `/api/state`
+- `/api/pos/state`
+
+### Cashier and POS
+- `/api/cashier/sales`
+- `/api/cashier/receipts/`
+- `/api/cashier/stock-requests`
+- `/api/cashier/stock-requests/clear-approved`
+
+### Administration and operations
+- `/api/admin/activity`
+- `/api/admin/staff`
+- `/api/admin/stock-requests`
+- `/api/admin/stock-requests/clear-approved`
+- `/api/admin/orders/`
+- `/api/admin/orders/clear`
+- `/api/admin/vouchers/`
+- `/api/admin/vouchers/clear`
+- `/api/admin/credit-receipts/`
+- `/api/admin/pos/exchange-rate`
+- `/api/admin/document-settings`
+- `/api/branch-transfers`
+- `/api/worker/payment-requests`
+- `/api/documents`
+
+### Accounting and finance
+- `/api/admin/accounting/bootstrap`
+- `/api/admin/accounting/accounts`
+- `/api/admin/accounting/journals`
+- `/api/admin/accounting/reports`
+- `/api/admin/accounting/trial-balance`
+- `/api/admin/accounting/final-reports`
+
+### Notifications and setup
+- `/api/notifications`
+- `/api/notifications/read`
+- `/api/notifications/device-token`
+- `/api/setup/status`
+- `/api/setup/admin`
+
+## Production behaviours confirmed in client source
+
+- Online sign-in sends `POST /api/auth/login` with JSON `{ identifier, password }`; successful response must contain both `token` and `user`.
+- Session restoration calls `GET /api/auth/me` with `Authorization: Bearer <token>`.
+- Shared POS state uses revision-aware writes (`expectedUpdatedAt`) and handles HTTP 409 by fetching the latest state before reconciling.
+- The production client already contains offline restoration and a native bridge hook for scoped API response caching and offline branch-transfer access. The native rebuild must inspect and preserve the full offline contract rather than invent a second data model.
+- Notification retrieval is authenticated and client-side polling avoids refresh while the app is hidden/offline.
+- Sales history is authenticated and branch/user context is enforced by the existing production service.
+
+## Remaining reverse-engineering before feature implementation
+
+1. Read the Worker handler for every route above and record method, request/response schema, role checks, branch scoping and side effects.
+2. Enumerate all production navigation tabs, modal flows, field definitions and payment methods from the full source.
+3. Confirm the native login request against the read-only route implementation; do not send test mutations to production.
+4. Define local persistence, outbox/idempotency keys, sync conflict policy and offline receipt generation.
+5. Implement and test each role's full workflow before declaring feature parity.
