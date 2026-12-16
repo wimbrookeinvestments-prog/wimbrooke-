@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
-const htmlMatch = worker.match(/^const HTML = ("(?:\\.|[^"\\\\])*");/);
+const htmlMatch = worker.match(/^const HTML = ("(?:\\\\.|[^"\\\\\\\\])*");/);
 assert.ok(htmlMatch, "Worker must embed the POS HTML");
 const html = JSON.parse(htmlMatch[1]);
+const source = path => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("offline cashier sales retain an idempotency key and queue until sync succeeds", () => {
   assert.match(html, /clientRequestId/);
@@ -39,4 +40,39 @@ test("offline sale queue is retained unless the server returns a confirmed recei
   assert.ok(sync.includes("if(!d.sale)") && sync.includes("retaining queue item") && sync.includes("continue;"));
   assert.ok(sync.indexOf("if(!d.sale)") < sync.indexOf("wpSaveCashierOfflineQueue(remainingQueue)"));
   assert.ok(sync.includes("if(!wpSaveCashierOfflineQueue(remainingQueue))") && sync.includes("queue cleanup failed") && sync.includes("return;"));
+});
+
+test("stock, transfer and supplier-payment drafts are persisted before explicit online submission", () => {
+  const operations = source("../app/src/core/operations.js");
+  assert.match(operations, /async function saveDraft/);
+  assert.match(operations, /DRAFT — NEEDS ONLINE SUBMISSION/);
+  assert.match(operations, /if\(!navigator\.onLine\) throw new Error/);
+  assert.match(operations, /SUBMISSION OUTCOME UNKNOWN/);
+  assert.ok(operations.indexOf('await save(submitting)') < operations.indexOf('response=await apiRequest(endpoint'));
+  assert.match(operations, /Do not retry it until management checks/);
+});
+
+test("document numbers remain server-assigned and offline documents remain local drafts", () => {
+  const documents = source("../app/src/core/documents.js");
+  assert.match(documents, /status:"LOCAL DRAFT"/);
+  assert.match(documents, /Connect to the internet before submitting this document/);
+  assert.match(documents, /!doc\.id\|\|!doc\.number/);
+  assert.match(documents, /SUBMISSION OUTCOME UNKNOWN/);
+});
+
+test("accounting journals are local drafts and require an administrator plus online confirmation", () => {
+  const accounting = source("../app/src/core/accounting.js");
+  assert.match(accounting, /function requireAdmin/);
+  assert.match(accounting, /status:"LOCAL DRAFT"/);
+  assert.match(accounting, /Connect to the internet before submitting a journal/);
+  assert.ok(accounting.indexOf('await putRecord("meta",{key,userId:identity(session),drafts})') < accounting.indexOf('const response=await apiRequest("/api/admin/accounting/journals"'));
+  assert.match(accounting, /SUBMISSION OUTCOME UNKNOWN/);
+});
+
+test("supplier payment drafts are not automatically replayed without server idempotency", () => {
+  const payments = source("../app/src/core/orders-payments.js");
+  assert.match(payments, /no durable idempotency key/);
+  assert.match(payments, /if\(!navigator\.onLine\) throw new Error/);
+  assert.match(payments, /SUBMISSION OUTCOME UNKNOWN/);
+  assert.match(payments, /Only an untouched cashier supplier-payment draft can be submitted here/);
 });
