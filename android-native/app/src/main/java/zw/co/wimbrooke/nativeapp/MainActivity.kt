@@ -798,9 +798,18 @@ private suspend fun markNativeNotificationRead(token:String,id:String?=null,all:
  request(req) { raw -> JSONObject(raw) }
 }
 
+private fun hasValidatedNetwork(context:android.content.Context):Boolean {
+ val manager=context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
+ val network=manager.activeNetwork ?: return false
+ val capabilities=manager.getNetworkCapabilities(network) ?: return false
+ return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+  capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
 @Composable
 private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
  val scope= rememberCoroutineScope()
+ val context=LocalContext.current
  var rows by remember { mutableStateOf<List<NativeNotificationRow>>(emptyList()) }
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Notifications are private to your signed-in account.") }
@@ -809,7 +818,9 @@ private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
   refresh()
   while(true) {
    kotlinx.coroutines.delay(5000)
-   try { rows=loadNativeNotifications(token) } catch(_:Exception) { }
+   if(hasValidatedNetwork(context)) {
+    try { rows=loadNativeNotifications(token) } catch(_:Exception) { }
+   }
   }
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
