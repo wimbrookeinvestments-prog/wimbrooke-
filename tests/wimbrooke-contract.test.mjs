@@ -42,7 +42,7 @@ test("offline sale queue is retained unless the server returns a confirmed recei
   assert.ok(sync.includes("if(!wpSaveCashierOfflineQueue(remainingQueue))") && sync.includes("queue cleanup failed") && sync.includes("return;"));
 });
 
-test("stock, transfer and supplier-payment drafts are persisted before explicit online submission", () => {
+test("stock, transfer and supplier-payment drafts persist before safe idempotent submission", () => {
   const operations = source("../app/src/core/operations.js");
   assert.match(operations, /async function saveDraft/);
   assert.match(operations, /DRAFT — NEEDS ONLINE SUBMISSION/);
