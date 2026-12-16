@@ -328,6 +328,7 @@ private fun NativeHomeScreen(
                                         val sale = response.getAsJsonObject("sale")
                                         receiptId = sale?.get("id")?.asString ?: "Saved"
                                     } catch (networkError: Exception) {
+                                        if (networkError !is java.io.IOException) throw networkError
                                         leg.addProperty("offlinePendingVerification", true)
                                         leg.addProperty("verificationStatus", "PENDING")
                                         payments.add(leg)
