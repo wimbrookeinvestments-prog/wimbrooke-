@@ -49,7 +49,28 @@ function renderRoleDashboardNav(role) {
  const links=role==="admin"?[["admin-pos-catalogue","POS Catalogue"],["admin-branch-picker","Select Branch"],["accounting-panel","Accounting & Finance"],["staff-payroll-panel","Staff & Payroll"],["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="manager"?[["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="accountant"?[["staff-payroll-panel","Payroll"],["orders-payments-panel","Payment Vouchers"]]:[["cashier-panel","POS Catalogue"],["orders-payments-panel","Payment Requests"]];
  return `<nav class="dashboard-nav" aria-label="Workspace sections"><strong>${escapeHtml(role)} dashboard</strong><div>${links.map(([id,label])=>`<a href="#${id}">${label}</a>`).join("")}</div></nav>`;
 }
-function renderWorkspace() {
+
+function renderApprovals(user){
+ const role=user.role,showStock=["admin","manager"].includes(role),showTransfers=["admin","accountant"].includes(role);
+ if(!showStock&&!showTransfers)return "";
+ const reqRows=(approvalData.requests||[]).map(x=>'<article class="cart-line"><span><strong>'+escapeHtml(x.item_name||"Stock request")+'</strong><br><small>'+escapeHtml(x.quantity)+' '+escapeHtml(x.unit)+' · '+escapeHtml(x.branch)+' · '+escapeHtml(x.status)+' · '+escapeHtml(x.requested_by_name||"")+'</small><br><small>'+escapeHtml(x.reason||"")+'</small></span>'+(String(x.status).toUpperCase()==="PENDING"?'<span><button type="button" data-stock-decision="APPROVED" data-stock-id="'+escapeHtml(x.id)+'">Approve</button><button type="button" data-stock-decision="REJECTED" data-stock-id="'+escapeHtml(x.id)+'">Reject</button></span>':'')+'</article>').join("")||'<p class="muted">No stock requests found.</p>';
+ const transferRows=(approvalData.transfers||[]).filter(x=>String(x.status).toUpperCase()==="IN_TRANSIT").map(x=>'<article class="cart-line"><span><strong>'+escapeHtml(x.id)+'</strong><br><small>'+escapeHtml(x.from_branch)+' → '+escapeHtml(x.to_branch)+' · '+escapeHtml(x.status)+'</small><br><small>'+escapeHtml((x.lines||[]).map(v=>v.name+" × "+v.quantity).join(", "))+'</small></span>'+(showTransfers?'<span><button type="button" data-transfer-action="receive" data-transfer-id="'+escapeHtml(x.id)+'">Receive</button><button type="button" data-transfer-action="reject" data-transfer-id="'+escapeHtml(x.id)+'">Reject</button></span>':'')+'</article>').join("")||'<p class="muted">No transfers awaiting receiving-branch processing.</p>';
+ return '<section class="status-panel" id="approvals-panel"><div class="panel-title"><h3>Branch approvals</h3><button type="button" class="secondary" id="refresh-approvals">Refresh</button></div>'+ (approvalData.error?'<p class="message">'+escapeHtml(approvalData.error)+'</p>':'')+(showStock?'<h4>Stock requests</h4><div>'+reqRows+'</div>':'')+(showTransfers?'<h4>Transfers awaiting receipt</h4><div>'+transferRows+'</div>':'')+'<p class="muted">Managers handle stock requests for their assigned branch. Accountants may receive or reject transfers only for their assigned receiving branch. Administrators can process transfers across branches.</p></section>';
+}
+async function refreshApprovals(){
+ const role=currentSession.user.role,branch=currentWorkspace?.state?.activeBranch||currentSession.user.branch||"";
+ const headers={Authorization:"Bearer "+currentSession.token};
+ const tasks=[fetch("/api/branch-transfers",{headers}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Could not load transfers.");return d.transfers||[];})];
+ if(["admin","manager"].includes(role))tasks.push(fetch("/api/admin/stock-requests?branch="+encodeURIComponent(branch),{headers}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Could not load stock requests.");return d.requests||[];}));
+ const results=await Promise.all(tasks);approvalData={requests:results[1]||[],transfers:results[0],error:""};
+ const panel=document.querySelector("#approvals-panel");if(panel){panel.outerHTML=renderApprovals(currentSession.user);bindApprovals();}
+}
+function bindApprovals(){
+ document.querySelector("#refresh-approvals")?.addEventListener("click",()=>refreshApprovals().catch(e=>alert(e.message)));
+ document.querySelectorAll("[data-stock-decision]").forEach(btn=>btn.addEventListener("click",async()=>{const note=prompt("Optional management note:")||"";try{const r=await fetch("/api/admin/stock-requests/"+encodeURIComponent(btn.dataset.stockId),{method:"PATCH",headers:{"Content-Type":"application/json",Authorization:"Bearer "+currentSession.token},body:JSON.stringify({status:btn.dataset.stockDecision,managementNote:note})});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Stock request update failed.");await refreshApprovals();}catch(e){alert(e.message);}}));
+ document.querySelectorAll("[data-transfer-action]").forEach(btn=>btn.addEventListener("click",async()=>{let body={};if(btn.dataset.transferAction==="reject"){const reason=prompt("Enter the reason for rejecting this transfer:");if(reason===null)return;if(!reason.trim()||reason.trim().length>500)return alert("A rejection reason of 1–500 characters is required.");body.reason=reason.trim();}if(!confirm(btn.dataset.transferAction==="receive"?"Confirm that this stock has arrived at the receiving branch?":"Reject this transfer and return its stock to the sending branch?"))return;try{const r=await fetch("/api/branch-transfers/"+encodeURIComponent(btn.dataset.transferId)+"/"+btn.dataset.transferAction,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+currentSession.token},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Transfer action failed.");await refreshApprovals();}catch(e){alert(e.message);}}));
+}
+\nfunction renderWorkspace() {
   const user = currentSession.user;
   const adminBranchPicker = user.role === "admin" ? renderAdminBranchPicker(currentWorkspace.state) : "";
   const dashboardNav = renderRoleDashboardNav(user.role);
@@ -66,15 +87,15 @@ function renderWorkspace() {
     ${renderBusinessContacts()}
     ${renderOrdersPayments(user, currentWorkspace.state)}
     ${renderAccounting(user)}
-    ${renderStaffAndPayroll(user)}
+    ${renderStaffAndPayroll(user)}\n    ${renderApprovals(user)}
     ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : ""}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
-  document.querySelector("#admin-selected-branch")?.addEventListener("change", async event => { const branch=event.target.value; if(!branch)return; try { currentWorkspace=await loadPosWorkspace(currentSession,branch); contactRecords=await cacheBusinessContacts(currentSession,currentWorkspace); orderPaymentData={...orderPaymentData,source:"loading"}; renderWorkspace(); await refreshOrdersPayments(); await refreshManagementPanels(); } catch(error){alert(error.message||"Could not load selected branch.");} });
+  document.querySelector("#admin-selected-branch")?.addEventListener("change", async event => { const branch=event.target.value; if(!branch)return; try { currentWorkspace=await loadPosWorkspace(currentSession,branch); contactRecords=await cacheBusinessContacts(currentSession,currentWorkspace); orderPaymentData={...orderPaymentData,source:"loading"}; renderWorkspace(); await refreshOrdersPayments(); await refreshManagementPanels(); await refreshApprovals().catch(error=>{approvalData.error=error.message||"Approval data unavailable.";renderWorkspace();}); } catch(error){alert(error.message||"Could not load selected branch.");} });
   bindBusinessContacts();
   bindOrdersPayments();
   bindAccounting();
-  bindStaffAndPayroll();
+  bindStaffAndPayroll();\n  bindApprovals();
   if (isCashier) { bindCashier(); bindOfflineOperations(); }
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
