@@ -71,12 +71,13 @@ test("accounting journals are local drafts and require an administrator plus onl
   assert.match(accounting, /SUBMISSION OUTCOME UNKNOWN/);
 });
 
-test("supplier payment drafts are not automatically replayed without server idempotency", () => {
+test("cashier supplier-payment drafts automatically sync with a stable idempotency key", () => {
   const payments = source("../app/src/core/orders-payments.js");
-  assert.match(payments, /no durable idempotency key/);
-  assert.match(payments, /if\(!navigator\.onLine\) throw new Error/);
+  assert.match(payments, /idempotencyKey:crypto\.randomUUID\(\)/);
+  assert.match(payments, /syncSupplierPaymentDrafts/);
+  assert.match(payments, /Idempotency-Key/);
   assert.match(payments, /SUBMISSION OUTCOME UNKNOWN/);
-  assert.match(payments, /Only an untouched cashier supplier-payment draft can be submitted here/);
+  assert.match(payments, /retry will reuse the same idempotency key/);
 });
 
 
