@@ -805,7 +805,13 @@ private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Notifications are private to your signed-in account.") }
  fun refresh() { scope.launch { busy=true; try { rows=loadNativeNotifications(token); message="Notifications updated." } catch(e:Exception) { message=e.message ?: "Could not load notifications." } finally { busy=false } } }
- LaunchedEffect(token) { refresh() }
+ LaunchedEffect(token) {
+  refresh()
+  while(true) {
+   kotlinx.coroutines.delay(5000)
+   try { rows=loadNativeNotifications(token) } catch(_:Exception) { }
+  }
+ }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
