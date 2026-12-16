@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090d16">
+  <meta name="api-base" content="">
   <title>Wimbrooke Investments</title>
   <link rel="stylesheet" href="./src/styles.css">
 </head>
@@ -16,12 +17,23 @@
     </header>
     <section class="app-content" aria-labelledby="welcome-title">
       <p class="eyebrow">WIMBROOKE NEXT</p>
-      <h1 id="welcome-title">New application foundation</h1>
-      <p class="intro">A separate, modular workspace is being prepared. The existing live system remains untouched.</p>
-      <div class="status-panel">
-        <strong>Development environment</strong>
-        <p>This preview shell is not connected to production data or live sign-in yet.</p>
-      </div>
+      <h1 id="welcome-title">Sign in to Wimbrooke</h1>
+      <p class="intro">The new application is being built separately. Your existing live system and its records remain untouched.</p>
+      <form id="login-form" class="login-form">
+        <label for="identifier">Username or email</label>
+        <input id="identifier" name="identifier" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button id="sign-in" type="submit">Sign in</button>
+        <p id="login-message" class="message" role="status" aria-live="polite"></p>
+      </form>
+      <section id="workspace" class="status-panel" hidden>
+        <strong id="signed-in-as">Signed in</strong>
+        <p id="role-summary"></p>
+        <p class="muted">The next step is connecting the role-specific workspace and its offline branch data.</p>
+        <button id="sign-out" class="secondary" type="button">Sign out</button>
+      </section>
+      <p class="environment-note">Development environment · Not connected to production data.</p>
     </section>
     <footer>Wimbrooke Investments (Pvt) Ltd</footer>
   </main>
