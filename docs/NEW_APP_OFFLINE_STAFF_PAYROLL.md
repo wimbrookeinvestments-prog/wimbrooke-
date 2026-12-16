@@ -3,9 +3,9 @@
 ## Live permission and data model
 
 - Staff administration is exposed through `GET/POST /api/admin/staff` and `PUT/DELETE /api/admin/staff/{id}`. The UI and API require administrator authority for staff creation, account status changes, password resets, and deletion.
-- Staff activity is served by `GET /api/admin/activity`, also administrator-only.
-- The shared `GET /api/pos/state` projection returns branch-specific employee/payroll rows for administrator and manager sessions. The cashier/worker projection explicitly returns `employees: []`.
-- The shared state `PUT /api/pos/state` permits only administrator and manager roles. It writes branch employee records under `branchEmployees[branch]`, using a whole-state optimistic revision check. Cashiers cannot write payroll or staff records through this route.
+- Staff activity is served by `GET /api/admin/activity`, also administrator-only. The staff list response contains email and account metadata; the new offline projection deliberately strips those fields.
+- The shared `GET /api/pos/state` projection returns branch-specific employee/payroll rows for every non-worker authenticated role, including accountant. The cashier/worker projection explicitly returns `employees: []`.
+- The shared state `PUT /api/pos/state` permits only administrator and manager roles. It writes branch employee records under `branchEmployees[branch]`, using a whole-state optimistic revision check. Cashiers and accountants cannot write payroll through this route. Accountant payroll write permissions need a dedicated, explicitly authorized API before the new app enables them.
 - Existing payroll records are part of branch employee state, not a dedicated payroll API. Payroll calculations include basic salary, overtime, bonus, cash-in/allowance and deductions (PAYE, NSSA, medical aid and funeral policy).
 
 ## New app foundation
