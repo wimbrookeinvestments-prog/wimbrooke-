@@ -1,14 +1,18 @@
 # Offline operation submission and idempotency contract
 
-## Current production API findings
+## Rebuild branch implementation status
 
-The currently inspected Worker endpoints do not accept or enforce an idempotency key:
+On `rebuild/wimbrooke-next`, all three create endpoints now support server-side idempotency when the request includes a valid `Idempotency-Key` header:
 
-- `POST /api/cashier/stock-requests` creates a new `STK-...` row for each request.
-- `POST /api/worker/payment-requests` generates a new `PV-...` voucher ID and updates the shared `pos_state` JSON record using an optimistic `updated_at` check.
-- `POST /api/branch-transfers` generates a new `TR-...` ID and deducts source-branch stock as part of submission. The response is returned only after the stock update and transfer row are written.
+- `POST /api/cashier/stock-requests`: key and stock-request row are committed together.
+- `POST /api/worker/payment-requests`: key, voucher update, optimistic `pos_state` revision, and audit row are committed together.
+- `POST /api/branch-transfers`: key, source-stock deduction, transfer row, and low-stock audit rows are committed together.
 
-A client-side retry after a lost response can therefore create duplicate stock/payment requests or a second stock movement. An HTTP 409 from the optimistic state update is a known rejection; a network failure after sending is an unknown outcome.
+Keys are scoped to authenticated staff and operation type. A repeated key with the same canonical request hash returns the stored response; a repeated key with different details returns HTTP 409. The payment and transfer batches gate their state updates on the idempotency reservation and the expected prior `updated_at` revision.
+
+For backward compatibility, requests without the header still follow the legacy path and are not protected against duplicate submission. The rebuilt app sends stable keys for these operations. This is branch-only work; it has not been deployed to the live Worker or production D1.
+
+A network failure after sending is still an unknown outcome. The client must retain its submission marker and reconcile using the same key; it must not generate a new key or blindly create another operation.
 
 ## Client safety behavior
 
@@ -22,9 +26,9 @@ The new app persists a submission marker before sending any operation:
 
 A persisted `SUBMITTING` state after app closure is treated as uncertain, not as permission to retry. This deliberately favors avoiding duplicate financial or inventory actions over silently replaying them.
 
-## Required server-side idempotency before automatic replay
+## Idempotency requirements and remaining rollout checks
 
-Each offline-created operation must have a stable client-generated UUID, e.g. `clientRequestId`, retained across retries. The server must:
+Each offline-created operation must have a stable client-generated UUID, e.g. `clientRequestId`, retained across retries. The server implementation now supports this contract when the header is present. Before enabling automatic replay, verify that every deployed client sends the same stable key and that the production Worker has the matching endpoint changes. The server must:
 
 - Require and validate the key for these create endpoints.
 - Scope uniqueness to authenticated staff and operation type.
@@ -43,4 +47,4 @@ Suggested unique scope: `(staff_id, operation_type, client_request_id)`. A dupli
 - Supplier payment request: idempotency record, voucher addition to `pos_state`, optimistic revision update, and audit record must commit together.
 - Branch transfer: idempotency record, source stock deduction, transfer row, and audit/low-stock records must commit together. A replay must return the original transfer and must never deduct stock again.
 
-The new app must not automatically replay these operations until these server guarantees are implemented and verified. Do not alter the live Worker or production D1 as part of this branch-only rebuild.
+The new app must not automatically replay these operations until deployment and end-to-end verification confirm that the live Worker and every client version use the same keys. Do not alter the live Worker or production D1 as part of this branch-only rebuild.
