@@ -2,7 +2,7 @@ import { signIn, verifySavedSession, signOut } from "./core/session.js";
 import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
 import { cacheBusinessContacts, findCustomers } from "./core/contacts.js";
-import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
+import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft, syncOperationDrafts } from "./core/operations.js";
 import { loadOrdersAndVouchers, createPurchaseOrderDraft, createSupplierPaymentDraft, listOrderPaymentDrafts, submitSupplierPaymentDraft } from "./core/orders-payments.js";
 import { loadAccountingSnapshot, loadAccountingReport, listJournalDrafts, createJournalDraft, submitJournalDraft } from "./core/accounting.js";
 import { loadStaffDirectory, loadStaffActivity, calculatePayroll } from "./core/staff-payroll.js";
@@ -498,6 +498,19 @@ async function renderPending() {
     if (sale) { showReceipt(sale, true); document.querySelector("#receipt-preview").scrollIntoView({behavior:"smooth",block:"start"}); }
   }));
 }
+async function syncOfflineOperations(session=currentSession) {
+  if(!session||!navigator.onLine)return [];
+  const results=await syncOperationDrafts(session).catch(()=>[]);
+  if(results.some(item=>item.status==="synced")) {
+    operationDrafts=await listOperationDrafts(session).catch(()=>operationDrafts);
+    stockRequests=await loadStockRequests(session).then(x=>x.items).catch(()=>stockRequests);
+    transferRecords=await loadBranchTransfers(session).then(x=>x.items).catch(()=>transferRecords);
+    await refreshOrdersPayments().catch(()=>{});
+    if(["admin","manager","accountant"].includes(session.user.role)) await refreshApprovals().catch(()=>{});
+    renderWorkspace();
+  }
+  return results;
+}
 async function enterWorkspace(session) {
   currentSession = session; currentWorkspace = await loadPosWorkspace(session);
   contactRecords = await cacheBusinessContacts(session,currentWorkspace);
@@ -513,6 +526,7 @@ async function enterWorkspace(session) {
     const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
     if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); await refreshContactRecords(); await renderPending(); }
   }
+  await syncOfflineOperations(session);
 }
 form.addEventListener("submit", async event => {
   event.preventDefault(); signInButton.disabled = true; signInButton.textContent = "Signing in…"; message.textContent = "";
@@ -534,6 +548,7 @@ window.addEventListener("online", async () => {
     const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
     if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); document.querySelector("#sync-state")?.replaceChildren("Synced"); await refreshContactRecords(); await renderPending(); }
   }
+  if (currentSession) await syncOfflineOperations(currentSession);
 });
 window.addEventListener("offline", updateConnection);
 try { const session = await verifySavedSession(); if (session) await enterWorkspace(session); }
