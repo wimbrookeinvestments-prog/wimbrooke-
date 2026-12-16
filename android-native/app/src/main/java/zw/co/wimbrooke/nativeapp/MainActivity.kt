@@ -1,6 +1,12 @@
 package zw.co.wimbrooke.nativeapp
 
 import android.os.Bundle
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -529,91 +535,108 @@ private suspend fun reprintCashierReceipt(token:String,receiptId:String):NativeR
  }
 }
 
+private fun cashierPeriodBounds(period:String,now:java.util.Calendar=java.util.Calendar.getInstance()):Pair<Long,Long> {
+ val start=(now.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0) }
+ when(period) {
+  "weekly" -> { val day=(start.get(java.util.Calendar.DAY_OF_WEEK)+5)%7;start.add(java.util.Calendar.DAY_OF_MONTH,-day) }
+  "monthly" -> start.set(java.util.Calendar.DAY_OF_MONTH,1)
+  "yearly" -> { start.set(java.util.Calendar.MONTH,java.util.Calendar.JANUARY);start.set(java.util.Calendar.DAY_OF_MONTH,1) }
+ }
+ val end=(start.clone() as java.util.Calendar)
+ when(period) { "daily"->end.add(java.util.Calendar.DAY_OF_MONTH,1);"weekly"->end.add(java.util.Calendar.DAY_OF_MONTH,7);"monthly"->end.add(java.util.Calendar.MONTH,1);"yearly"->end.add(java.util.Calendar.YEAR,1) }
+ return start.timeInMillis to end.timeInMillis
+}
+private fun cashierSaleTime(value:String):Long? {
+ if(value.isBlank()) return null
+ return try { java.time.Instant.parse(value).toEpochMilli() } catch(_:Exception) {
+  try { java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() } catch(_:Exception) {
+   try { java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).parse(value)?.time } catch(_:Exception) { null }
+  }
+ }
+}
+private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String,cashier:String,branch:String):ByteArray {
+ val bounds=cashierPeriodBounds(period);val selected=rows.filter { val t=cashierSaleTime(it.date);t!=null&&t>=bounds.first&&t<bounds.second }.sortedBy { cashierSaleTime(it.date) }
+ if(selected.isEmpty()) throw IOException("No transactions found for this $period period.")
+ val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG);val pageWidth=595;val pageHeight=842;var pageNo=0;var y=0f;var page:PdfDocument.Page?=null;var canvas:android.graphics.Canvas?=null
+ fun beginPage() {
+  if(page!=null) doc.finishPage(page!!)
+  pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(pageWidth,pageHeight,pageNo).create());canvas=page!!.canvas;y=48f
+  paint.color=android.graphics.Color.rgb(9,13,22);paint.textSize=17f;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);canvas!!.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",40f,y,paint);y+=25f
+  paint.textSize=11f;canvas!!.drawText(period.uppercase()+" CASHIER TRANSACTION REPORT",40f,y,paint);y+=18f
+  paint.typeface=android.graphics.Typeface.DEFAULT;paint.textSize=9f;canvas!!.drawText("Cashier: $cashier    Branch: $branch",40f,y,paint);y+=14f
+  val fmt=java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault())
+  canvas!!.drawText("Period: "+fmt.format(java.util.Date(bounds.first))+" - "+fmt.format(java.util.Date(bounds.second-1)),40f,y,paint);y+=22f
+  paint.color=android.graphics.Color.rgb(0,34,120);canvas!!.drawLine(40f,y,555f,y,paint);y+=20f;paint.color=android.graphics.Color.BLACK
+ }
+ fun line(text:String,bold:Boolean=false) {
+  if(y>790f) beginPage()
+  paint.textSize=10f;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+  val max=92;var remaining=text
+  while(remaining.length>max) { if(y>790f)beginPage();canvas!!.drawText(remaining.take(max),40f,y,paint);remaining=remaining.drop(max);y+=14f }
+  canvas!!.drawText(remaining,40f,y,paint);y+=16f
+ }
+ try {
+  beginPage();var usd=0.0;var zig=0.0;var voided=0
+  selected.forEach { sale ->
+   val isVoid=sale.status.equals("VOIDED",true);if(isVoid)voided++ else if(sale.currency=="ZiG")zig+=sale.total else usd+=sale.total
+   line("RECEIPT "+sale.id+"    "+sale.status,true);line("Date: "+sale.date);line("Customer: "+sale.customer);line("Branch / Currency: "+sale.currency);if(sale.lineSummary.isNotBlank())line("Items: "+sale.lineSummary);if(sale.paymentSummary.isNotBlank())line("Payment: "+sale.paymentSummary);line("Total: "+sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),true);y+=5f
+  }
+  line("REGISTER SUMMARY",true);line("Recorded transactions: "+selected.size);line("Voided transactions: "+voided);line("Active USD sales: $"+String.format(java.util.Locale.US,"%.2f",usd));line("Active ZiG sales: ZiG "+String.format(java.util.Locale.US,"%.2f",zig))
+  if(page!=null)doc.finishPage(page!!)
+  val output=java.io.ByteArrayOutputStream();doc.writeTo(output);output.toByteArray()
+ } finally { doc.close() }
+}
+
 @Composable
 private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSale:()->Unit) {
- val scope= rememberCoroutineScope()
+ val scope= rememberCoroutineScope();val context= LocalContext.current
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
- var busy by remember { mutableStateOf(false) }
- var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
- fun refresh() { scope.launch { busy=true; try { sales=loadCashierSales(token); message="Sales history updated." } catch(e:Exception) { message=e.message ?: "Could not load sales history." } finally { busy=false } } }
+ var busy by remember { mutableStateOf(false) };var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
+ var view by remember { mutableStateOf("home") };var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
+ val pdfLauncher= rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
+  val bytes=pendingPdf;pendingPdf=null
+  if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
+ }
+ fun refresh() { scope.launch { busy=true;try{sales=loadCashierSales(token);message="Sales history updated."}catch(e:Exception){message=e.message?:"Could not load sales history."}finally{busy=false} } }
+ fun export(period:String) { scope.launch { busy=true;try { val fresh=loadCashierSales(token);sales=fresh;val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,"Cashier","Assigned branch")};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date());pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=period.replaceFirstChar{it.uppercase()}+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
-  Text("MY SALES & HISTORY",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
+  Text(if(view=="home")"MY SALES" else if(view=="transactions")"SALES TRANSACTIONS" else "CASHIER TRANSACTION PDFs",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
   Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
-  Spacer(Modifier.height(12.dp))
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   Button(onClick=onNewSale,modifier=Modifier.weight(1f)){Text("NEW SALE")}
-   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.weight(1f)){Text("REFRESH")}
-  }
-  Spacer(Modifier.height(14.dp))
-  receipt?.let { r ->
-   Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(16.dp)) {
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-      Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontSize=12.sp,fontWeight=FontWeight.Bold)
-      TextButton(onClick={receipt=null}){Text("CLOSE")}
-     }
-     Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
-     Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
-     if(r.date.isNotBlank()) Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp)
-     Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
-     if(r.customerPhone.isNotBlank()) Text("Phone: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(r.customerAddress.isNotBlank()) Text("Address: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(r.branch.isNotBlank()) Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp)
-     if(r.cashier.isNotBlank()) Text("Cashier: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp))
-     r.lines.forEach { line ->
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-       Column(Modifier.weight(1f)) {
-        Text(line.name,color=Color.White,fontSize=12.sp)
-        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)
-       }
-       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=12.sp)
-      }
-     }
-     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp))
-     Text("Subtotal: "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp)
-     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=11.sp) }
-     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
-     Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=11.sp)
-     Text("Server receipt retrieved. Printing and PDF export are still being connected.",color=Color(0xFFCBD5E1),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
-    }
-   }
-   Spacer(Modifier.height(12.dp))
-  }
-  Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
-   Column(Modifier.padding(16.dp)) {
-    Text("RECORDED TRANSACTIONS",color=Color(0xFFB8C8FF),fontSize=11.sp,fontWeight=FontWeight.Bold)
-    Text(sales.size.toString(),color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Bold)
-    Text("Your visible sales",color=Color(0xFFCBD5E1),fontSize=12.sp)
-   }
-  }
-  Spacer(Modifier.height(12.dp))
-  if(sales.isEmpty()) Text("No sales transactions found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  sales.forEach { sale ->
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
-    Column(Modifier.padding(14.dp)) {
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-      Text(sale.id,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-      Text(sale.status,color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
-     }
-     Text(sale.customer,color=Color(0xFFB8C2D4),fontSize=13.sp)
-     if(sale.date.isNotBlank()) Text(sale.date,color=Color(0xFF8491A8),fontSize=10.sp)
-     if(sale.lineSummary.isNotBlank()) Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
-     if(sale.paymentSummary.isNotBlank()) Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
-     OutlinedButton(onClick={
-      scope.launch {
-       busy=true
-       try { receipt=reprintCashierReceipt(token,sale.id); message="Receipt retrieved from production and recorded in the audit history." }
-       catch(e:Exception) { message=e.message ?: "Receipt could not be retrieved. Reconnect and try again." }
-       finally { busy=false }
-      }
-     },enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "REPRINT RECEIPT")}
-    }
-   }
+  if(view=="home") {
+   Button(onClick=onNewSale,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text("＋ NEW SALE")}
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("SALES TRANSACTIONS",color=Color.White,fontWeight=FontWeight.Bold);Text("View your recorded sales",color=Color(0xFF9EABC2),fontSize=12.sp);Text(sales.size.toString(),color=Color(0xFFB8C8FF),fontSize=26.sp);Button(onClick={view="transactions"},modifier=Modifier.fillMaxWidth()){Text("OPEN SALES TRANSACTIONS")} } }
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("CASHIER TRANSACTION PDFs",color=Color.White,fontWeight=FontWeight.Bold);Text("Export all your transactions by reporting period",color=Color(0xFF9EABC2),fontSize=12.sp);Button(onClick={view="pdfs"},modifier=Modifier.fillMaxWidth()){Text("OPEN PDF REPORTS")} } }
+   OutlinedButton(onClick={onNewSale},modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text("NEW SALE")}
+   OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH")}
+  } else if(view=="pdfs") {
+   Text(sales.size.toString()+" recorded transaction(s) available.",color=Color(0xFFCBD5E1),modifier=Modifier.padding(vertical=12.dp))
+   listOf("daily" to "DAILY PDF","weekly" to "WEEKLY PDF","monthly" to "MONTHLY PDF","yearly" to "YEARLY PDF").forEach { (period,label) -> Button(onClick={export(period)},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text(label)} }
+   Text("Each report contains only your transactions in that period. Your original sales remain unchanged.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
+  } else {
+   OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH TRANSACTIONS")}
+   Text("VISIBLE TRANSACTIONS: "+sales.size,color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=10.dp))
+   if(sales.isEmpty()) Text("No sales transactions found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+   sales.forEach { sale -> Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) { Column(Modifier.padding(14.dp)) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(sale.id,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(sale.status,color=Color(0xFF9CB5FF),fontSize=10.sp) }
+    Text(sale.customer,color=Color(0xFFB8C2D4),fontSize=13.sp);if(sale.date.isNotBlank())Text(sale.date,color=Color(0xFF8491A8),fontSize=10.sp)
+    if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
+    Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
+    OutlinedButton(onClick={scope.launch{busy=true;try{receipt=reprintCashierReceipt(token,sale.id);message="Receipt retrieved from production and recorded in the audit history."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved. Reconnect and try again."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "REPRINT RECEIPT")}
+   } } }
+   receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
+    Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
+    if(r.date.isNotBlank())Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp);Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
+    if(r.customerPhone.isNotBlank())Text("Phone: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp);if(r.customerAddress.isNotBlank())Text("Address: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
+    if(r.branch.isNotBlank())Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp);if(r.cashier.isNotBlank())Text("Cashier: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
+    Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp));r.lines.forEach{line->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(line.name,color=Color.White,fontSize=12.sp);Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)};Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=12.sp)}}
+    Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp));Text("Subtotal: "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp);r.payments.forEach{payment->Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=11.sp)}
+    Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("Printing and receipt PDF export remain separate from transaction-register PDFs.",color=Color(0xFF9EABC2),fontSize=10.sp)
+   }} }
   }
  }
 }
