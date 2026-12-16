@@ -328,7 +328,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(splitMode!="NONE" && split>0.0)legs.add(splitMode to split)
      scope.launch {
       try {
-       acceptedReceipt=submitNativeCashierSale(token,cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
+       acceptedReceipt=submitNativeCashierSale(token,cart,currency,rate,customerName,customerPhone,customerAddress,legs,requestId)
        statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
        cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
       } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
@@ -475,9 +475,7 @@ private data class NativeReceiptPayment(val mode:String,val amount:Double)
 private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>,val customerPhone:String="",val customerAddress:String="",val subtotal:Double=0.0,val exchangeRate:Double=1.0)
 
 
-private fun rateFromCurrency(currency:String):Double = if(currency=="ZiG") 1.0 else 1.0
-
-private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<CatalogueItem,Double>>,currency:String,customerName:String,customerPhone:String,customerAddress:String,payments:List<Pair<String,Double>>,requestId:String):NativeReceipt = withContext(Dispatchers.IO) {
+private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<CatalogueItem,Double>>,currency:String,exchangeRate:Double,customerName:String,customerPhone:String,customerAddress:String,payments:List<Pair<String,Double>>,requestId:String):NativeReceipt = withContext(Dispatchers.IO) {
  if(cart.isEmpty()) throw IOException("Add sale items before checkout.")
  if(payments.isEmpty() || payments.size>2) throw IOException("Select one or two payment methods.")
  val lines=org.json.JSONArray()
@@ -496,7 +494,7 @@ private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<Catalogu
   }
   val payJson=sale.optJSONArray("payments") ?: org.json.JSONArray()
   val receiptPayments=(0 until payJson.length()).mapNotNull { i -> payJson.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
-  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",rateFromCurrency(currency)))
+  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",exchangeRate))
  }
 }
 
