@@ -2,7 +2,7 @@ import { apiRequest } from "./api.js";
 import { getRecord, putRecord } from "./local-db.js";
 
 const userId=session=>String(session.user.id);
-const branchFor=session=>String(session.user.role==="worker"||session.user.role==="manager"?session.user.branch||"":session.activeBranch||session.user.branch||"");
+const branchFor=(session,selectedBranch)=>String(session.user.role==="worker"||session.user.role==="manager"?session.user.branch||"":selectedBranch||session.activeBranch||session.user.branch||"");
 const docsKey=session=>`documents:${userId(session)}:${branchFor(session)}`;
 const draftsKey=session=>`document-drafts:${userId(session)}:${branchFor(session)}`;
 
@@ -49,8 +49,8 @@ function validateDraft(input) {
   };
 }
 
-export async function loadBusinessDocuments(session) {
-  const key=docsKey(session),branch=branchFor(session);
+export async function loadBusinessDocuments(session,selectedBranch) {
+  const branch=branchFor(session,selectedBranch),key=`documents:${userId(session)}:${branch}`;
   if(!branch) throw new Error("Select or confirm the assigned branch before opening documents.");
   if(navigator.onLine) {
     try {
@@ -65,10 +65,10 @@ export async function loadBusinessDocuments(session) {
   return {documents:(saved.documents||[]).map(cleanDocument),source:"device",savedAt:saved.savedAt};
 }
 
-export async function saveDocumentDraft(session,input) {
-  const branch=branchFor(session);
+export async function saveDocumentDraft(session,input,selectedBranch) {
+  const branch=branchFor(session,selectedBranch);
   if(!branch) throw new Error("A valid branch is required.");
-  const payload=validateDraft(input),key=draftsKey(session),saved=await getRecord("meta",key);
+  const payload=validateDraft(input),key=`document-drafts:${userId(session)}:${branch}`,saved=await getRecord("meta",key);
   const drafts=Array.isArray(saved?.drafts)?saved.drafts:[];
   const draft={id:`local-document-${crypto.randomUUID()}`,branch,payload,status:"LOCAL DRAFT",createdAt:new Date().toISOString()};
   drafts.push(draft);
@@ -76,19 +76,19 @@ export async function saveDocumentDraft(session,input) {
   return draft;
 }
 
-export async function listDocumentDrafts(session) {
-  const saved=await getRecord("meta",draftsKey(session));
+export async function listDocumentDrafts(session,selectedBranch) {
+  const branch=branchFor(session,selectedBranch),saved=await getRecord("meta",`document-drafts:${userId(session)}:${branch}`);
   return Array.isArray(saved?.drafts)?saved.drafts:[];
 }
 
-export async function submitDocumentDraft(session,draftId) {
+export async function submitDocumentDraft(session,draftId,selectedBranch) {
   if(!navigator.onLine) throw new Error("Connect to the internet before submitting this document.");
-  const key=draftsKey(session),saved=await getRecord("meta",key),drafts=Array.isArray(saved?.drafts)?saved.drafts:[],index=drafts.findIndex(x=>x.id===draftId);
+  const key=`document-drafts:${userId(session)}:${branchFor(session,selectedBranch)}`,saved=await getRecord("meta",key),drafts=Array.isArray(saved?.drafts)?saved.drafts:[],index=drafts.findIndex(x=>x.id===draftId);
   if(index<0) throw new Error("Document draft not found.");
   const draft=drafts[index];
   if(draft.status!=="LOCAL DRAFT") throw new Error("This document has an uncertain or completed submission. Check the register before trying again.");
   drafts[index]={...draft,status:"SUBMITTING — CHECK REQUIRED"};
-  await putRecord("meta",{key,userId:userId(session),branch:branchFor(session),drafts});
+  await putRecord("meta",{key,userId:userId(session),branch:branchFor(session,selectedBranch),drafts});
   try {
     const response=await apiRequest(`/api/documents?branch=${encodeURIComponent(draft.branch)}`,{method:"POST",token:session.token,body:draft.payload});
     const doc=response.document||response;
