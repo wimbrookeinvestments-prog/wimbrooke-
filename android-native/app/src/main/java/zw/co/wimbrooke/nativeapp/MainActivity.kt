@@ -74,7 +74,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var branches by remember { mutableStateOf<List<String>>(emptyList()) }
  var selectedBranch by remember { mutableStateOf<String?>(null) }
  var branchError by remember { mutableStateOf<String?>(null) }
- var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null)
+ var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
  var activeModule by remember { mutableStateOf<String?>(null) } }
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
