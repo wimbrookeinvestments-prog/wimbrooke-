@@ -133,8 +133,24 @@ private fun NativeHomeScreen(
     var checkoutOpen by remember { mutableStateOf(false) }
     var saleBusy by remember { mutableStateOf(false) }
     var receiptMessage by remember { mutableStateOf<String?>(null) }
+    var cashierSales by remember(session.token) { mutableStateOf<com.google.gson.JsonArray?>(null) }
+    var historyLoading by remember { mutableStateOf(false) }
+    var historyError by remember { mutableStateOf<String?>(null) }
     var branchPicker by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+
+    LaunchedEffect(tab, session.token) {
+        if (tab == "cashier-history" && isOnline()) {
+            historyLoading = true
+            historyError = null
+            try {
+                cashierSales = WimbrookeRepository.loadCashierSales(session).getAsJsonArray("sales")
+            } catch (e: Exception) {
+                historyError = e.message ?: "Could not load sales history."
+            } finally { historyLoading = false }
+        }
+    }
 
     suspend fun refreshState() {
         loading = true
@@ -414,6 +430,48 @@ private fun NativeHomeScreen(
                             else if (visibleCatalogue.isEmpty()) item { Text("No catalogue items match your search.", color = ProductionUi.muted) }
                         }
                     }
+
+                    tab == "cashier-history" -> {
+                        Text("My Sales · Transactions", style = MaterialTheme.typography.titleLarge, color = ProductionUi.black, fontWeight = FontWeight.ExtraBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text((cashierSales?.size() ?: 0).toString() + " recorded sale(s)", color = ProductionUi.muted)
+                            TextButton(enabled = !historyLoading && online, onClick = {
+                                scope.launch {
+                                    historyLoading = true; historyError = null
+                                    try { cashierSales = WimbrookeRepository.loadCashierSales(session).getAsJsonArray("sales") }
+                                    catch (e: Exception) { historyError = e.message ?: "Could not refresh history." }
+                                    finally { historyLoading = false }
+                                }
+                            }) { Text(if (historyLoading) "Loading…" else "Refresh") }
+                        }
+                        historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        if (!online && cashierSales == null) Text("Connect to the internet to load recorded transactions.", color = ProductionUi.muted)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(cashierSales?.toList().orEmpty()) { saleElement ->
+                                if (saleElement.isJsonObject) {
+                                    val sale = saleElement.asJsonObject
+                                    val receipt = sale.get("id")?.takeUnless { it.isJsonNull }?.asString ?: "Receipt"
+                                    val amount = sale.get("total")?.takeUnless { it.isJsonNull }?.toString() ?: "0"
+                                    val saleCurrency = sale.get("currency")?.takeUnless { it.isJsonNull }?.asString ?: "USD"
+                                    val customer = sale.get("customer")?.takeUnless { it.isJsonNull }?.asString ?: "Walk-in Customer"
+                                    val date = sale.get("date")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+                                    val status = sale.get("status")?.takeUnless { it.isJsonNull }?.asString ?: "RECORDED"
+                                    Card(Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(receipt, fontWeight = FontWeight.Bold, color = ProductionUi.black)
+                                                Text(saleCurrency + " " + amount, fontWeight = FontWeight.ExtraBold, color = ProductionUi.blue)
+                                            }
+                                            Text(customer + " · " + status, color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
+                                            Text(date, color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                            if (!historyLoading && (cashierSales?.size() ?: 0) == 0) item { Text("No transactions are available yet.", color = ProductionUi.muted) }
+                        }
+                    }
+
                     tab == "manager-home" || tab == "accountant-home" -> {
                         Text(if (role == "accountant") "Accountant Dashboard" else "Branch Manager Dashboard",
                             style = MaterialTheme.typography.titleLarge, color = ProductionUi.black, fontWeight = FontWeight.ExtraBold)
