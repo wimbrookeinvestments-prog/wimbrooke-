@@ -11,6 +11,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Body
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,6 +32,9 @@ interface WimbrookeApi {
 
     @GET("api/pos/state")
     suspend fun posState(@Header("Authorization") authorization: String): PosStateResponse
+
+    @POST("api/cashier/sales")
+    suspend fun createCashierSale(@Header("Authorization") authorization: String, @Header("Idempotency-Key") requestId: String, @Body body: JsonObject): JsonObject
 }
 
 object WimbrookeRepository {
@@ -118,6 +122,10 @@ object WimbrookeRepository {
 
     suspend fun loadPosState(session: Session): PosStateResponse = withContext(Dispatchers.IO) {
         api.posState("Bearer ${session.token}")
+    }
+
+    suspend fun createCashierSale(session: Session, requestId: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        api.createCashierSale("Bearer ${session.token}", requestId, body)
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
