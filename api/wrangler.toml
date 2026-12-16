@@ -9,5 +9,4 @@ database_id = "1ae45ed4-6eee-43f6-b42a-8b73f05b5f6c"
 migrations_dir = "migrations"
 
 [vars]
-# Replace with the exact isolated Pages preview origin before enabling browser requests.
-ALLOWED_ORIGINS = "https://REPLACE_WITH_DEVELOPMENT_PAGES_HOST"
+ALLOWED_ORIGINS = "https://rebuild-wimbrooke-next.wimbrooke-next-dev.pages.dev"
