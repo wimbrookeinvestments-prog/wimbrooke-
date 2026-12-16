@@ -122,3 +122,18 @@ test("branch transfers atomically persist and replay idempotency responses", () 
   assert.match(route, /saved\.response_json/);
   assert.match(route, /AND EXISTS\(SELECT 1 FROM api_idempotency/);
 });
+
+
+test("idempotent operation drafts automatically sync on sign-in and reconnect", () => {
+  const operations = source("../app/src/core/operations.js");
+  assert.match(operations, /export async function syncOperationDrafts/);
+  assert.match(operations, /SUBMISSION OUTCOME UNKNOWN/);
+  assert.match(operations, /SUBMITTING — CHECK REQUIRED/);
+  assert.match(operations, /Idempotency-Key/);
+  assert.match(operations, /const submittingDrafts = new Set\(\)/);
+  assert.match(operations, /same idempotency key/);
+  const app = source("../app/src/app.js");
+  assert.match(app, /async function syncOfflineOperations/);
+  assert.match(app, /await syncOfflineOperations\(session\)/);
+  assert.match(app, /window\.addEventListener\("online"/);
+});
