@@ -59,7 +59,7 @@ export async function submitOperationDraft(session,draftId) {
     } catch(error) {
       if(error?.code==="NETWORK_ERROR"||error?.status>=500||error?.code==="UNKNOWN") {
         await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"The response was not confirmed. A retry will reuse the same idempotency key."});
-        throw new Error("The result is not confirmed yet. The draft is safely retained and will retry with the same key when online.");
+        const retryError=new Error("The result is not confirmed yet. The draft is safely retained and will retry with the same key when online.");retryError.code="OUTCOME_UNKNOWN";retryError.status=error?.status||0;throw retryError;
       }
       if(error?.code==="UNAUTHENTICATED") {
         await save({...draft,status:"DRAFT — NEEDS ONLINE SUBMISSION",submissionError:"Sign in again before syncing."});
@@ -96,7 +96,7 @@ export async function syncOperationDrafts(session) {
       results.push({id:draft.id,status:"synced",kind:draft.kind,response});
     } catch(error) {
       results.push({id:draft.id,status:error?.code||"pending",kind:draft.kind,message:error?.message||"Sync needs review."});
-      if(error?.code==="NETWORK_ERROR"||error?.status>=500||error?.code==="UNAUTHENTICATED")break;
+      if(error?.code==="NETWORK_ERROR"||error?.status>=500||error?.code==="UNAUTHENTICATED"||error?.code==="OUTCOME_UNKNOWN")break;
     }
   }
   return results;
