@@ -4,7 +4,7 @@ import { getRecord, putRecord } from "./local-db.js";
 const uid=s=>String(s.user.id);
 const branchOf=(s,selected)=>String(["worker","manager"].includes(s.user.role)?s.user.branch||"":selected||s.activeBranch||s.user.branch||"");
 const key=(s,b)=>`orders-vouchers:${uid(s)}:${b}`;
-const draftKey=(s,b)=>`order-payment-drafts:${uid(s)}:${b}`;
+const draftKey=(s,b)=>`order-payment-drafts:${uid(s)}:${b}`;\nconst paymentDraftLocks=new Set();
 
 function safeRows(rows,kind) {
   return (Array.isArray(rows)?rows:[]).slice(0,500).map(x=>kind==="order"?{
@@ -61,7 +61,7 @@ export async function createSupplierPaymentDraft(session,input,selectedBranch) {
   if(!["worker","admin","manager"].includes(session.user.role)) throw new Error("This role cannot prepare supplier payment requests.");
   const branch=branchOf(session,selectedBranch),payee=String(input.payee||"").trim(),amount=Number(input.amount),currency=String(input.currency||"USD").toUpperCase(),mode=String(input.mode||"").toUpperCase();
   if(!branch||!payee||payee.length>160||!Number.isFinite(amount)||amount<=0||amount>100000000||!["USD","ZWG"].includes(currency)||!["CASH","BANK / SWIPE","ECOCASH"].includes(mode)) throw new Error("Enter a supplier, valid amount, currency and supported payment method.");
-  const draft={id:`local-payment-${crypto.randomUUID()}`,branch,payee,amount:Math.round(amount*100)/100,currency,mode,reference:String(input.reference||"").slice(0,100),note:String(input.note||"").slice(0,500),status:"LOCAL DRAFT",createdAt:new Date().toISOString(),warning:"A draft is not an authorised or paid voucher."};
+  const draft={id:`local-payment-${crypto.randomUUID()}`,idempotencyKey:crypto.randomUUID(),branch,payee,amount:Math.round(amount*100)/100,currency,mode,reference:String(input.reference||"").slice(0,100),note:String(input.note||"").slice(0,500),status:"LOCAL DRAFT",createdAt:new Date().toISOString(),warning:"A draft is not an authorised or paid voucher."};
   const k=draftKey(session,branch),saved=await getRecord("meta",k),drafts=Array.isArray(saved?.drafts)?saved.drafts:[];
   drafts.push(draft);await putRecord("meta",{key:k,userId:uid(session),branch,drafts});return draft;
 }
@@ -71,26 +71,54 @@ export async function listOrderPaymentDrafts(session,selectedBranch) {
   return Array.isArray(saved?.drafts)?saved.drafts:[];
 }
 
-// Cashier supplier-payment endpoint allocates a new voucher ID on every POST
-// and has no durable idempotency key. Only explicit online submission is allowed.
+// Supplier payment requests use the Worker's durable Idempotency-Key contract.
 export async function submitSupplierPaymentDraft(session,draftId,selectedBranch) {
-  if(!navigator.onLine) throw new Error("Connect to the internet before submitting this request.");
-  const branch=branchOf(session,selectedBranch),k=draftKey(session,branch),saved=await getRecord("meta",k),drafts=Array.isArray(saved?.drafts)?saved.drafts:[],i=drafts.findIndex(x=>x.id===draftId);
-  if(i<0) throw new Error("Payment draft not found.");
-  const d=drafts[i];
-  if(d.status!=="LOCAL DRAFT"||!["worker"].includes(session.user.role)) throw new Error("Only an untouched cashier supplier-payment draft can be submitted here.");
-  drafts[i]={...d,status:"SUBMITTING — CHECK REQUIRED"};
-  await putRecord("meta",{key:k,userId:uid(session),branch,drafts});
+  if(!navigator.onLine)throw new Error("Connect to the internet before submitting this request.");
+  if(paymentDraftLocks.has(draftId))throw new Error("This payment request is already syncing.");
+  paymentDraftLocks.add(draftId);
   try {
-    const r=await apiRequest("/api/worker/payment-requests",{method:"POST",token:session.token,body:{payee:d.payee,amount:d.amount,currency:d.currency,mode:d.mode,reference:d.reference,note:d.note}});
+    const branch=branchOf(session,selectedBranch),k=draftKey(session,branch),saved=await getRecord("meta",k),drafts=Array.isArray(saved?.drafts)?saved.drafts:[],i=drafts.findIndex(x=>x.id===draftId);
+    if(i<0)throw new Error("Payment draft not found.");
+    const d=drafts[i],uncertain=["SUBMISSION OUTCOME UNKNOWN","SUBMITTING — CHECK REQUIRED"].includes(d.status);
+    if(!["LOCAL DRAFT",...uncertain?[]:[]].includes(d.status)&&!uncertain)throw new Error("This payment draft is not ready to submit.");
+    if(session.user.role!=="worker")throw new Error("Only an assigned cashier can submit this supplier-payment request.");
+    const idempotencyKey=String(d.idempotencyKey||d.id||"");
+    if(!idempotencyKey)throw new Error("This payment draft has no stable idempotency key and cannot be replayed safely.");
+    const save=async updated=>{const current=await getRecord("meta",k),rows=Array.isArray(current?.drafts)?current.drafts:[];const pos=rows.findIndex(x=>x.id===draftId);if(pos>=0)rows[pos]=updated;await putRecord("meta",{key:k,userId:uid(session),branch,drafts:rows});};
+    const submitting={...d,idempotencyKey,status:"SUBMITTING — CHECK REQUIRED",submissionStartedAt:new Date().toISOString()};
+    await save(submitting);
+    let r;
+    try {
+      r=await apiRequest("/api/worker/payment-requests",{method:"POST",token:session.token,headers:{"Idempotency-Key":idempotencyKey},body:{payee:d.payee,amount:d.amount,currency:d.currency,mode:d.mode,reference:d.reference,note:d.note}});
+    } catch(e) {
+      if(e?.code==="NETWORK_ERROR"||e?.status>=500||e?.code==="UNKNOWN") {
+        await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",lastError:"Response not confirmed; retry will reuse the same idempotency key."});
+        const retryError=new Error("Payment request outcome is not confirmed. It will retry safely with the same key.");retryError.code="OUTCOME_UNKNOWN";retryError.status=e?.status||0;throw retryError;
+      }
+      if(e?.code==="UNAUTHENTICATED"){await save({...d,status:"LOCAL DRAFT",lastError:"Sign in again before syncing."});throw e;}
+      await save({...submitting,status:e?.code==="CONFLICT"?"SUBMISSION CONFLICT — REVIEW REQUIRED":"SUBMISSION REJECTED — REVIEW REQUIRED",lastError:String(e.message||"Submission rejected.")});
+      throw e;
+    }
     const voucher=r.voucher;
-    if(!voucher?.id||voucher.status!=="PENDING_AUTHORIZATION") throw new Error("The server did not confirm a pending voucher.");
-    await putRecord("meta",{key:k,userId:uid(session),branch,drafts:drafts.filter(x=>x.id!==draftId)});
-    return voucher;
-  } catch(e) {
+    if(!voucher?.id||voucher.status!=="PENDING_AUTHORIZATION") {
+      await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",lastError:"Server response did not confirm the pending voucher."});
+      const retryError=new Error("The server did not confirm the voucher. It will retry with the same key.");retryError.code="OUTCOME_UNKNOWN";throw retryError;
+    }
     const current=await getRecord("meta",k),rows=Array.isArray(current?.drafts)?current.drafts:[];
-    const pos=rows.findIndex(x=>x.id===draftId);
-    if(pos>=0){rows[pos]={...rows[pos],status:"SUBMISSION OUTCOME UNKNOWN",lastError:String(e.message||"Submission failed")};await putRecord("meta",{key:k,userId:uid(session),branch,drafts:rows});}
-    throw e;
+    await putRecord("meta",{key:k,userId:uid(session),branch,drafts:rows.filter(x=>x.id!==draftId)});
+    return voucher;
+  } finally {paymentDraftLocks.delete(draftId);}
+}
+
+export async function syncSupplierPaymentDrafts(session,selectedBranch) {
+  if(!session?.token||!navigator.onLine||session.user.role!=="worker")return [];
+  const drafts=await listOrderPaymentDrafts(session,selectedBranch);
+  const pending=drafts.filter(d=>["LOCAL DRAFT","SUBMISSION OUTCOME UNKNOWN","SUBMITTING — CHECK REQUIRED"].includes(d.status)&&String(d.idempotencyKey||d.id||"").length>=8).sort((a,b)=>String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
+  const results=[];
+  for(const draft of pending) {
+    if(!navigator.onLine)break;
+    try {const voucher=await submitSupplierPaymentDraft(session,draft.id,selectedBranch);results.push({id:draft.id,status:"synced",voucher});}
+    catch(error){results.push({id:draft.id,status:error?.code||"pending",message:error?.message||"Sync needs review."});if(["NETWORK_ERROR","UNAUTHENTICATED","OUTCOME_UNKNOWN"].includes(error?.code)||error?.status>=500)break;}
   }
+  return results;
 }
