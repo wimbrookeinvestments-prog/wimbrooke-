@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WimbrookeRepository.appContext = applicationContext
         setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -72,7 +73,7 @@ private fun NativeSignInScreen() {
                         busy = true
                         message = try {
                             val session = WimbrookeRepository.signIn(identifier.trim(), password)
-                            "Signed in as ${session.user.optString("name", session.user.optString("username", "Wimbrooke user"))}."
+                            "Signed in as ${session.user.get("name")?.asString ?: session.user.get("username")?.asString ?: "Wimbrooke user"}."
                         } catch (error: Exception) {
                             error.message ?: "Sign-in failed. Check your connection and details."
                         }
