@@ -630,10 +630,8 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
   val prefix=label
   val text=prefix+(value.ifBlank{"—"})
   setText(9f)
-  val lines=paint.breakText(text,true,right-left,null).coerceAtLeast(1)
-  val height=lines*12f
-  pageBreak(height+3f)
-  drawWrapped(text,left,right-left,y,12f,9f)
+  pageBreak(16f)
+  val height=drawWrapped(text,left,right-left,y,12f,9f)
   y+=height+2f
  }
  try {
@@ -656,7 +654,7 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
    y+=20f
    textLine("Date: ",sale.date)
    textLine("Customer: ",sale.customer.ifBlank{"Walk-in"})
-   textLine("Cashier: ",sale.cashier.ifBlank{cashier})
+   textLine("Cashier: ",cashier)
    textLine("Branch / Currency: ",(sale.branch.ifBlank{branch})+" / "+currency)
    if(sale.lines.isNotEmpty()) {
     pageBreak(20f)
