@@ -49,7 +49,7 @@ test("stock, transfer and supplier-payment drafts are persisted before explicit 
   assert.match(operations, /if\(!navigator\.onLine\) throw new Error/);
   assert.match(operations, /SUBMISSION OUTCOME UNKNOWN/);
   assert.ok(operations.indexOf("await save(submitting)") < operations.indexOf("response=await apiRequest(endpoint"));
-  assert.match(operations, /Do not retry it until management checks/);
+  assert.match(operations, /retry will reuse the same idempotency key/);
   assert.equal((operations.match(/idempotencyKey:crypto\.randomUUID\(\)/g) || []).length, 3);
   assert.ok(operations.includes('headers:{"Idempotency-Key":draft.idempotencyKey||draft.id}'));
 });
