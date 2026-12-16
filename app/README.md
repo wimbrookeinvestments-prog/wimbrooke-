@@ -2,12 +2,28 @@
 
 This directory is the new frontend application. It is intentionally separate from the legacy bundled Worker.
 
-Development rules:
+## Current foundation
+
+- Sign-in uses the deployed API contract: `POST /api/auth/login` with `identifier` and `password`; a successful response must contain `token` and `user`.
+- A saved token is checked with `GET /api/auth/me`. Only HTTP 401/403 clears the saved session; network errors retain it for retry.
+- Explicit sign-out clears the local session and attempts `POST /api/auth/logout`.
+- IndexedDB has separate stores for branch-scoped snapshots, an outbox, and sync metadata.
+- Outbox commands have stable idempotency keys and are acknowledged only after an adapter returns an explicit confirmed result.
+- Unknown command types, conflicts, and failed requests are retained rather than silently discarded.
+
+## Not yet connected
+
+- The Pages preview does not yet have a new-app API Worker. Do not point it at the production Worker.
+- No production credentials, customer data, staff data, or financial records are included.
+- Browser-only offline credential verification is not implemented. The old app uses a native `WimbrookeOffline` bridge; the new app needs its own reviewed secure device/session mechanism before offline sign-in is enabled.
+- Cashier sale, payment, receipt, and branch snapshot adapters are not yet registered. The generic outbox is infrastructure, not a claim that offline sales are complete.
+- Offline payload encryption and key lifecycle must be designed before storing sensitive business records in this browser database.
+
+## Development rules
+
 - Use synthetic data only.
-- Do not configure the production Worker URL or production D1 credentials here.
-- Keep UI, API calls, session state, IndexedDB and synchronization in separate modules.
+- Keep the new API and D1 environment isolated from production.
 - Do not implement role security only in the browser.
 - Do not remove an outbox item until the server confirms the matching idempotent command.
 - Do not represent an unverified offline electronic payment as verified.
-
-The initial shell and module contracts will be added incrementally after the deployed endpoint contracts are fully reconciled.
+- Keep the existing live Wimbrooke app untouched until the user explicitly approves a separate production cutover.
