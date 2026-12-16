@@ -475,7 +475,7 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
   Text("Native production authentication is connected. These module entries are navigation placeholders; the production data screens and workflows are not complete yet.",color=Color(0xFF8491A8),fontSize=12.sp)
  }
 }
-private data class CashierSaleRow(val id:String,val date:String,val customer:String,val total:Double,val currency:String,val status:String,val paymentSummary:String,val lineSummary:String,val lines:List<NativeReceiptLine> = emptyList(),val voidedAt:String="",val voidReason:String="")
+private data class CashierSaleRow(val id:String,val date:String,val customer:String,val branch:String,val total:Double,val currency:String,val status:String,val paymentSummary:String,val lineSummary:String,val lines:List<NativeReceiptLine> = emptyList(),val voidedAt:String="",val voidReason:String="")
 private data class NativeReceiptLine(val name:String,val quantity:String,val unit:String,val unitPrice:Double,val total:Double)
 private data class NativeReceiptPayment(val mode:String,val amount:Double)
 private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>,val customerPhone:String="",val customerAddress:String="",val subtotal:Double=0.0,val exchangeRate:Double=1.0)
@@ -515,7 +515,7 @@ private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withCo
    val lines=o.optJSONArray("lines") ?: org.json.JSONArray()
    val parsedLines=(0 until lines.length()).mapNotNull { p -> lines.optJSONObject(p)?.let { item -> NativeReceiptLine(item.optString("name",item.optString("itemName","Item")),item.optString("qty",item.optString("quantity","1")),item.optString("uom",item.optString("unit","each")),item.optDouble("unitPrice"),item.optDouble("total",item.optDouble("lineTotal"))) } }
    val lineText=parsedLines.joinToString(", ") { it.name+" × "+it.quantity }
-   CashierSaleRow(o.optString("id"),o.optString("date"),o.optString("customer","Walk-in customer"),o.optDouble("total"),o.optString("currency","USD"),o.optString("status","PAID"),paymentText,lineText,parsedLines,o.optString("voidedAt",o.optString("voided_at")),o.optString("voidReason",o.optString("void_reason")))
+   CashierSaleRow(o.optString("id"),o.optString("date"),o.optString("customer","Walk-in customer"),o.optString("branch"),o.optDouble("total"),o.optString("currency","USD"),o.optString("status","PAID"),paymentText,lineText,parsedLines,o.optString("voidedAt",o.optString("voided_at")),o.optString("voidReason",o.optString("void_reason")))
   }
  }
 }
@@ -580,7 +580,7 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
   beginPage();var usd=0.0;var zig=0.0;var voided=0
   selected.forEach { sale ->
    val isVoid=sale.status.equals("VOIDED",true);if(isVoid)voided++ else if(sale.currency=="ZiG")zig+=sale.total else usd+=sale.total
-   line("RECEIPT "+sale.id+"    "+sale.status,true);line("Date: "+sale.date);line("Customer: "+sale.customer);line("Branch / Currency: "+sale.currency)
+   line("RECEIPT "+sale.id+"    "+sale.status,true);line("Date: "+sale.date);line("Customer: "+sale.customer);line("Branch: "+sale.branch+" | Currency: "+sale.currency)
    sale.lines.forEach { item -> line(item.name+" | Qty: "+item.quantity+" "+item.unit+" | Unit: "+String.format(java.util.Locale.US,"%.2f",item.unitPrice)+" | Line: "+String.format(java.util.Locale.US,"%.2f",item.total)) }
    if(sale.lines.isEmpty()&&sale.lineSummary.isNotBlank())line("Items: "+sale.lineSummary)
    if(sale.paymentSummary.isNotBlank())line("Payment: "+sale.paymentSummary)
