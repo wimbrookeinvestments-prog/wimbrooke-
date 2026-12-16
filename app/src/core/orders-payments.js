@@ -4,7 +4,8 @@ import { getRecord, putRecord } from "./local-db.js";
 const uid=s=>String(s.user.id);
 const branchOf=(s,selected)=>String(["worker","manager"].includes(s.user.role)?s.user.branch||"":selected||s.activeBranch||s.user.branch||"");
 const key=(s,b)=>`orders-vouchers:${uid(s)}:${b}`;
-const draftKey=(s,b)=>`order-payment-drafts:${uid(s)}:${b}`;\nconst paymentDraftLocks=new Set();
+const draftKey=(s,b)=>`order-payment-drafts:${uid(s)}:${b}`;
+const paymentDraftLocks=new Set();
 
 function safeRows(rows,kind) {
   return (Array.isArray(rows)?rows:[]).slice(0,500).map(x=>kind==="order"?{
@@ -80,7 +81,7 @@ export async function submitSupplierPaymentDraft(session,draftId,selectedBranch)
     const branch=branchOf(session,selectedBranch),k=draftKey(session,branch),saved=await getRecord("meta",k),drafts=Array.isArray(saved?.drafts)?saved.drafts:[],i=drafts.findIndex(x=>x.id===draftId);
     if(i<0)throw new Error("Payment draft not found.");
     const d=drafts[i],uncertain=["SUBMISSION OUTCOME UNKNOWN","SUBMITTING — CHECK REQUIRED"].includes(d.status);
-    if(!["LOCAL DRAFT",...uncertain?[]:[]].includes(d.status)&&!uncertain)throw new Error("This payment draft is not ready to submit.");
+    if(d.status!=="LOCAL DRAFT"&&!uncertain)throw new Error("This payment draft is not ready to submit.");
     if(session.user.role!=="worker")throw new Error("Only an assigned cashier can submit this supplier-payment request.");
     const idempotencyKey=String(d.idempotencyKey||d.id||"");
     if(!idempotencyKey)throw new Error("This payment draft has no stable idempotency key and cannot be replayed safely.");
