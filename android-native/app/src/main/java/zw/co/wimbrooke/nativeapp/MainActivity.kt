@@ -131,7 +131,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)} } catch(_:Exception) {} } },{
+  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)} } catch(_:Exception) {} } },{activeModule="Notifications"},{ 
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -224,7 +224,7 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 
 @Composable
-private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSaleAccepted:()->Unit,onSignOut:()->Unit) {
+private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSaleAccepted:()->Unit,onNotifications:()->Unit,onSignOut:()->Unit) {
  val scope= rememberCoroutineScope()
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
@@ -255,6 +255,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
     Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
    }
+   TextButton(onClick=onNotifications){Text("🔔")}
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
   }
   Spacer(Modifier.height(18.dp))
