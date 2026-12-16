@@ -38,7 +38,10 @@ export async function markNotificationRead(session, currentItems, id) {
   await saveQueue(session, queue);
   const updated = currentItems.map(item => String(item.id) === key ? { ...item, is_read: true } : item);
   await putRecord("meta", { key: cacheKey(session), value: updated, savedAt: new Date().toISOString() });
-  if (navigator.onLine) await syncNotificationReads(session);
+  if (navigator.onLine) {
+    try { await syncNotificationReads(session); }
+    catch (error) { if (error.code !== "NETWORK_ERROR") throw error; }
+  }
   return updated;
 }
 
