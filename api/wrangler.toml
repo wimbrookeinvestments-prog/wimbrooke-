@@ -1,0 +1,15 @@
+name = "wimbrooke-next-api-dev"
+main = "worker.js"
+compatibility_date = "2026-12-16"
+
+# Create a NEW development-only D1 database, then replace the placeholder ID.
+# Never bind the production Wimbrooke database here.
+[[d1_databases]]
+binding = "DB"
+database_name = "wimbrooke-next-dev"
+database_id = "REPLACE_WITH_NEW_DEVELOPMENT_DATABASE_ID"
+migrations_dir = "migrations"
+
+[vars]
+# Set this to the exact Pages preview origin before enabling browser requests.
+ALLOWED_ORIGINS = "https://REPLACE_WITH_DEVELOPMENT_PAGES_HOST"
