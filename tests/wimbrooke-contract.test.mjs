@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
-const htmlMatch = worker.match(/^const HTML = ("(?:\\\\.|[^"\\\\\\\\])*");/);
-assert.ok(htmlMatch, "Worker must embed the POS HTML");
-const html = JSON.parse(htmlMatch[1]);
+const htmlLine = worker.slice(0, worker.indexOf("\n"));
+assert.ok(htmlLine.startsWith("const HTML = "), "Worker must embed the POS HTML");
+const html = JSON.parse(htmlLine.slice("const HTML = ".length, -1));
 const source = path => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("offline cashier sales retain an idempotency key and queue until sync succeeds", () => {
