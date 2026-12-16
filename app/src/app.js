@@ -4,6 +4,8 @@ import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisional
 import { cacheBusinessContacts, findCustomers } from "./core/contacts.js";
 import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
 import { loadOrdersAndVouchers, createPurchaseOrderDraft, createSupplierPaymentDraft, listOrderPaymentDrafts, submitSupplierPaymentDraft } from "./core/orders-payments.js";
+import { loadAccountingSnapshot, loadAccountingReport, listJournalDrafts, createJournalDraft, submitJournalDraft } from "./core/accounting.js";
+import { loadStaffDirectory, loadStaffActivity, calculatePayroll } from "./core/staff-payroll.js";
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
@@ -20,6 +22,9 @@ let stockRequests = [];
 let transferRecords = [];
 let operationDrafts = [];
 let orderPaymentData = {orders:[],vouchers:[],drafts:[],source:"empty",error:""};
+let accountingData={snapshot:null,drafts:[],activity:[],error:"",source:"not loaded"};
+let staffData={staff:[],activity:[],error:"",source:"not loaded"};
+let payrollResult=null;
 let contactRecords = {customers:[],suppliers:[],source:"empty"};
 
 function updateConnection() {
@@ -42,11 +47,15 @@ function renderWorkspace() {
     ${renderNotifications()}
     ${renderBusinessContacts()}
     ${renderOrdersPayments(user, currentWorkspace.state)}
-    ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
+    ${renderAccounting(user)}
+    ${renderStaffAndPayroll(user)}
+    ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : ""}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
   bindBusinessContacts();
   bindOrdersPayments();
+  bindAccounting();
+  bindStaffAndPayroll();
   if (isCashier) { bindCashier(); bindOfflineOperations(); }
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
@@ -121,6 +130,59 @@ function bindOrdersPayments() {
   }catch(err){alert(err.message||"Could not save payment draft.");}});
   document.querySelectorAll("[data-submit-voucher]").forEach(btn=>btn.addEventListener("click",async()=>{btn.disabled=true;try{const voucher=await submitSupplierPaymentDraft(currentSession,btn.dataset.submitVoucher,currentWorkspace.state.activeBranch);await refreshOrdersPayments();alert("Payment request sent for authorisation: "+voucher.id);}catch(err){alert(err.message||"Submission outcome must be checked with management. Do not retry an uncertain request.");}}));
   document.querySelector("#refresh-orders-payments")?.addEventListener("click",refreshOrdersPayments);
+}
+async function refreshManagementPanels() {
+  const role=currentSession?.user?.role;
+  if(role==="admin"){
+    try {const [snapshot,staff,drafts,activity]=await Promise.all([loadAccountingSnapshot(currentSession,currentWorkspace?.state?.activeBranch||"ALL"),loadStaffDirectory(currentSession),listJournalDrafts(currentSession),loadStaffActivity(currentSession).catch(()=>[])]);accountingData={snapshot,drafts,source:snapshot.source,error:""};staffData={staff:staff.staff,activity,source:staff.source,error:""};}
+    catch(e){accountingData={...accountingData,error:e.message||"Accounting unavailable."};staffData={...staffData,error:e.message||"Staff directory unavailable."};}
+  } else if(["accountant","manager"].includes(role)){
+    payrollResult=null;
+  }
+  renderWorkspace();
+}
+function renderAccounting(user){
+ if(user.role!=="admin") return "";
+ const snap=accountingData.snapshot;
+ const accounts=(snap?.accounts||[]).slice(0,30).map(a=>`<article class="cart-line"><span><strong>${escapeHtml(a.code)} · ${escapeHtml(a.name)}</strong><br><small>${escapeHtml(a.account_type)} · ${a.is_active?"Active":"Inactive"}</small></span></article>`).join("")||'<p class="muted">Load the accounting snapshot while online.</p>';
+ const journals=(snap?.journals||[]).slice(0,20).map(j=>`<article class="cart-line"><span><strong>${escapeHtml(j.entry_no)} · ${escapeHtml(j.description)}</strong><br><small>${escapeHtml(j.entry_date)} · ${escapeHtml(j.branch)} · ${escapeHtml(j.status)}</small></span><strong>${Number(j.total_debit||0).toFixed(2)}</strong></article>`).join("")||'<p class="muted">No journal entries in this snapshot.</p>';
+ const drafts=accountingData.drafts.map(d=>`<article class="cart-line"><span><strong>${escapeHtml(d.description)}</strong><br><small>${escapeHtml(d.status)} · ${escapeHtml(d.branch)} · ${escapeHtml(d.createdAt)}</small></span><strong>${Number(d.debit||0).toFixed(2)}</strong>${d.status==="LOCAL DRAFT"?`<button type="button" data-submit-journal="${escapeHtml(d.id)}" ${navigator.onLine?"":"disabled"}>Submit online</button>`:""}</article>`).join("")||'<p class="muted">No local journal drafts.</p>';
+ return `<section class="status-panel" id="accounting-panel"><div class="panel-title"><h3>Administrator · Accounting & Finance</h3><span class="source-tag">${escapeHtml(accountingData.source)}</span></div>${accountingData.error?`<p class="message">${escapeHtml(accountingData.error)}</p>`:""}
+ <div class="workspace-heading"><span>${snap?.summary?.accountCount||0} accounts · ${snap?.summary?.postedCount||0} posted journals</span><button type="button" class="secondary" id="refresh-accounting">Refresh accounting</button></div>
+ <h4>Chart of accounts</h4><div>${accounts}</div><h4>Recent journals</h4><div>${journals}</div><h4>Local journal drafts</h4><div>${drafts}</div>
+ <details><summary>Load saved-period financial report</summary><form id="accounting-report-form"><label for="report-from">From</label><input id="report-from" type="date" required><label for="report-to">To</label><input id="report-to" type="date" required><button type="submit">Load report</button></form><div id="accounting-report-result" class="muted"></div></details>
+ <p class="muted">Offline accounting is read-only for official balances. Journal drafts are not posted until confirmed by the server.</p></section>`;
+}
+function renderStaffAndPayroll(user){
+ const role=user.role, staffAllowed=role==="admin", payrollAllowed=["admin","manager","accountant"].includes(role);
+ if(!staffAllowed&&!payrollAllowed) return "";
+ const staff=(staffData.staff||[]).map(x=>`<article class="cart-line"><span><strong>${escapeHtml(x.fullName||x.username)}</strong><br><small>${escapeHtml(x.username)} · ${escapeHtml(x.role)} · ${escapeHtml(x.branch||"All branches")} · ${x.active?"Active":"Inactive"}</small></span></article>`).join("")||'<p class="muted">Staff directory is available to administrators.</p>';
+ const employees=Array.isArray(currentWorkspace?.state?.employees)?currentWorkspace.state.employees:[];
+ const employeeOptions=employees.map((e,i)=>`<option value="${i}">${escapeHtml(e.name||e.fullName||e.employeeName||"Staff member")}</option>`).join("");
+ const result=payrollResult?`<div class="status-panel"><strong>Estimated payroll calculation</strong><p>Basic: ${payrollResult.basic.toFixed(2)} · Overtime: ${payrollResult.overtime.toFixed(2)} · Gross: ${payrollResult.gross.toFixed(2)}</p><p>Deductions: ${payrollResult.deductions.toFixed(2)} · <strong>Net: ${payrollResult.net.toFixed(2)}</strong></p><small>Calculation only; not saved or submitted.</small></div>`:"";
+ return `<section class="status-panel" id="staff-payroll-panel"><div class="panel-title"><h3>Staff & Payroll</h3><span class="source-tag">${staffAllowed?escapeHtml(staffData.source):"Branch payroll view"}</span></div>
+ ${staffAllowed?`<p class="message">${escapeHtml(staffData.error||"")}</p><button type="button" class="secondary" id="refresh-staff">Refresh staff directory</button><h4>Staff directory</h4><div>${staff}</div><h4>Recent staff activity</h4><div>${(staffData.activity||[]).slice(0,10).map(a=>`<article class="cart-line"><span><strong>${escapeHtml(a.action||a.event||"Activity")}</strong><br><small>${escapeHtml(a.created_at||a.createdAt||"")} · ${escapeHtml(a.branch||"")}</small></span></article>`).join("")||'<p class="muted">Activity is available when online.</p>'}</div>`:""}
+ ${payrollAllowed?`<h4>Payroll calculator</h4><form id="payroll-calculator-form"><label for="payroll-employee">Employee (from branch snapshot)</label><select id="payroll-employee"><option value="">Manual calculation</option>${employeeOptions}</select>
+ <label for="payroll-basic">Basic salary</label><input id="payroll-basic" type="number" min="0" step="0.01" value="0" required>
+ <label for="payroll-ot15">Overtime hours (6.50 rate)</label><input id="payroll-ot15" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-ot20">Overtime hours (9.00 rate)</label><input id="payroll-ot20" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-bonus">Bonus</label><input id="payroll-bonus" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-cashin">Cash in</label><input id="payroll-cashin" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-paye">PAYE</label><input id="payroll-paye" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-nssa">NSSA</label><input id="payroll-nssa" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-medical">Medical aid</label><input id="payroll-medical" type="number" min="0" step="0.01" value="0">
+ <label for="payroll-funeral">Funeral policy</label><input id="payroll-funeral" type="number" min="0" step="0.01" value="0">
+ <button type="submit">Calculate payroll</button></form>${result}<p class="muted">Payroll values are not stored or submitted from this screen. Accountant access is read/calculation only; existing API does not permit accountant payroll writes.</p>`:""}
+ </section>`;
+}
+function bindAccounting(){
+ document.querySelector("#refresh-accounting")?.addEventListener("click",async()=>{try{accountingData.snapshot=await loadAccountingSnapshot(currentSession,currentWorkspace?.state?.activeBranch||"ALL");accountingData.drafts=await listJournalDrafts(currentSession);accountingData.source=accountingData.snapshot.source;accountingData.error="";renderWorkspace();}catch(e){alert(e.message);}});
+ document.querySelectorAll("[data-submit-journal]").forEach(btn=>btn.addEventListener("click",async()=>{btn.disabled=true;try{const result=await submitJournalDraft(currentSession,btn.dataset.submitJournal);accountingData.drafts=await listJournalDrafts(currentSession);alert("Journal confirmed: "+result.entryNo);renderWorkspace();}catch(e){alert(e.message||"Journal submission needs review.");}}));
+ document.querySelector("#accounting-report-form")?.addEventListener("submit",async e=>{e.preventDefault();const out=document.querySelector("#accounting-report-result");try{const report=await loadAccountingReport(currentSession,{branch:currentWorkspace?.state?.activeBranch||"ALL",from:document.querySelector("#report-from").value,to:document.querySelector("#report-to").value});out.textContent=JSON.stringify(report).slice(0,4000);}catch(err){out.textContent=err.message;}});
+}
+function bindStaffAndPayroll(){
+ document.querySelector("#refresh-staff")?.addEventListener("click",async()=>{try{const [directory,activity]=await Promise.all([loadStaffDirectory(currentSession),loadStaffActivity(currentSession).catch(()=>[])]);staffData={staff:directory.staff,activity,source:directory.source,error:""};renderWorkspace();}catch(e){alert(e.message);}});
+ document.querySelector("#payroll-calculator-form")?.addEventListener("submit",e=>{e.preventDefault();try{const v=id=>Number(document.querySelector("#"+id).value||0);payrollResult=calculatePayroll({basicSalary:v("payroll-basic"),ot15Hours:v("payroll-ot15"),ot20Hours:v("payroll-ot20"),bonus:v("payroll-bonus"),cashIn:v("payroll-cashin"),paye:v("payroll-paye"),nssa:v("payroll-nssa"),medicalAid:v("payroll-medical"),funeralPolicy:v("payroll-funeral")});renderWorkspace();}catch(err){alert(err.message);}});
 }
 function renderNotifications() {
   const unread = notificationItems.filter(item => item && !item.is_read).length;
@@ -370,6 +432,7 @@ async function enterWorkspace(session) {
   notificationItems = await loadNotifications(session).catch(() => []);
   renderWorkspace();
   await refreshOrdersPayments();
+  await refreshManagementPanels();
   if (navigator.onLine) await syncNotificationReads(session).catch(() => {});
   if (navigator.onLine && session.user.role === "worker") {
     const results = await syncCashierSales(currentWorkspace, session.token);
@@ -390,6 +453,7 @@ window.addEventListener("online", async () => {
     await syncNotificationReads(currentSession).catch(() => {});
     renderWorkspace();
     await refreshOrdersPayments();
+    await refreshManagementPanels();
   }
   if (currentSession?.user.role === "worker" && currentWorkspace) {
     const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
