@@ -71,7 +71,11 @@ async function refreshApprovals(){
  const headers={Authorization:"Bearer "+currentSession.token};
  const tasks=[fetch("/api/branch-transfers",{headers}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Could not load transfers.");return d.transfers||[];})];
  if(["admin","manager"].includes(role))tasks.push(fetch("/api/admin/stock-requests?branch="+encodeURIComponent(branch),{headers}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Could not load stock requests.");return d.requests||[];}));
- const results=await Promise.all(tasks);approvalData={requests:results[1]||[],transfers:results[0],error:""};
+ const results=await Promise.allSettled(tasks);
+ const transfers=results[0].status==="fulfilled"?results[0].value:approvalData.transfers;
+ const requests=tasks.length>1?(results[1].status==="fulfilled"?results[1].value:approvalData.requests):approvalData.requests;
+ const errors=results.filter(x=>x.status==="rejected").map(x=>x.reason?.message||"Approval data unavailable.");
+ approvalData={requests,transfers,error:errors.join(" · ")};
  const panel=document.querySelector("#approvals-panel");if(panel){panel.outerHTML=renderApprovals(currentSession.user);bindApprovals();}
 }
 function bindApprovals(){
@@ -188,8 +192,18 @@ function bindOrdersPayments() {
 async function refreshManagementPanels() {
   const role=currentSession?.user?.role;
   if(role==="admin"){
-    try {const [snapshot,staff,drafts,activity]=await Promise.all([loadAccountingSnapshot(currentSession,currentWorkspace?.state?.activeBranch||"ALL"),loadStaffDirectory(currentSession),listJournalDrafts(currentSession),loadStaffActivity(currentSession).catch(()=>[])]);accountingData={snapshot,drafts,source:snapshot.source,error:""};staffData={staff:staff.staff,activity,source:staff.source,error:""};}
-    catch(e){accountingData={...accountingData,error:e.message||"Accounting unavailable."};staffData={...staffData,error:e.message||"Staff directory unavailable."};}
+    const results=await Promise.allSettled([
+      loadAccountingSnapshot(currentSession,currentWorkspace?.state?.activeBranch||"ALL"),
+      loadStaffDirectory(currentSession),
+      listJournalDrafts(currentSession),
+      loadStaffActivity(currentSession).catch(()=>[])
+    ]);
+    if(results[0].status==="fulfilled"){const snapshot=results[0].value;accountingData={...accountingData,snapshot,source:snapshot.source,error:""};}
+    else accountingData={...accountingData,error:results[0].reason?.message||"Accounting unavailable."};
+    if(results[1].status==="fulfilled"){const staff=results[1].value;staffData={...staffData,staff:staff.staff,source:staff.source,error:""};}
+    else staffData={...staffData,error:results[1].reason?.message||"Staff directory unavailable."};
+    if(results[2].status==="fulfilled")accountingData={...accountingData,drafts:results[2].value};
+    if(results[3].status==="fulfilled")staffData={...staffData,activity:results[3].value};
   } else if(["accountant","manager"].includes(role)){
     payrollResult=null;
   }
