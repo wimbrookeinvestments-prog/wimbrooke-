@@ -134,15 +134,16 @@ object WimbrookeRepository {
         api.createCashierSale("Bearer ${session.token}", requestId, body)
     }
 
-    data class PendingSale(val requestId: String, val body: JsonObject)
+    data class PendingSale(val requestId: String, val staffId: String, val body: JsonObject)
 
-    fun queueOfflineSale(requestId: String, body: JsonObject) {
+    fun queueOfflineSale(requestId: String, staffId: String, body: JsonObject) {
         val prefs = preferences()
         val queue = try {
             com.google.gson.JsonParser.parseString(prefs.getString("pending_sales", "[]")).asJsonArray
         } catch (_: Exception) { com.google.gson.JsonArray() }
         val row = com.google.gson.JsonObject()
         row.addProperty("requestId", requestId)
+        row.addProperty("staffId", staffId)
         row.add("body", body.deepCopy())
         queue.add(row)
         prefs.edit().putString("pending_sales", queue.toString()).apply()
@@ -155,7 +156,7 @@ object WimbrookeRepository {
         return queue.mapNotNull { element ->
             try {
                 val row = element.asJsonObject
-                PendingSale(row.get("requestId").asString, row.getAsJsonObject("body"))
+                PendingSale(row.get("requestId").asString, row.get("staffId")?.asString.orEmpty(), row.getAsJsonObject("body"))
             } catch (_: Exception) { null }
         }
     }
@@ -175,7 +176,9 @@ object WimbrookeRepository {
 
     suspend fun syncPendingOfflineSales(session: Session): Int = withContext(Dispatchers.IO) {
         var synced = 0
+        val activeStaffId = session.user.get("id")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
         for (pending in pendingOfflineSales()) {
+            if (pending.staffId.isBlank() || pending.staffId != activeStaffId) continue
             val legs = pending.body.getAsJsonArray("payments")
             val modes = legs?.mapNotNull { try { it.asJsonObject.get("mode")?.asString } catch (_: Exception) { null } }.orEmpty()
             // Do not silently mark offline electronic payments as verified. They remain queued for a dedicated verification flow.
@@ -196,6 +199,8 @@ object WimbrookeRepository {
     }
 
     private fun clearSession() {
-        preferences().edit().clear().apply()
+        preferences().edit()
+            .remove("token").remove("user").remove("workspace").remove("saved_at")
+            .apply()
     }
 }
