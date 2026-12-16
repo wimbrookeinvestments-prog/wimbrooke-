@@ -1,0 +1,16 @@
+<resources>
+ <color name="wimbrooke_ink">#090D16</color>
+ <style name="Theme.Wimbrooke" parent="android:style/Theme.Material.Light.NoActionBar">
+  <item name="android:fontFamily">sans</item>
+  <item name="android:colorAccent">#0022EE</item>
+  <item name="android:windowLightStatusBar">false</item>
+  <item name="android:statusBarColor">#090D16</item>
+  <item name="android:navigationBarColor">#090D16</item>
+  <item name="android:windowBackground">#090D16</item>
+ </style>
+ <style name="Theme.Wimbrooke.Starting" parent="Theme.SplashScreen">
+  <item name="windowSplashScreenBackground">#090D16</item>
+  <item name="windowSplashScreenAnimatedIcon">@drawable/wimbrooke_logo</item>
+  <item name="postSplashScreenTheme">@style/Theme.Wimbrooke</item>
+ </style>
+</resources>
