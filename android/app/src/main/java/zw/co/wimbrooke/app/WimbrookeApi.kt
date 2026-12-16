@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 data class LoginRequest(val identifier: String, val password: String)
 data class LoginResponse(val token: String?, val user: JsonObject?, val workspace: JsonObject?)
 data class CurrentUserResponse(val user: JsonObject?)
+data class PosStateResponse(val state: JsonObject?, val updatedAt: String?)
 
 interface WimbrookeApi {
     @POST("api/auth/login")
@@ -27,6 +28,9 @@ interface WimbrookeApi {
 
     @POST("api/auth/logout")
     suspend fun logout(@Header("Authorization") authorization: String): JsonObject
+
+    @GET("api/pos/state")
+    suspend fun posState(@Header("Authorization") authorization: String): PosStateResponse
 }
 
 object WimbrookeRepository {
@@ -110,6 +114,10 @@ object WimbrookeRepository {
             try { com.google.gson.JsonParser.parseString(it).asJsonObject } catch (_: Exception) { null }
         }
         Session(token, user, workspace)
+    }
+
+    suspend fun loadPosState(session: Session): PosStateResponse = withContext(Dispatchers.IO) {
+        api.posState("Bearer ${session.token}")
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
