@@ -10,6 +10,7 @@ const workspaceView = document.querySelector("#workspace-view");
 let currentSession = null;
 let currentWorkspace = null;
 let cart = [];
+let lastReceipt = null;
 
 function updateConnection() {
   const online = navigator.onLine;
@@ -17,51 +18,35 @@ function updateConnection() {
   status.dataset.online = String(online);
 }
 function showLogin(text = "") {
-  currentSession = null;
-  currentWorkspace = null;
-  workspacePanel.hidden = true;
-  form.hidden = false;
-  message.textContent = text;
+  currentSession = null; currentWorkspace = null;
+  workspacePanel.hidden = true; form.hidden = false; message.textContent = text;
 }
 function renderWorkspace() {
   const user = currentSession.user;
   const isCashier = user.role === "worker";
   const items = currentWorkspace.state.items || [];
   workspaceView.innerHTML = `
-    <div class="workspace-heading">
-      <div><span class="eyebrow">SIGNED-IN WORKSPACE</span><h2>${escapeHtml(user.fullName || user.username)}</h2>
-      <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
-      <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span>
-    </div>
-    ${isCashier ? renderCashier(items) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected. This account's branch and role came from the verified server session.</p></div>`}
+    <div class="workspace-heading"><div><span class="eyebrow">SIGNED-IN WORKSPACE</span><h2>${escapeHtml(user.fullName || user.username)}</h2>
+    <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
+    <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
+    ${isCashier ? renderCashier(items) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   if (isCashier) bindCashier();
   document.querySelector("#sign-out").addEventListener("click", async () => {
-    if ((await listProvisionalSales(currentWorkspace)).length) {
-      alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out so they remain associated with this cashier.");
-      return;
-    }
-    await signOut();
-    showLogin("You have signed out.");
+    if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
+    await signOut(); showLogin("You have signed out.");
   });
 }
-function roleTitle(role) {
-  return ({admin:"Administrator",manager:"Manager",accountant:"Accountant",worker:"Cashier"})[role] || "Staff workspace";
-}
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-}
+function roleTitle(role) { return ({admin:"Administrator",manager:"Manager",accountant:"Accountant",worker:"Cashier"})[role] || "Staff workspace"; }
+function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char])); }
 function renderCashier(items) {
   const options = items.filter(x => x && x.active !== false && x.saleable !== false && x.internalUse !== true)
     .map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${Number(item.price || 0).toFixed(2)} · stock ${Number(item.stock || 0)}</option>`).join("");
   return `
     <section class="cashier-panel">
       <div class="panel-title"><h3>Cashier · POS Catalogue</h3><span id="sync-state" class="source-tag">Ready</span></div>
-      <div class="sale-entry">
-        <label for="item-select">Catalogue item</label><select id="item-select"><option value="">Choose an item</option>${options}</select>
-        <label for="item-qty">Quantity</label><input id="item-qty" type="number" min="0.01" step="0.01" value="1">
-        <button id="add-item" type="button">Add to sale</button>
-      </div>
+      <div class="sale-entry"><label for="item-select">Catalogue item</label><select id="item-select"><option value="">Choose an item</option>${options}</select>
+      <label for="item-qty">Quantity</label><input id="item-qty" type="number" min="0.01" step="0.01" value="1"><button id="add-item" type="button">Add to sale</button></div>
       <div id="cart-lines" class="cart-lines"><p class="muted">No items in this sale.</p></div>
       <div class="sale-fields">
         <label for="customer-name">Customer name (required for credit)</label><input id="customer-name" autocomplete="off">
@@ -70,10 +55,46 @@ function renderCashier(items) {
         <label for="payment-mode">Payment method</label><select id="payment-mode"><option>CASH</option><option>CREDIT</option><option>ECOCASH</option><option>BANK / SWIPE</option><option>DIRECT DEPOSIT</option></select>
         <label for="payment-amount">Payment amount</label><input id="payment-amount" type="number" min="0" step="0.01">
       </div>
-      <p id="sale-total" class="sale-total">Total: 0.00</p>
-      <button id="complete-sale" type="button">Complete sale</button>
+      <p id="sale-total" class="sale-total">Total: 0.00</p><button id="complete-sale" type="button">Complete sale</button>
+      <div id="receipt-actions" class="receipt-actions" hidden><button id="print-last-receipt" type="button">Print last receipt</button><span id="receipt-state" class="muted"></span></div>
       <div id="provisional-list" class="provisional-list"></div>
+      <section id="receipt-preview" class="receipt-preview" hidden></section>
     </section>`;
+}
+function receiptMarkup(sale, provisional) {
+  const lines = (sale.lines || []).map(line => `<tr><td>${escapeHtml(line.name)}</td><td>${Number(line.qty || 0)}</td><td>${Number(line.unitPrice || 0).toFixed(2)}</td><td>${Number(line.total || 0).toFixed(2)}</td></tr>`).join("");
+  const payments = (sale.payments || []).map(p => `<p>${escapeHtml(p.mode)}: ${Number(p.amount || 0).toFixed(2)} ${escapeHtml(sale.currency || "")}</p>`).join("");
+  return `<div class="receipt-paper"><h2>Wimbrooke Investments</h2><p>Branch: ${escapeHtml(sale.branch || "")}</p><p>Receipt: ${escapeHtml(sale.id || "Pending")}</p><p>Date: ${escapeHtml(sale.date || "")}</p><p>Cashier: ${escapeHtml(sale.cashierName || "")}</p><p>Customer: ${escapeHtml(sale.customer || "Walk-in Customer")}</p>
+  <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${lines}</tbody></table>
+  <h3>Total: ${escapeHtml(sale.currency || "")} ${Number(sale.total || 0).toFixed(2)}</h3><h4>Payments</h4>${payments}
+  ${provisional ? '<div class="receipt-warning">PROVISIONAL RECEIPT — NOT YET CONFIRMED BY SERVER</div>' : '<div class="receipt-confirmed">SERVER CONFIRMED</div>'}
+  <p class="receipt-footer">Thank you for your business.</p></div>`;
+}
+function showReceipt(sale, provisional) {
+  lastReceipt = { sale, provisional };
+  const preview = document.querySelector("#receipt-preview");
+  preview.innerHTML = receiptMarkup(sale, provisional);
+  preview.hidden = false;
+  document.querySelector("#receipt-actions").hidden = false;
+  document.querySelector("#receipt-state").textContent = provisional ? "Provisional · pending sync" : "Confirmed by server";
+}
+function printLastReceipt() {
+  if (!lastReceipt) return;
+  const content = receiptMarkup(lastReceipt.sale, lastReceipt.provisional);
+  const printWindow = window.open("", "_blank", "width=420,height=720");
+  if (!printWindow) { alert("Allow pop-ups to print the receipt."); return; }
+  printWindow.document.open();
+  printWindow.document.write(`<!doctype html><html><head><title>Wimbrooke receipt</title><style>
+    body{font:13px Arial,sans-serif;color:#111;margin:12px}.receipt-paper{max-width:360px;margin:auto}
+    h2,h3,h4,p{text-align:center}table{width:100%;border-collapse:collapse;margin:14px 0}
+    th,td{padding:6px 3px;border-bottom:1px solid #ddd;text-align:left;font-size:11px}
+    .receipt-warning,.receipt-confirmed{font-weight:bold;text-align:center;border:1px solid #333;padding:9px;margin-top:16px}
+    .receipt-footer{margin-top:20px}
+    @page{margin:6mm}
+  </style></head><body>${content}</body></html>`);
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.onload = () => { printWindow.print(); };
 }
 function bindCashier() {
   const add = document.querySelector("#add-item");
@@ -98,108 +119,74 @@ function bindCashier() {
     }).join("") : '<p class="muted">No items in this sale.</p>';
     totalEl.textContent = `Total: ${currency.value} ${format(total())}`;
     paymentAmount.value = format(total());
-    cartEl.querySelectorAll("[data-remove]").forEach(button => button.addEventListener("click", () => {
-      cart.splice(Number(button.dataset.remove), 1); drawCart();
-    }));
+    cartEl.querySelectorAll("[data-remove]").forEach(button => button.addEventListener("click", () => { cart.splice(Number(button.dataset.remove), 1); drawCart(); }));
   }
   add.addEventListener("click", () => {
-    const item = itemById.get(String(itemSelect.value));
-    const qty = Number(itemQty.value);
+    const item = itemById.get(String(itemSelect.value)); const qty = Number(itemQty.value);
     if (!item || !Number.isFinite(qty) || qty <= 0) return;
     const current = cart.reduce((sum, line) => sum + (String(line.id) === String(item.id) ? line.qty : 0), 0);
-    if (item.type === "STOCK" && current + qty > Number(item.stock || 0)) {
-      alert("Quantity exceeds the saved branch stock. Reconnect to refresh stock.");
-      return;
-    }
+    if (item.type === "STOCK" && current + qty > Number(item.stock || 0)) { alert("Quantity exceeds saved branch stock. Reconnect to refresh stock."); return; }
     cart.push({ id: item.id, qty }); drawCart();
   });
   currency.addEventListener("change", drawCart);
-  paymentMode.addEventListener("change", () => {
-    if (paymentMode.value === "CREDIT" && !document.querySelector("#customer-name").value.trim()) document.querySelector("#customer-name").focus();
-  });
+  paymentMode.addEventListener("change", () => { if (paymentMode.value === "CREDIT" && !document.querySelector("#customer-name").value.trim()) document.querySelector("#customer-name").focus(); });
+  document.querySelector("#print-last-receipt").addEventListener("click", printLastReceipt);
   document.querySelector("#complete-sale").addEventListener("click", async () => {
-    const button = document.querySelector("#complete-sale");
-    button.disabled = true;
+    const button = document.querySelector("#complete-sale"); button.disabled = true;
     try {
-      const draft = createSaleDraft({
-        workspace: currentWorkspace, lines: cart,
-        payments: [{ mode: paymentMode.value, amount: Number(paymentAmount.value) }],
-        customerName: document.querySelector("#customer-name").value,
-        customerPhone: document.querySelector("#customer-phone").value,
-        currency: currency.value
-      });
+      const draft = createSaleDraft({ workspace: currentWorkspace, lines: cart, payments: [{ mode: paymentMode.value, amount: Number(paymentAmount.value) }],
+        customerName: document.querySelector("#customer-name").value, customerPhone: document.querySelector("#customer-phone").value, currency: currency.value });
       await saveProvisionalSale({ workspace: currentWorkspace, session: currentSession, draft });
-      cart = []; drawCart();
-      document.querySelector("#customer-name").value = "";
-      document.querySelector("#customer-phone").value = "";
-      await renderPending();
+      cart = []; drawCart(); document.querySelector("#customer-name").value = ""; document.querySelector("#customer-phone").value = "";
       if (navigator.onLine) {
         const results = await syncCashierSales(currentWorkspace, currentSession.token);
-        const confirmed = results.filter(x => x.status === "synced").map(x => x.sale.id);
-        if (confirmed.length) {
-          document.querySelector("#sync-state").textContent = "Server confirmed";
-          alert(`Sale confirmed by the server. Receipt: ${confirmed.join(", ")}`);
-        } else {
-          document.querySelector("#sync-state").textContent = "Awaiting sync";
-          alert("Sale is safely saved on this device as a provisional receipt. The server has not confirmed it yet.");
-        }
+        const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
+        if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); document.querySelector("#sync-state").textContent = "Server confirmed"; }
+        else { showReceipt(draft.sale, true); document.querySelector("#sync-state").textContent = "Awaiting sync"; }
       } else {
-        document.querySelector("#sync-state").textContent = "Offline · queued";
-        alert("Sale saved on this device as a provisional receipt. It will sync automatically when the connection returns.");
+        showReceipt(draft.sale, true); document.querySelector("#sync-state").textContent = "Offline · queued";
       }
       await renderPending();
     } catch (error) { alert(error.message || "Could not save this sale."); }
     finally { button.disabled = false; }
   });
-  drawCart();
-  renderPending();
+  drawCart(); renderPending();
 }
 async function renderPending() {
-  const list = document.querySelector("#provisional-list");
-  if (!list) return;
+  const list = document.querySelector("#provisional-list"); if (!list) return;
   const pending = await listProvisionalSales(currentWorkspace);
-  list.innerHTML = pending.length
-    ? `<h4>Provisional receipts awaiting sync (${pending.length})</h4>` + pending.map(sale => `<div class="cart-line"><span>${escapeHtml(sale.id)} · ${escapeHtml(sale.status)}</span><strong>${escapeHtml(sale.currency)} ${Number(sale.total || 0).toFixed(2)}</strong></div>`).join("")
-    : '<p class="muted">No provisional receipts waiting to sync.</p>';
+  list.innerHTML = pending.length ? `<h4>Provisional receipts awaiting sync (${pending.length})</h4>` +
+    pending.map(sale => `<div class="cart-line"><span>${escapeHtml(sale.id)} · ${escapeHtml(sale.status)}</span><strong>${escapeHtml(sale.currency)} ${Number(sale.total || 0).toFixed(2)}</strong><button type="button" data-print-pending="${escapeHtml(sale.clientRequestId)}">Print</button></div>`).join("") :
+    '<p class="muted">No provisional receipts waiting to sync.</p>';
+  list.querySelectorAll("[data-print-pending]").forEach(button => button.addEventListener("click", () => {
+    const sale = pending.find(x => x.clientRequestId === button.dataset.printPending);
+    if (sale) { showReceipt(sale, true); document.querySelector("#receipt-preview").scrollIntoView({behavior:"smooth",block:"start"}); }
+  }));
 }
 async function enterWorkspace(session) {
-  currentSession = session;
-  currentWorkspace = await loadPosWorkspace(session);
-  workspacePanel.hidden = false;
-  form.hidden = true;
-  renderWorkspace();
+  currentSession = session; currentWorkspace = await loadPosWorkspace(session);
+  workspacePanel.hidden = false; form.hidden = true; renderWorkspace();
   if (navigator.onLine && session.user.role === "worker") {
     const results = await syncCashierSales(currentWorkspace, session.token);
-    if (results.some(x => x.status === "synced")) await renderPending();
+    const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
+    if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); await renderPending(); }
   }
 }
 form.addEventListener("submit", async event => {
-  event.preventDefault();
-  signInButton.disabled = true;
-  signInButton.textContent = "Signing in…";
-  message.textContent = "";
-  try {
-    const session = await signIn(document.querySelector("#identifier").value, document.querySelector("#password").value);
-    document.querySelector("#password").value = "";
-    await enterWorkspace(session);
-  } catch (error) { message.textContent = error.message || "Sign-in failed."; }
+  event.preventDefault(); signInButton.disabled = true; signInButton.textContent = "Signing in…"; message.textContent = "";
+  try { const session = await signIn(document.querySelector("#identifier").value, document.querySelector("#password").value); document.querySelector("#password").value = ""; await enterWorkspace(session); }
+  catch (error) { message.textContent = error.message || "Sign-in failed."; }
   finally { signInButton.disabled = false; signInButton.textContent = "Sign in"; }
 });
 window.addEventListener("online", async () => {
   updateConnection();
   if (currentSession?.user.role === "worker" && currentWorkspace) {
     const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
-    if (results.some(x => x.status === "synced")) {
-      document.querySelector("#sync-state")?.replaceChildren("Synced");
-      await renderPending();
-    }
+    const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
+    if (confirmed.length) { showReceipt(confirmed[confirmed.length - 1], false); document.querySelector("#sync-state")?.replaceChildren("Synced"); await renderPending(); }
   }
 });
 window.addEventListener("offline", updateConnection);
-try {
-  const session = await verifySavedSession();
-  if (session) await enterWorkspace(session);
-} catch (error) {
-  showLogin(`Saved session retained. Reconnect to verify it: ${error.message}`);
-}
+try { const session = await verifySavedSession(); if (session) await enterWorkspace(session); }
+catch (error) { showLogin(`Saved session retained. Reconnect to verify it: ${error.message}`); }
 updateConnection();
