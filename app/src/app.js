@@ -1,30 +1,170 @@
 import { signIn, verifySavedSession, signOut } from "./core/session.js";
+import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
 const message = document.querySelector("#login-message");
 const signInButton = document.querySelector("#sign-in");
-const workspace = document.querySelector("#workspace");
-const signedInAs = document.querySelector("#signed-in-as");
-const roleSummary = document.querySelector("#role-summary");
+const workspacePanel = document.querySelector("#workspace");
+const workspaceView = document.querySelector("#workspace-view");
+let currentSession = null;
+let currentWorkspace = null;
+let cart = [];
 
 function updateConnection() {
   const online = navigator.onLine;
   status.textContent = online ? "Online · development" : "Offline · development";
   status.dataset.online = String(online);
 }
-function showWorkspace(session) {
-  form.hidden = true;
-  workspace.hidden = false;
-  signedInAs.textContent = session.user.fullName || session.user.full_name || session.user.username || "Signed in";
-  const role = session.user.role || "staff";
-  const branch = session.user.branch ? ` · Assigned branch: ${session.user.branch}` : "";
-  roleSummary.textContent = `Role: ${role}${branch}`;
-}
 function showLogin(text = "") {
-  workspace.hidden = true;
+  currentSession = null;
+  currentWorkspace = null;
+  workspacePanel.hidden = true;
   form.hidden = false;
   message.textContent = text;
+}
+function renderWorkspace() {
+  const user = currentSession.user;
+  const isCashier = user.role === "worker";
+  const items = currentWorkspace.state.items || [];
+  workspaceView.innerHTML = `
+    <div class="workspace-heading">
+      <div><span class="eyebrow">SIGNED-IN WORKSPACE</span><h2>${escapeHtml(user.fullName || user.username)}</h2>
+      <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
+      <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span>
+    </div>
+    ${isCashier ? renderCashier(items) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected. This account's branch and role came from the verified server session.</p></div>`}
+    <button id="sign-out" class="secondary" type="button">Sign out</button>`;
+  if (isCashier) bindCashier();
+  document.querySelector("#sign-out").addEventListener("click", async () => {
+    if ((await listProvisionalSales(currentWorkspace)).length) {
+      alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out so they remain associated with this cashier.");
+      return;
+    }
+    await signOut();
+    showLogin("You have signed out.");
+  });
+}
+function roleTitle(role) {
+  return ({admin:"Administrator",manager:"Manager",accountant:"Accountant",worker:"Cashier"})[role] || "Staff workspace";
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+}
+function renderCashier(items) {
+  const options = items.filter(x => x && x.active !== false && x.saleable !== false && x.internalUse !== true)
+    .map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${Number(item.price || 0).toFixed(2)} · stock ${Number(item.stock || 0)}</option>`).join("");
+  return `
+    <section class="cashier-panel">
+      <div class="panel-title"><h3>Cashier · POS Catalogue</h3><span id="sync-state" class="source-tag">Ready</span></div>
+      <div class="sale-entry">
+        <label for="item-select">Catalogue item</label><select id="item-select"><option value="">Choose an item</option>${options}</select>
+        <label for="item-qty">Quantity</label><input id="item-qty" type="number" min="0.01" step="0.01" value="1">
+        <button id="add-item" type="button">Add to sale</button>
+      </div>
+      <div id="cart-lines" class="cart-lines"><p class="muted">No items in this sale.</p></div>
+      <div class="sale-fields">
+        <label for="customer-name">Customer name (required for credit)</label><input id="customer-name" autocomplete="off">
+        <label for="customer-phone">Customer phone</label><input id="customer-phone" autocomplete="off">
+        <label for="sale-currency">Currency</label><select id="sale-currency"><option>USD</option><option>ZiG</option></select>
+        <label for="payment-mode">Payment method</label><select id="payment-mode"><option>CASH</option><option>CREDIT</option><option>ECOCASH</option><option>BANK / SWIPE</option><option>DIRECT DEPOSIT</option></select>
+        <label for="payment-amount">Payment amount</label><input id="payment-amount" type="number" min="0" step="0.01">
+      </div>
+      <p id="sale-total" class="sale-total">Total: 0.00</p>
+      <button id="complete-sale" type="button">Complete sale</button>
+      <div id="provisional-list" class="provisional-list"></div>
+    </section>`;
+}
+function bindCashier() {
+  const add = document.querySelector("#add-item");
+  const currency = document.querySelector("#sale-currency");
+  const paymentMode = document.querySelector("#payment-mode");
+  const paymentAmount = document.querySelector("#payment-amount");
+  const itemSelect = document.querySelector("#item-select");
+  const itemQty = document.querySelector("#item-qty");
+  const totalEl = document.querySelector("#sale-total");
+  const cartEl = document.querySelector("#cart-lines");
+  const itemById = new Map((currentWorkspace.state.items || []).map(x => [String(x.id), x]));
+  const format = value => Number(value || 0).toFixed(2);
+  function total() {
+    const rate = currency.value === "ZiG" ? Number(currentWorkspace.state.exchangeRateZiGPerUSD || currentWorkspace.state.currencySettings?.exchangeRateZiGPerUSD) : 1;
+    return Math.round(cart.reduce((sum, line) => sum + Number(itemById.get(String(line.id))?.price || 0) * line.qty * rate, 0) * 100) / 100;
+  }
+  function drawCart() {
+    cartEl.innerHTML = cart.length ? cart.map((line, index) => {
+      const item = itemById.get(String(line.id));
+      return `<div class="cart-line"><span>${escapeHtml(item?.name)} × ${line.qty}</span><strong>${format(Number(item?.price || 0) * line.qty * (currency.value === "ZiG" ? Number(currentWorkspace.state.exchangeRateZiGPerUSD || currentWorkspace.state.currencySettings?.exchangeRateZiGPerUSD) : 1))}</strong><button type="button" data-remove="${index}" class="remove-line">Remove</button></div>`;
+    }).join("") : '<p class="muted">No items in this sale.</p>';
+    totalEl.textContent = `Total: ${currency.value} ${format(total())}`;
+    paymentAmount.value = format(total());
+    cartEl.querySelectorAll("[data-remove]").forEach(button => button.addEventListener("click", () => {
+      cart.splice(Number(button.dataset.remove), 1); drawCart();
+    }));
+  }
+  add.addEventListener("click", () => {
+    const item = itemById.get(String(itemSelect.value));
+    const qty = Number(itemQty.value);
+    if (!item || !Number.isFinite(qty) || qty <= 0) return;
+    const current = cart.reduce((sum, line) => sum + (String(line.id) === String(item.id) ? line.qty : 0), 0);
+    if (item.type === "STOCK" && current + qty > Number(item.stock || 0)) {
+      alert("Quantity exceeds the saved branch stock. Reconnect to refresh stock.");
+      return;
+    }
+    cart.push({ id: item.id, qty }); drawCart();
+  });
+  currency.addEventListener("change", drawCart);
+  paymentMode.addEventListener("change", () => {
+    if (paymentMode.value === "CREDIT" && !document.querySelector("#customer-name").value.trim()) {
+      document.querySelector("#customer-name").focus();
+    }
+  });
+  document.querySelector("#complete-sale").addEventListener("click", async () => {
+    try {
+      if (paymentMode.value !== "CASH" && paymentMode.value !== "CREDIT") {
+        // Electronic payments are recorded as pending verification when replayed online.
+        // The cashier must not be told the payment has been verified offline.
+      }
+      const draft = createSaleDraft({
+        workspace: currentWorkspace,
+        lines: cart,
+        payments: [{ mode: paymentMode.value, amount: Number(paymentAmount.value) }],
+        customerName: document.querySelector("#customer-name").value,
+        customerPhone: document.querySelector("#customer-phone").value,
+        currency: currency.value
+      });
+      await saveProvisionalSale({ workspace: currentWorkspace, session: currentSession, draft });
+      cart = []; drawCart();
+      document.querySelector("#customer-name").value = "";
+      document.querySelector("#customer-phone").value = "";
+      await renderPending();
+      alert("Sale saved as a provisional receipt on this device. It is not yet a server-confirmed receipt.");
+      if (navigator.onLine) {
+        const results = await syncCashierSales(currentWorkspace, currentSession.token);
+        if (results.some(x => x.status === "synced")) await renderPending();
+      }
+    } catch (error) { alert(error.message || "Could not save this sale."); }
+  });
+  drawCart();
+  renderPending();
+}
+async function renderPending() {
+  const list = document.querySelector("#provisional-list");
+  if (!list) return;
+  const pending = await listProvisionalSales(currentWorkspace);
+  list.innerHTML = pending.length
+    ? `<h4>Provisional receipts awaiting sync (${pending.length})</h4>` + pending.map(sale => `<div class="cart-line"><span>${escapeHtml(sale.id)} · ${escapeHtml(sale.status)}</span><strong>${escapeHtml(sale.currency)} ${Number(sale.total || 0).toFixed(2)}</strong></div>`).join("")
+    : '<p class="muted">No provisional receipts waiting to sync.</p>';
+}
+async function enterWorkspace(session) {
+  currentSession = session;
+  currentWorkspace = await loadPosWorkspace(session);
+  workspacePanel.hidden = false;
+  form.hidden = true;
+  renderWorkspace();
+  if (navigator.onLine && session.user.role === "worker") {
+    const results = await syncCashierSales(currentWorkspace, session.token);
+    if (results.some(x => x.status === "synced")) await renderPending();
+  }
 }
 form.addEventListener("submit", async event => {
   event.preventDefault();
@@ -32,12 +172,9 @@ form.addEventListener("submit", async event => {
   signInButton.textContent = "Signing in…";
   message.textContent = "";
   try {
-    const session = await signIn(
-      document.querySelector("#identifier").value,
-      document.querySelector("#password").value
-    );
+    const session = await signIn(document.querySelector("#identifier").value, document.querySelector("#password").value);
     document.querySelector("#password").value = "";
-    showWorkspace(session);
+    await enterWorkspace(session);
   } catch (error) {
     message.textContent = error.message || "Sign-in failed.";
   } finally {
@@ -45,19 +182,18 @@ form.addEventListener("submit", async event => {
     signInButton.textContent = "Sign in";
   }
 });
-document.querySelector("#sign-out").addEventListener("click", async () => {
-  await signOut();
-  showLogin("You have signed out.");
+window.addEventListener("online", async () => {
+  updateConnection();
+  if (currentSession?.user.role === "worker" && currentWorkspace) {
+    const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
+    if (results.some(x => x.status === "synced")) await renderPending();
+  }
 });
-
-window.addEventListener("online", updateConnection);
 window.addEventListener("offline", updateConnection);
-updateConnection();
-
 try {
   const session = await verifySavedSession();
-  if (session) showWorkspace(session);
+  if (session) await enterWorkspace(session);
 } catch (error) {
-  // Keep the saved token when the server is unreachable; only 401/403 clears it.
   showLogin(`Saved session retained. Reconnect to verify it: ${error.message}`);
 }
+updateConnection();
