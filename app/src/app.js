@@ -406,6 +406,13 @@ function printLastReceipt() {
   const content = receiptMarkup(lastReceipt.sale, lastReceipt.provisional);
   const printWindow = window.open("", "_blank", "width=420,height=720");
   if (!printWindow) { alert("Allow pop-ups to print the receipt."); return; }
+  // Register the load handler before writing/closing the popup document. Some mobile
+  // browsers complete the document load immediately after close(), so assigning
+  // onload afterwards can miss the event and leave the receipt unprinted.
+  printWindow.onload = () => {
+    printWindow.focus();
+    printWindow.print();
+  };
   printWindow.document.open();
   printWindow.document.write(`<!doctype html><html><head><title>Wimbrooke receipt</title><style>
     body{font:13px Arial,sans-serif;color:#111;margin:12px}.receipt-paper{max-width:360px;margin:auto}
@@ -416,8 +423,6 @@ function printLastReceipt() {
     @page{margin:6mm}
   </style></head><body>${content}</body></html>`);
   printWindow.document.close();
-  printWindow.focus();
-  printWindow.onload = () => { printWindow.print(); };
 }
 function bindCashier() {
   const add = document.querySelector("#add-item");
