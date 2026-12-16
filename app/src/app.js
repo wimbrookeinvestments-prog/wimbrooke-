@@ -36,6 +36,10 @@ function showLogin(text = "") {
   currentSession = null; currentWorkspace = null;
   workspacePanel.hidden = true; form.hidden = false; message.textContent = text;
 }
+function renderAdminCatalogue(items) {
+ const rows=(items||[]).filter(x=>x&&x.active!==false).map(item=>`<article class="cart-line"><span><strong>${escapeHtml(item.name||"Unnamed item")}</strong><br><small>${escapeHtml(item.type||"")} · ${escapeHtml(item.uom||"each")} · Stock ${Number(item.stock||0)}</small></span><strong>${Number(item.price||0).toFixed(2)}</strong></article>`).join("")||'<p class="muted">No catalogue items in this branch snapshot.</p>';
+ return `<section class="status-panel" id="admin-pos-catalogue"><div class="panel-title"><h3>POS Catalogue</h3><span class="source-tag">Selected branch</span></div><div>${rows}</div><p class="muted">Administrator catalogue view. Cashier sales remain in the assigned cashier workspace.</p></section>`;
+}
 function renderAdminBranchPicker(state) {
   const branches=(state.branches||[]).map(x=>typeof x==="string"?x:(x.name||x.branch||x.id)).filter(Boolean);
   const selected=state.activeBranch||currentWorkspace.user.branch||"";
@@ -81,7 +85,7 @@ function renderBusinessContacts() {
   const suppliers=contactRecords.suppliers||[];
   const customerRows=customers.length?customers.map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||"Unnamed customer")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">No customer records are cached for this branch yet.</p>';
   const supplierContent=suppliers.length?suppliers.slice(0,50).map(row=>`<article class="cart-line"><span><strong>${escapeHtml(row.name||row.company||"Unnamed supplier")}</strong><br><small class="muted">${escapeHtml(row.phone||row.email||row.id||"No contact details")}</small></span></article>`).join(""):'<p class="muted">Supplier records are not provided to this cashier account. An authorised management role is required to access the supplier directory.</p>';
-  return `<section class="status-panel contacts-panel"><div class="panel-title"><h3>Customer & supplier records</h3><span class="source-tag">${contactRecords.source==="device"?"Device cache":"Cached workspace"}</span></div>
+  return `<section class="status-panel contacts-panel" id="contacts-panel"><div class="panel-title"><h3>Customer & supplier records</h3><span class="source-tag">${contactRecords.source==="device"?"Device cache":"Cached workspace"}</span></div>
     <label for="customer-search">Find customer</label><input id="customer-search" placeholder="Search name, phone or ID" autocomplete="off">
     <div id="customer-record-list">${customerRows}</div>
     <details><summary>Supplier directory</summary><div>${supplierContent}</div></details>
