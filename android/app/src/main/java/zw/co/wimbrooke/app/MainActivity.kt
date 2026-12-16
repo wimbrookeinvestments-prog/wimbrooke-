@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -133,6 +134,9 @@ private fun NativeHomeScreen(
     var checkoutOpen by remember { mutableStateOf(false) }
     var saleBusy by remember { mutableStateOf(false) }
     var receiptMessage by remember { mutableStateOf<String?>(null) }
+    var lastReceipt by remember(session.token) { mutableStateOf<com.google.gson.JsonObject?>(null) }
+    var receiptOpen by remember { mutableStateOf(false) }
+    val activityContext = LocalContext.current
     var cashierSales by remember(session.token) { mutableStateOf<com.google.gson.JsonArray?>(null) }
     var historyLoading by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
@@ -320,18 +324,18 @@ private fun NativeHomeScreen(
                                 body.addProperty("currency", currency); body.addProperty("customerName", customerName)
                                 body.addProperty("customerPhone", customerPhone); body.addProperty("docType", "CASH RECEIPT")
                                 val requestId = UUID.randomUUID().toString()
+                                var savedSale: com.google.gson.JsonObject? = null
                                 var receiptId = "Pending sync"
                                 if (online) {
                                     payments.add(leg)
                                     try {
                                         val response = WimbrookeRepository.createCashierSale(session, requestId, body)
-                                        val sale = response.getAsJsonObject("sale")
-                                        receiptId = sale?.get("id")?.asString ?: "Saved"
+                                        savedSale = response.getAsJsonObject("sale")
+                                        receiptId = savedSale?.get("id")?.asString ?: "Saved"
                                     } catch (networkError: Exception) {
                                         if (networkError !is java.io.IOException) throw networkError
                                         leg.addProperty("offlinePendingVerification", true)
                                         leg.addProperty("verificationStatus", "PENDING")
-                                        payments.add(leg)
                                         WimbrookeRepository.queueOfflineSale(requestId, body)
                                         pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
                                         receiptId = "OFFLINE-" + requestId.take(8).uppercase()
@@ -344,11 +348,27 @@ private fun NativeHomeScreen(
                                     pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
                                     receiptId = "OFFLINE-" + requestId.take(8).uppercase()
                                 }
+                                if (savedSale == null) {
+                                    savedSale = com.google.gson.JsonObject().apply {
+                                        addProperty("id", receiptId)
+                                        addProperty("docType", "CASH RECEIPT")
+                                        addProperty("branch", branch)
+                                        addProperty("customer", customerName.ifBlank { "Walk-in Customer" })
+                                        addProperty("date", java.time.Instant.now().toString())
+                                        addProperty("currency", currency)
+                                        addProperty("total", total)
+                                        addProperty("status", "PENDING SYNC")
+                                        add("lines", lines.deepCopy())
+                                        add("payments", payments.deepCopy())
+                                    }
+                                }
+                                lastReceipt = savedSale
+                                receiptOpen = true
                                 cart.clear(); customerName = ""; customerPhone = ""; checkoutOpen = false
                                 receiptMessage = if (receiptId.startsWith("OFFLINE-")) {
                                     "Sale $receiptId saved securely on this device. Payment verification and server sync are pending. Pending sales: $pendingSalesCount."
                                 } else {
-                                    "Sale $receiptId saved. Pending offline sales: $pendingSalesCount."
+                                    "Sale $receiptId saved."
                                 }
                                 refreshState()
                             } catch (e: Exception) {
@@ -358,6 +378,51 @@ private fun NativeHomeScreen(
                     }) { Text(if (saleBusy) "Saving…" else "Verify Payment & Save Sale") }
                 },
                 dismissButton = { TextButton(enabled = !saleBusy, onClick = { checkoutOpen = false }) { Text("Cancel") } }
+            )
+        }
+
+        if (receiptOpen && lastReceipt != null) {
+            val receipt = lastReceipt!!
+            val receiptId = receipt.get("id")?.takeUnless { it.isJsonNull }?.asString ?: "Receipt"
+            val receiptCustomer = receipt.get("customer")?.takeUnless { it.isJsonNull }?.asString ?: "Walk-in Customer"
+            val receiptBranch = receipt.get("branch")?.takeUnless { it.isJsonNull }?.asString ?: branch
+            val receiptCurrency = receipt.get("currency")?.takeUnless { it.isJsonNull }?.asString ?: "USD"
+            val receiptTotal = receipt.get("total")?.takeUnless { it.isJsonNull }?.toString() ?: "0"
+            val receiptLines = receipt.getAsJsonArray("lines")?.toList().orEmpty()
+            AlertDialog(
+                onDismissRequest = { receiptOpen = false },
+                title = { Text("Wimbrooke · Cash Receipt") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(receiptId, fontWeight = FontWeight.ExtraBold, color = ProductionUi.blue)
+                        Text(receiptBranch + " · " + receiptCustomer, color = ProductionUi.muted)
+                        HorizontalDivider()
+                        receiptLines.forEach { element ->
+                            if (element.isJsonObject) {
+                                val row = element.asJsonObject
+                                val lineName = row.get("name")?.takeUnless { it.isJsonNull }?.asString ?: "Item"
+                                val qty = row.get("qty")?.takeUnless { it.isJsonNull }?.toString() ?: "1"
+                                val lineTotal = row.get("total")?.takeUnless { it.isJsonNull }?.toString()
+                                    ?: row.get("unitPrice")?.takeUnless { it.isJsonNull }?.toString() ?: ""
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("$lineName × $qty", modifier = Modifier.weight(1f))
+                                    Text(lineTotal)
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                        Text("TOTAL  $receiptCurrency $receiptTotal", fontWeight = FontWeight.ExtraBold)
+                        Text(receipt.get("status")?.takeUnless { it.isJsonNull }?.asString ?: "PAID",
+                            color = if (receiptId.startsWith("OFFLINE-")) Color(0xFFB45309) else ProductionUi.muted)
+                        Text("Thank you for your business.", color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { NativeReceiptPrinter.print(activityContext, receipt) }) { Text("Print receipt") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { receiptOpen = false }) { Text("Close") }
+                }
             )
         }
 
