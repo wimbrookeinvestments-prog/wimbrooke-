@@ -137,8 +137,23 @@ private fun NativeHomeScreen(
     var historyLoading by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
     var branchPicker by remember { mutableStateOf(false) }
+    var pendingSalesCount by remember(session.token) { mutableIntStateOf(WimbrookeRepository.pendingOfflineSales().size) }
     val scope = rememberCoroutineScope()
 
+
+    LaunchedEffect(online, session.token) {
+        pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
+        if (online && pendingSalesCount > 0) {
+            try {
+                WimbrookeRepository.syncPendingOfflineSales(session)
+                pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
+                if (pendingSalesCount == 0) receiptMessage = "Offline sales have synced successfully."
+                if (tab == "cashier-history") cashierSales = WimbrookeRepository.loadCashierSales(session).getAsJsonArray("sales")
+            } catch (_: Exception) {
+                pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
+            }
+        }
+    }
 
     LaunchedEffect(tab, session.token) {
         if (tab == "cashier-history" && isOnline()) {
@@ -300,15 +315,40 @@ private fun NativeHomeScreen(
                                 }
                                 val payments = JsonArray()
                                 val leg = com.google.gson.JsonObject()
-                                leg.addProperty("mode", paymentMode); leg.addProperty("amount", total); payments.add(leg)
+                                leg.addProperty("mode", paymentMode); leg.addProperty("amount", total)
                                 body.add("lines", lines); body.add("payments", payments)
                                 body.addProperty("currency", currency); body.addProperty("customerName", customerName)
                                 body.addProperty("customerPhone", customerPhone); body.addProperty("docType", "CASH RECEIPT")
-                                val response = WimbrookeRepository.createCashierSale(session, UUID.randomUUID().toString(), body)
-                                val sale = response.getAsJsonObject("sale")
-                                val receiptId = sale?.get("id")?.asString ?: "Saved"
+                                val requestId = UUID.randomUUID().toString()
+                                var receiptId = "Pending sync"
+                                if (online) {
+                                    payments.add(leg)
+                                    try {
+                                        val response = WimbrookeRepository.createCashierSale(session, requestId, body)
+                                        val sale = response.getAsJsonObject("sale")
+                                        receiptId = sale?.get("id")?.asString ?: "Saved"
+                                    } catch (networkError: Exception) {
+                                        leg.addProperty("offlinePendingVerification", true)
+                                        leg.addProperty("verificationStatus", "PENDING")
+                                        payments.add(leg)
+                                        WimbrookeRepository.queueOfflineSale(requestId, body)
+                                        pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
+                                        receiptId = "OFFLINE-" + requestId.take(8).uppercase()
+                                    }
+                                } else {
+                                    leg.addProperty("offlinePendingVerification", true)
+                                    leg.addProperty("verificationStatus", "PENDING")
+                                    payments.add(leg)
+                                    WimbrookeRepository.queueOfflineSale(requestId, body)
+                                    pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
+                                    receiptId = "OFFLINE-" + requestId.take(8).uppercase()
+                                }
                                 cart.clear(); customerName = ""; customerPhone = ""; checkoutOpen = false
-                                receiptMessage = "Sale " + receiptId + " saved. Receipt printing is the next native cashier step."
+                                receiptMessage = if (receiptId.startsWith("OFFLINE-")) {
+                                    "Sale $receiptId saved securely on this device. Payment verification and server sync are pending. Pending sales: $pendingSalesCount."
+                                } else {
+                                    "Sale $receiptId saved. Pending offline sales: $pendingSalesCount."
+                                }
                                 refreshState()
                             } catch (e: Exception) {
                                 error = e.message ?: "Sale could not be completed."
@@ -368,7 +408,7 @@ private fun NativeHomeScreen(
                     tab == "pos" -> {
                         Text("POS & Catalogue", style = MaterialTheme.typography.titleLarge, color = ProductionUi.black, fontWeight = FontWeight.ExtraBold)
                         receiptMessage?.let { msg -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(msg, color = ProductionUi.blue); TextButton(onClick = { receiptMessage = null }) { Text("Dismiss") } } } }
-                        Text("Live catalogue • " + catalogue.size + " configured items", color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Live catalogue • " + catalogue.size + " configured items" + if (pendingSalesCount > 0) " • $pendingSalesCount offline sale(s) pending sync" else "", color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             value = catalogueQuery,
                             onValueChange = { catalogueQuery = it },
