@@ -52,8 +52,10 @@ function renderCashier(items) {
         <label for="customer-name">Customer name (required for credit)</label><input id="customer-name" autocomplete="off">
         <label for="customer-phone">Customer phone</label><input id="customer-phone" autocomplete="off">
         <label for="sale-currency">Currency</label><select id="sale-currency"><option>USD</option><option>ZiG</option></select>
-        <label for="payment-mode">Payment method</label><select id="payment-mode"><option>CASH</option><option>CREDIT</option><option>ECOCASH</option><option>BANK / SWIPE</option><option>DIRECT DEPOSIT</option></select>
-        <label for="payment-amount">Payment amount</label><input id="payment-amount" type="number" min="0" step="0.01">
+        <label for="payment-mode">Payment method 1</label><select id="payment-mode"><option>CASH</option><option>CREDIT</option><option>ECOCASH</option><option>BANK / SWIPE</option><option>DIRECT DEPOSIT</option></select>
+        <label for="payment-amount">Payment amount 1</label><input id="payment-amount" type="number" min="0" step="0.01">
+        <label for="payment-mode-2">Payment method 2 (optional)</label><select id="payment-mode-2"><option value="">No second payment</option><option>CASH</option><option>CREDIT</option><option>ECOCASH</option><option>BANK / SWIPE</option><option>DIRECT DEPOSIT</option></select>
+        <label for="payment-amount-2">Payment amount 2</label><input id="payment-amount-2" type="number" min="0" step="0.01" value="0">
       </div>
       <p id="sale-total" class="sale-total">Total: 0.00</p><button id="complete-sale" type="button">Complete sale</button>
       <div id="receipt-actions" class="receipt-actions" hidden><button id="print-last-receipt" type="button">Print last receipt</button><span id="receipt-state" class="muted"></span></div>
@@ -101,6 +103,8 @@ function bindCashier() {
   const currency = document.querySelector("#sale-currency");
   const paymentMode = document.querySelector("#payment-mode");
   const paymentAmount = document.querySelector("#payment-amount");
+  const paymentMode2 = document.querySelector("#payment-mode-2");
+  const paymentAmount2 = document.querySelector("#payment-amount-2");
   const itemSelect = document.querySelector("#item-select");
   const itemQty = document.querySelector("#item-qty");
   const totalEl = document.querySelector("#sale-total");
@@ -118,7 +122,7 @@ function bindCashier() {
       return `<div class="cart-line"><span>${escapeHtml(item?.name)} × ${line.qty}</span><strong>${format(Number(item?.price || 0) * line.qty * rate)}</strong><button type="button" data-remove="${index}" class="remove-line">Remove</button></div>`;
     }).join("") : '<p class="muted">No items in this sale.</p>';
     totalEl.textContent = `Total: ${currency.value} ${format(total())}`;
-    paymentAmount.value = format(total());
+    paymentAmount.value = paymentMode2.value ? format(Math.max(0, total() - Number(paymentAmount2.value || 0))) : format(total());
     cartEl.querySelectorAll("[data-remove]").forEach(button => button.addEventListener("click", () => { cart.splice(Number(button.dataset.remove), 1); drawCart(); }));
   }
   add.addEventListener("click", () => {
@@ -130,11 +134,21 @@ function bindCashier() {
   });
   currency.addEventListener("change", drawCart);
   paymentMode.addEventListener("change", () => { if (paymentMode.value === "CREDIT" && !document.querySelector("#customer-name").value.trim()) document.querySelector("#customer-name").focus(); });
+  paymentMode2.addEventListener("change", () => {
+    const enabled = Boolean(paymentMode2.value);
+    paymentAmount2.disabled = !enabled;
+    paymentAmount2.value = enabled ? format(total() / 2) : "0";
+    paymentAmount.value = format(total() - Number(paymentAmount2.value || 0));
+  });
+  paymentAmount2.disabled = true;
   document.querySelector("#print-last-receipt").addEventListener("click", printLastReceipt);
   document.querySelector("#complete-sale").addEventListener("click", async () => {
     const button = document.querySelector("#complete-sale"); button.disabled = true;
     try {
-      const draft = createSaleDraft({ workspace: currentWorkspace, lines: cart, payments: [{ mode: paymentMode.value, amount: Number(paymentAmount.value) }],
+      const draft = createSaleDraft({ workspace: currentWorkspace, lines: cart, payments: [
+          { mode: paymentMode.value, amount: Number(paymentAmount.value) },
+          ...(paymentMode2.value ? [{ mode: paymentMode2.value, amount: Number(paymentAmount2.value) }] : [])
+        ],
         customerName: document.querySelector("#customer-name").value, customerPhone: document.querySelector("#customer-phone").value, currency: currency.value });
       await saveProvisionalSale({ workspace: currentWorkspace, session: currentSession, draft });
       cart = []; drawCart(); document.querySelector("#customer-name").value = ""; document.querySelector("#customer-phone").value = "";
