@@ -16,7 +16,8 @@ This directory is the new frontend application. It is intentionally separate fro
 - The Pages preview does not yet have a new-app API Worker. Do not point it at the production Worker.
 - No production credentials, customer data, staff data, or financial records are included.
 - Browser-only offline credential verification is not implemented. The old app uses a native `WimbrookeOffline` bridge; the new app needs its own reviewed secure device/session mechanism before offline sign-in is enabled.
-- Cashier sale, payment, receipt, and branch snapshot adapters are not yet registered. The generic outbox is infrastructure, not a claim that offline sales are complete.
+- Foreground cashier sale replay exists in `app/src/core/cashier.js`, and stock/transfer/supplier-payment draft replay exists in `app/src/core/operations.js` and `orders-payments.js`. These use direct API calls; they are not registered with the generic `app/src/core/sync.js` adapter registry. The generic outbox is infrastructure, not a claim that every offline workflow is complete.
+- App-closed background sync is not implemented: there is no service-worker registration/handler or restricted background credential. Do not add one until an isolated development API Worker is connected and tested; the Pages preview must not call the production Worker.
 - Offline payload encryption and key lifecycle must be designed before storing sensitive business records in this browser database.
 
 ## Development rules
