@@ -3,4 +3,13 @@
 <body><main class="app-frame"><header class="app-header"><div class="brand-mark" aria-hidden="true">W</div><div><strong>Wimbrooke Investments</strong><small>Business management</small></div><span id="connection-status" class="connection-status" role="status">Checking connection…</span></header>
 <section class="app-content" aria-labelledby="welcome-title"><p class="eyebrow">WIMBROOKE NEXT</p><h1 id="welcome-title">Sign in to Wimbrooke</h1><p class="intro">The new application is being built separately. Your existing live system and its records remain untouched.</p>
 <form id="login-form" class="login-form"><label for="identifier">Username or email</label><input id="identifier" name="identifier" autocomplete="username" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required><button id="sign-in" type="submit">Sign in</button><p id="login-message" class="message" role="status" aria-live="polite"></p></form>
-<section id="workspace" hidden><div id="workspace-view"></div></section><p class="environment-note">Development environment · Not connected to production data.</p></section><footer>Wimbrooke Investments (Pvt) Ltd</footer></main><script type="module" src="./src/app.js"></script></body></html>
+<form id="setup-form" class="login-form" hidden>
+ <h2>Set up the first administrator</h2><p class="intro">This isolated development environment has no staff accounts yet. Enter the one-time setup code supplied separately.</p>
+ <label for="setup-token">One-time setup code</label><input id="setup-token" type="password" autocomplete="off" required>
+ <label for="setup-username">Administrator username</label><input id="setup-username" autocomplete="username" minlength="3" maxlength="40" required>
+ <label for="setup-email">Email (optional)</label><input id="setup-email" type="email" autocomplete="email">
+ <label for="setup-name">Full name</label><input id="setup-name" autocomplete="name" maxlength="100" required>
+ <label for="setup-password">Create password (at least 12 characters)</label><input id="setup-password" type="password" autocomplete="new-password" minlength="12" required>
+ <button id="setup-submit" type="submit">Create administrator</button><p id="setup-message" class="message" role="status" aria-live="polite"></p>
+ </form>
+ <section id="workspace" hidden><div id="workspace-view"></div></section><p class="environment-note">Development environment · Not connected to production data.</p></section><footer>Wimbrooke Investments (Pvt) Ltd</footer></main><script type="module" src="./src/app.js"></script></body></html>

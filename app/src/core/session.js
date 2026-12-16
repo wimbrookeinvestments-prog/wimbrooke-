@@ -20,6 +20,15 @@ function saveSession({ token, user }) {
   return { token, user };
 }
 
+export async function createInitialAdmin({ setupToken, username, email, name, password }) {
+  const data = await apiRequest("/api/setup/admin", {
+    method: "POST",
+    headers: { "X-Setup-Token": setupToken },
+    body: { username, email, name, password }
+  });
+  return saveSession(data);
+}
+
 export async function signIn(identifier, password) {
   const data = await apiRequest("/api/auth/login", {
     method: "POST",

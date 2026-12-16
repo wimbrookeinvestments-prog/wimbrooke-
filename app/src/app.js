@@ -1,4 +1,5 @@
-import { signIn, verifySavedSession, signOut } from "./core/session.js";
+import { signIn, createInitialAdmin, verifySavedSession, signOut } from "./core/session.js";
+import { apiRequest } from "./core/api.js";
 import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
 import { cacheBusinessContacts, findCustomers } from "./core/contacts.js";
@@ -9,6 +10,8 @@ import { loadStaffDirectory, loadStaffActivity, calculatePayroll } from "./core/
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
+const setupForm = document.querySelector("#setup-form");
+const setupMessage = document.querySelector("#setup-message");
 const message = document.querySelector("#login-message");
 const signInButton = document.querySelector("#sign-in");
 const workspacePanel = document.querySelector("#workspace");
@@ -537,6 +540,44 @@ async function enterWorkspace(session) {
   }
   await syncOfflineOperations(session);
 }
+
+setupForm?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = document.querySelector("#setup-submit");
+  button.disabled = true;
+  setupMessage.textContent = "";
+  try {
+    const session = await createInitialAdmin({
+      setupToken: document.querySelector("#setup-token").value,
+      username: document.querySelector("#setup-username").value,
+      email: document.querySelector("#setup-email").value,
+      name: document.querySelector("#setup-name").value,
+      password: document.querySelector("#setup-password").value
+    });
+    document.querySelector("#setup-token").value = "";
+    document.querySelector("#setup-password").value = "";
+    setupForm.hidden = true;
+    await enterWorkspace(session);
+  } catch (error) {
+    setupMessage.textContent = error.message || "Administrator setup failed.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function checkInitialSetup() {
+  if (currentSession || !setupForm) return;
+  try {
+    const status = await apiRequest("/api/setup/status");
+    if (status.setupRequired) {
+      form.hidden = true;
+      setupForm.hidden = false;
+    }
+  } catch {
+    // Keep normal sign-in visible if the development API is temporarily unavailable.
+  }
+}
+
 form.addEventListener("submit", async event => {
   event.preventDefault(); signInButton.disabled = true; signInButton.textContent = "Signing in…"; message.textContent = "";
   try { const session = await signIn(document.querySelector("#identifier").value, document.querySelector("#password").value); document.querySelector("#password").value = ""; await enterWorkspace(session); }
@@ -562,4 +603,5 @@ window.addEventListener("online", async () => {
 window.addEventListener("offline", updateConnection);
 try { const session = await verifySavedSession(); if (session) await enterWorkspace(session); }
 catch (error) { showLogin(`Saved session retained. Reconnect to verify it: ${error.message}`); }
+await checkInitialSetup();
 updateConnection();
