@@ -124,7 +124,8 @@ export async function submitJournalDraft(session,draftId) {
     const rows=Array.isArray(current?.drafts)?current.drafts:[];
     const pos=rows.findIndex(x=>x.id===draftId);
     if(pos>=0) {
-      rows[pos]={...rows[pos],status:error.code==="NETWORK_ERROR"?"SUBMISSION OUTCOME UNKNOWN":"SUBMISSION REJECTED — REVIEW REQUIRED",lastError:String(error.message||"Submission failed")};
+      const uncertain=error.code==="NETWORK_ERROR"||!error.status||error.status>=500||error.status===409;
+      rows[pos]={...rows[pos],status:uncertain?"SUBMISSION OUTCOME UNKNOWN":"SUBMISSION REJECTED — REVIEW REQUIRED",lastError:String(error.message||"Submission failed")};
       await putRecord("meta",{key,userId:identity(session),drafts:rows});
     }
     throw error;
