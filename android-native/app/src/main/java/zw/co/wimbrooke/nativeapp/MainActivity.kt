@@ -624,7 +624,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    OutlinedButton(onClick={
     val today=java.util.Calendar.getInstance()
     android.app.DatePickerDialog(context,{_,year,month,day->
-     val picked=java.util.Calendar.getInstance().apply{set(java.util.Calendar.YEAR,year);set(java.util.Calendar.MONTH,month);set(java.util.Calendar.DAY_OF_MONTH,day);set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}
+     val picked=java.util.Calendar.getInstance().apply{set(java.util.Calendar.DAY_OF_MONTH,1);set(java.util.Calendar.YEAR,year);set(java.util.Calendar.MONTH,month);set(java.util.Calendar.DAY_OF_MONTH,day);set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}
      selectedDayMillis=picked.timeInMillis
     },today.get(java.util.Calendar.YEAR),today.get(java.util.Calendar.MONTH),today.get(java.util.Calendar.DAY_OF_MONTH)).apply{datePicker.maxDate=System.currentTimeMillis()}.show()
    },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(chosenDay==null)"SELECT A DATE" else "DATE: "+chosenDay)}
