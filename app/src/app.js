@@ -3,6 +3,7 @@ import { loadNotifications, markNotificationRead, syncNotificationReads } from "
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
 import { cacheBusinessContacts, findCustomers } from "./core/contacts.js";
 import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
+import { loadOrdersAndVouchers, createPurchaseOrderDraft, createSupplierPaymentDraft, listOrderPaymentDrafts, submitSupplierPaymentDraft } from "./core/orders-payments.js";
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
@@ -18,6 +19,7 @@ let notificationItems = [];
 let stockRequests = [];
 let transferRecords = [];
 let operationDrafts = [];
+let orderPaymentData = {orders:[],vouchers:[],drafts:[],source:"empty",error:""};
 let contactRecords = {customers:[],suppliers:[],source:"empty"};
 
 function updateConnection() {
@@ -39,10 +41,12 @@ function renderWorkspace() {
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
     ${renderNotifications()}
     ${renderBusinessContacts()}
+    ${renderOrdersPayments(user, currentWorkspace.state)}
     ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
   bindBusinessContacts();
+  bindOrdersPayments();
   if (isCashier) { bindCashier(); bindOfflineOperations(); }
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
@@ -73,6 +77,49 @@ async function refreshContactRecords() {
   contactRecords=await cacheBusinessContacts(currentSession,currentWorkspace);
   const panel=document.querySelector(".contacts-panel");
   if(panel){panel.outerHTML=renderBusinessContacts();bindBusinessContacts();}
+}
+function renderOrdersPayments(user,state) {
+  const role=user.role, canOrder=["admin","manager"].includes(role), canPay=["worker","admin","manager"].includes(role);
+  const orders=(orderPaymentData.orders||[]).slice(0,12).map(x=>`<article class="cart-line"><span><strong>${escapeHtml(x.supplier||"Purchase order")} · ${escapeHtml(x.id)}</strong><br><small>${escapeHtml(x.item||"Multiple items")} · ${escapeHtml(x.qty||"")} · ${escapeHtml(x.status)}</small></span><strong>${Number(x.total||0).toFixed(2)}</strong></article>`).join("")||'<p class="muted">No purchase orders in the saved register.</p>';
+  const vouchers=(orderPaymentData.vouchers||[]).slice(0,12).map(x=>`<article class="cart-line"><span><strong>${escapeHtml(x.payee||"Payment voucher")} · ${escapeHtml(x.id)}</strong><br><small>${escapeHtml(x.status)} · ${escapeHtml(x.mode)} · ${escapeHtml(x.reference)}</small></span><strong>${escapeHtml(x.currency)} ${Number(x.amount||0).toFixed(2)}</strong></article>`).join("")||'<p class="muted">No payment vouchers in the saved register.</p>';
+  const drafts=(orderPaymentData.drafts||[]).map(x=>`<article class="cart-line"><span><strong>${escapeHtml(x.supplier||x.payee)}</strong><br><small>${escapeHtml(x.status)} · ${escapeHtml(x.createdAt)}</small></span><strong>${Number(x.total||x.amount||0).toFixed(2)}</strong></article>`).join("")||'<p class="muted">No local order or payment drafts.</p>';
+  return `<section class="status-panel" id="orders-payments-panel"><div class="panel-title"><h3>Orders & payment vouchers</h3><span class="source-tag">${escapeHtml(orderPaymentData.source)}</span></div>
+  ${orderPaymentData.error?`<p class="message">${escapeHtml(orderPaymentData.error)}</p>`:""}
+  <h4>Purchase orders</h4><div>${orders}</div><h4>Payment vouchers</h4><div>${vouchers}</div>
+  ${canOrder?`<details><summary>Prepare offline purchase order</summary><form id="purchase-order-draft-form">
+  <label for="po-supplier">Supplier</label><input id="po-supplier" required maxlength="160">
+  <label for="po-item">Item description</label><input id="po-item" required maxlength="180">
+  <label for="po-qty">Quantity</label><input id="po-qty" type="number" min="0.01" step="0.01" required>
+  <label for="po-uom">Unit</label><input id="po-uom" value="each" maxlength="30">
+  <label for="po-cost">Unit cost</label><input id="po-cost" type="number" min="0" step="0.01" required>
+  <button type="submit">Save purchase order draft</button></form></details>`:""}
+  ${canPay?`<details><summary>Prepare supplier payment request</summary><form id="voucher-draft-form">
+  <label for="voucher-payee">Supplier / payee</label><input id="voucher-payee" required maxlength="160">
+  <label for="voucher-amount">Amount</label><input id="voucher-amount" type="number" min="0.01" step="0.01" required>
+  <label for="voucher-currency">Currency</label><select id="voucher-currency"><option>USD</option><option>ZWG</option></select>
+  <label for="voucher-mode">Requested method</label><select id="voucher-mode"><option>CASH</option><option>BANK / SWIPE</option><option>ECOCASH</option></select>
+  <label for="voucher-reference">Reference</label><input id="voucher-reference" maxlength="100">
+  <label for="voucher-note">Note</label><input id="voucher-note" maxlength="500">
+  <button type="submit">Save payment draft</button></form></details>`:""}
+  <h4>Saved local drafts</h4><div>${drafts}</div>
+  <button type="button" class="secondary" id="refresh-orders-payments">Refresh register</button>
+  <p class="muted">Offline drafts are not orders, approved vouchers or completed payments. Server confirmation is required for every official status change.</p></section>`;
+}
+async function refreshOrdersPayments() {
+  try { const data=await loadOrdersAndVouchers(currentSession,currentWorkspace?.state?.activeBranch); orderPaymentData={...data,drafts:await listOrderPaymentDrafts(currentSession,data.branch),error:""}; }
+  catch(e) { orderPaymentData={...orderPaymentData,source:"saved snapshot",drafts:await listOrderPaymentDrafts(currentSession,currentWorkspace?.state?.activeBranch).catch(()=>[]),error:e.message||"Could not load order and voucher register."}; }
+  const panel=document.querySelector("#orders-payments-panel"); if(panel){panel.outerHTML=renderOrdersPayments(currentSession.user,currentWorkspace.state);bindOrdersPayments();}
+}
+function bindOrdersPayments() {
+  document.querySelector("#purchase-order-draft-form")?.addEventListener("submit",async e=>{e.preventDefault();try{
+    await createPurchaseOrderDraft(currentSession,{supplier:document.querySelector("#po-supplier").value,lines:[{item:document.querySelector("#po-item").value,qty:document.querySelector("#po-qty").value,uom:document.querySelector("#po-uom").value,unitCost:document.querySelector("#po-cost").value}]},currentWorkspace.state.activeBranch);
+    await refreshOrdersPayments();alert("Purchase order saved locally. It has not been submitted or approved.");
+  }catch(err){alert(err.message||"Could not save purchase order draft.");}});
+  document.querySelector("#voucher-draft-form")?.addEventListener("submit",async e=>{e.preventDefault();try{
+    await createSupplierPaymentDraft(currentSession,{payee:document.querySelector("#voucher-payee").value,amount:document.querySelector("#voucher-amount").value,currency:document.querySelector("#voucher-currency").value,mode:document.querySelector("#voucher-mode").value,reference:document.querySelector("#voucher-reference").value,note:document.querySelector("#voucher-note").value},currentWorkspace.state.activeBranch);
+    await refreshOrdersPayments();alert("Payment request saved locally. No payment has been authorised or made.");
+  }catch(err){alert(err.message||"Could not save payment draft.");}});
+  document.querySelector("#refresh-orders-payments")?.addEventListener("click",refreshOrdersPayments);
 }
 function renderNotifications() {
   const unread = notificationItems.filter(item => item && !item.is_read).length;
@@ -321,6 +368,7 @@ async function enterWorkspace(session) {
   workspacePanel.hidden = false; form.hidden = true;
   notificationItems = await loadNotifications(session).catch(() => []);
   renderWorkspace();
+  await refreshOrdersPayments();
   if (navigator.onLine) await syncNotificationReads(session).catch(() => {});
   if (navigator.onLine && session.user.role === "worker") {
     const results = await syncCashierSales(currentWorkspace, session.token);
@@ -340,6 +388,7 @@ window.addEventListener("online", async () => {
     notificationItems = await loadNotifications(currentSession).catch(() => notificationItems);
     await syncNotificationReads(currentSession).catch(() => {});
     renderWorkspace();
+    await refreshOrdersPayments();
   }
   if (currentSession?.user.role === "worker" && currentWorkspace) {
     const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
