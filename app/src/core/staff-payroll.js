@@ -41,13 +41,12 @@ export async function loadStaffActivity(session) {
 // employee contact details, or payslip data in browser storage.
 export function calculatePayroll(input) {
   const basic=Number(input.basicSalary||0);
-  const overtime=Number(input.ot15Hours||0)*Number(input.hourlyRate||0)*1.5+
-    Number(input.ot20Hours||0)*Number(input.hourlyRate||0)*2;
-  const gross=basic+overtime,bonus=Number(input.bonus||0),cashIn=Number(input.cashIn||0);
+  const overtime=Number((Number(input.ot15Hours||0)*6.5+Number(input.ot20Hours||0)*9).toFixed(2));
+  const gross=Number((basic+overtime).toFixed(2)),bonus=Number(input.bonus||0),cashIn=Number(input.cashIn||0);
   const total=gross+bonus+cashIn;
   const paye=Number(input.paye||0),nssa=Number(input.nssa||0);
   const medical=Number(input.medicalAid||0),funeral=Number(input.funeralPolicy||0);
-  const deductions=paye+nssa+medical+funeral;
+  const deductions=Number((paye+nssa+medical+funeral).toFixed(2));
   const values=[basic,overtime,gross,bonus,cashIn,total,paye,nssa,medical,funeral,deductions];
   if(values.some(x=>!Number.isFinite(x)||x<0)) throw new Error("Payroll amounts must be valid non-negative numbers.");
   return {basic,overtime,gross,bonus,cashIn,total,paye,nssa,medical,funeral,deductions,net:total-deductions};
