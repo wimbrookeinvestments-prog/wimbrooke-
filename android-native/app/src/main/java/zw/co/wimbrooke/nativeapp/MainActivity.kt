@@ -924,14 +924,15 @@ private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit) {
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
-  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports","Notifications")
-  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
+  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports")
+  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers")
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
+   TextButton(onClick={onOpen("Notifications")}){Text("🔔")}
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
   }
   Spacer(Modifier.height(18.dp))
