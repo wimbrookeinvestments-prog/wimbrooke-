@@ -2,6 +2,7 @@ image: node:22-alpine
 
 stages:
   - validate
+  - android
 
 worker-syntax:
   stage: validate
@@ -18,3 +19,19 @@ pos-contract-checks:
   stage: validate
   script:
     - node --test tests/*.test.mjs
+
+android-debug-apk:
+  stage: android
+  image: ghcr.io/cirruslabs/android-sdk:35
+  script:
+    - apt-get update
+    - apt-get install -y curl unzip
+    - curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+    - unzip -q /tmp/gradle.zip -d /opt
+    - export PATH="/opt/gradle-8.9/bin:$PATH"
+    - gradle --no-daemon -p android assembleDebug
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - android/app/build/outputs/apk/debug/app-debug.apk
