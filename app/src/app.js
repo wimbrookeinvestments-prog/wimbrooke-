@@ -1,6 +1,7 @@
 import { signIn, verifySavedSession, signOut } from "./core/session.js";
 import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
+import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
@@ -13,6 +14,9 @@ let currentWorkspace = null;
 let cart = [];
 let lastReceipt = null;
 let notificationItems = [];
+let stockRequests = [];
+let transferRecords = [];
+let operationDrafts = [];
 
 function updateConnection() {
   const online = navigator.onLine;
@@ -32,10 +36,10 @@ function renderWorkspace() {
     <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
     ${renderNotifications()}
-    ${isCashier ? renderCashier(items) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
+    ${isCashier ? renderCashier(items) + renderOfflineOperations() : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
-  if (isCashier) bindCashier();
+  if (isCashier) { bindCashier(); bindOfflineOperations(); }
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
     await signOut(); showLogin("You have signed out.");
@@ -94,6 +98,50 @@ function renderCashier(items) {
       <div id="provisional-list" class="provisional-list"></div>
       <section id="receipt-preview" class="receipt-preview" hidden></section>
     </section>`;
+}
+function renderOfflineOperations() {
+  const requests = stockRequests.slice(0, 12).map(item => `<article class="cart-line"><span><strong>${escapeHtml(item.item_name)}</strong><br><small>${escapeHtml(item.quantity)} ${escapeHtml(item.unit)} · ${escapeHtml(item.status)}</small></span></article>`).join("") || '<p class="muted">No saved stock requests.</p>';
+  const transfers = transferRecords.slice(0, 8).map(item => `<article class="cart-line"><span><strong>${escapeHtml(item.id)}</strong><br><small>${escapeHtml(item.from_branch)} → ${escapeHtml(item.to_branch)} · ${escapeHtml(item.status)}</small></span></article>`).join("") || '<p class="muted">No saved transfer history.</p>';
+  const drafts = operationDrafts.map(item => `<article class="cart-line"><span><strong>${escapeHtml(item.kind)}</strong><br><small>${escapeHtml(item.status)} · ${escapeHtml(item.createdAt)}</small></span><button type="button" data-submit-draft="${escapeHtml(item.id)}" ${navigator.onLine ? "" : "disabled"}>Submit online</button></article>`).join("") || '<p class="muted">No local operation drafts.</p>';
+  return `<section class="status-panel"><h3>Stock request</h3><form id="stock-request-form">
+    <label for="stock-item">Item or supply</label><input id="stock-item" required minlength="2" maxlength="120">
+    <label for="stock-quantity">Quantity</label><input id="stock-quantity" type="number" min="0.01" step="0.01" required>
+    <label for="stock-unit">Unit</label><input id="stock-unit" value="each" required maxlength="30">
+    <label for="stock-priority">Priority</label><select id="stock-priority"><option>NORMAL</option><option>HIGH</option><option>URGENT</option></select>
+    <label for="stock-reason">Reason</label><input id="stock-reason" maxlength="500">
+    <button type="submit">Save stock request draft</button></form>
+    <h4>Request history</h4><div>${requests}</div>
+    <h3>Branch transfer history</h3><div>${transfers}</div>
+    <h3>Offline drafts</h3><div id="operation-drafts">${drafts}</div>
+    <p class="muted">Drafts are not submitted or approved. Submit online explicitly.</p></section>`;
+}
+function bindOfflineOperations() {
+  document.querySelector("#stock-request-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      await createStockRequestDraft(currentSession, {
+        itemName: document.querySelector("#stock-item").value,
+        quantity: document.querySelector("#stock-quantity").value,
+        unit: document.querySelector("#stock-unit").value,
+        priority: document.querySelector("#stock-priority").value,
+        reason: document.querySelector("#stock-reason").value
+      });
+      operationDrafts = await listOperationDrafts(currentSession);
+      renderWorkspace();
+      alert("Saved on this device. It has not been sent to management.");
+    } catch (error) { alert(error.message || "Could not save draft."); }
+  });
+  document.querySelectorAll("[data-submit-draft]").forEach(button => button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const response = await submitOperationDraft(currentSession, button.dataset.submitDraft);
+      operationDrafts = await listOperationDrafts(currentSession);
+      stockRequests = (await loadStockRequests(currentSession)).items;
+      transferRecords = (await loadBranchTransfers(currentSession)).items;
+      renderWorkspace();
+      alert(response.request ? "Stock request submitted: " + response.request.id : "Branch transfer submitted: " + response.transfer.id);
+    } catch (error) { alert(error.message || "Draft submission failed. Keep the draft and retry only after checking server status."); button.disabled = false; }
+  }));
 }
 function receiptMarkup(sale, provisional) {
   const lines = (sale.lines || []).map(line => `<tr><td>${escapeHtml(line.name)}</td><td>${Number(line.qty || 0)}</td><td>${Number(line.unitPrice || 0).toFixed(2)}</td><td>${Number(line.total || 0).toFixed(2)}</td></tr>`).join("");
