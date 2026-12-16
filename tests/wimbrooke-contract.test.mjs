@@ -136,5 +136,6 @@ test("idempotent operation drafts automatically sync on sign-in and reconnect", 
   const app = source("../app/src/app.js");
   assert.match(app, /async function syncOfflineOperations/);
   assert.match(app, /await syncOfflineOperations\(session\)/);
+  assert.match(app, /syncSupplierPaymentDrafts/);
   assert.match(app, /window\.addEventListener\("online"/);
 });
