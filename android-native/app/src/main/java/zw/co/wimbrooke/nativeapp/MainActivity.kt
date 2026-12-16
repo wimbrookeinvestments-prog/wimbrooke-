@@ -367,9 +367,31 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   acceptedReceipt?.let { r ->
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("LATEST CONFIRMED RECEIPT · "+r.id,color=Color.White,fontWeight=FontWeight.Bold)
-     Text(r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color(0xFFB8C8FF))
-     Text("Printing and PDF export are still outstanding.",color=Color(0xFF9EABC2),fontSize=10.sp)
+     Text("PROFESSIONAL RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
+     Text("Wimbrooke Investments",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
+     Text("RECEIPT #: "+r.id,color=Color(0xFFCBD5E1),fontSize=11.sp)
+     if(r.date.isNotBlank()) Text("DATE: "+r.date,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     Text("CLIENT: "+r.customer,color=Color.White,fontSize=11.sp)
+     if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
+     r.lines.forEach { line ->
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+       Column(Modifier.weight(1f)) {
+        Text(line.name,color=Color.White,fontSize=11.sp)
+        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)
+       }
+       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=11.sp)
+      }
+     }
+     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
+     Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp)
+     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=10.sp) }
+     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+     Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
+     Text("Receipt printing and PDF export are not connected yet.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
     }
    }
   }
@@ -450,8 +472,10 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
 private data class CashierSaleRow(val id:String,val date:String,val customer:String,val total:Double,val currency:String,val status:String,val paymentSummary:String,val lineSummary:String)
 private data class NativeReceiptLine(val name:String,val quantity:String,val unit:String,val unitPrice:Double,val total:Double)
 private data class NativeReceiptPayment(val mode:String,val amount:Double)
-private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>)
+private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>,val customerPhone:String="",val customerAddress:String="",val subtotal:Double=0.0,val exchangeRate:Double=1.0)
 
+
+private fun rateFromCurrency(currency:String):Double = if(currency=="ZiG") 1.0 else 1.0
 
 private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<CatalogueItem,Double>>,currency:String,customerName:String,customerPhone:String,customerAddress:String,payments:List<Pair<String,Double>>,requestId:String):NativeReceipt = withContext(Dispatchers.IO) {
  if(cart.isEmpty()) throw IOException("Add sale items before checkout.")
@@ -472,7 +496,7 @@ private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<Catalogu
   }
   val payJson=sale.optJSONArray("payments") ?: org.json.JSONArray()
   val receiptPayments=(0 until payJson.length()).mapNotNull { i -> payJson.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
-  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments)
+  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",rateFromCurrency(currency)))
  }
 }
 
@@ -503,7 +527,7 @@ private suspend fun reprintCashierReceipt(token:String,receiptId:String):NativeR
   }
   val paymentArray=sale.optJSONArray("payments") ?: org.json.JSONArray()
   val payments=(0 until paymentArray.length()).mapNotNull { i -> paymentArray.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
-  NativeReceipt(sale.optString("id",receiptId),sale.optString("date"),sale.optString("customer","Walk-in customer"),sale.optString("branch"),sale.optString("currency","USD"),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),lines,payments)
+  NativeReceipt(sale.optString("id",receiptId),sale.optString("date"),sale.optString("customer","Walk-in customer"),sale.optString("branch"),sale.optString("currency","USD"),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),lines,payments,sale.optString("customerPhone"),sale.optString("customerAddress"),sale.optDouble("subtotal",lines.sumOf{it.total}),sale.optDouble("exchangeRate",1.0))
  }
 }
 
