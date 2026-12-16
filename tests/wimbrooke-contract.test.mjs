@@ -78,3 +78,18 @@ test("supplier payment drafts are not automatically replayed without server idem
   assert.match(payments, /SUBMISSION OUTCOME UNKNOWN/);
   assert.match(payments, /Only an untouched cashier supplier-payment draft can be submitted here/);
 });
+
+
+test("cashier stock requests atomically persist and replay idempotency responses", () => {
+  const start = worker.indexOf('if(p==="/api/cashier/stock-requests"&&req.method==="POST"){');
+  const end = worker.indexOf('if(p==="/api/admin/stock-requests"&&req.method==="GET"){', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /Idempotency-Key/);
+  assert.match(route, /CREATE TABLE IF NOT EXISTS api_idempotency/);
+  assert.match(route, /PRIMARY KEY\(operation,staff_id,request_key\)/);
+  assert.match(route, /await env\.DB\.batch\(\[env\.DB\.prepare\("INSERT INTO api_idempotency/);
+  assert.match(route, /request_hash!==requestHash/);
+  assert.match(route, /saved\.response_json/);
+});
