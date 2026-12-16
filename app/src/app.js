@@ -46,7 +46,7 @@ function renderAdminBranchPicker(state) {
   return `<section class="status-panel" id="admin-branch-picker"><div class="panel-title"><h3>Select Branch</h3><span class="source-tag">Administrator</span></div><label for="admin-selected-branch">Working branch</label><select id="admin-selected-branch"><option value="">Choose a branch</option>${branches.map(name=>`<option value="${escapeHtml(name)}" ${name===selected?"selected":""}>${escapeHtml(name)}</option>`).join("")}</select><p class="muted">Choose the branch before opening the POS catalogue and branch operations.</p></section>`;
 }
 function renderRoleDashboardNav(role) {
- const links=role==="admin"?[["admin-branch-picker","Select Branch"],["accounting-panel","Accounting & Finance"],["staff-payroll-panel","Staff & Payroll"],["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="manager"?[["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="accountant"?[["staff-payroll-panel","Payroll"],["orders-payments-panel","Payment Vouchers"]]:[["cashier-panel","POS Catalogue"],["orders-payments-panel","Payment Requests"]];
+ const links=role==="admin"?[["admin-pos-catalogue","POS Catalogue"],["admin-branch-picker","Select Branch"],["accounting-panel","Accounting & Finance"],["staff-payroll-panel","Staff & Payroll"],["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="manager"?[["orders-payments-panel","Orders & Vouchers"],["contacts-panel","Customer & Supplier Records"]]:role==="accountant"?[["staff-payroll-panel","Payroll"],["orders-payments-panel","Payment Vouchers"]]:[["cashier-panel","POS Catalogue"],["orders-payments-panel","Payment Requests"]];
  return `<nav class="dashboard-nav" aria-label="Workspace sections"><strong>${escapeHtml(role)} dashboard</strong><div>${links.map(([id,label])=>`<a href="#${id}">${label}</a>`).join("")}</div></nav>`;
 }
 function renderWorkspace() {
@@ -61,6 +61,7 @@ function renderWorkspace() {
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
     ${adminBranchPicker}
     ${dashboardNav}
+    ${user.role==="admin" ? renderAdminCatalogue(items) : ""}
     ${renderNotifications()}
     ${renderBusinessContacts()}
     ${renderOrdersPayments(user, currentWorkspace.state)}
