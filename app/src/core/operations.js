@@ -38,12 +38,30 @@ export async function submitOperationDraft(session,draftId) {
   if(!navigator.onLine) throw new Error("Reconnect before submitting this draft. It has not been sent.");
   const drafts=await listOperationDrafts(session),draft=drafts.find(item=>item.id===draftId);
   if(!draft) throw new Error("Draft not found on this account.");
+  if(draft.status==="SUBMISSION OUTCOME UNKNOWN"||draft.status==="SUBMITTING — CHECK REQUIRED") throw new Error("This submission may already have reached the server. Do not retry it until management checks whether it was received.");
+  if(draft.status!=="DRAFT — NEEDS ONLINE SUBMISSION" && draft.status!=="DRAFT — NOT A PAYMENT") throw new Error("This draft is not ready for submission.");
   const endpoints={"stock-request":"/api/cashier/stock-requests","branch-transfer":"/api/branch-transfers","supplier-payment-request":"/api/worker/payment-requests"};
   const expected={"stock-request":"request","branch-transfer":"transfer","supplier-payment-request":"voucher"};
   const endpoint=endpoints[draft.kind]; if(!endpoint) throw new Error("Unknown draft type.");
-  const response=await apiRequest(endpoint,{method:"POST",token:session.token,body:draft.payload});
-  const entity=response[expected[draft.kind]];
-  if(!entity?.id) throw new Error("The server did not return a confirmed record. Draft retained.");
+  const save=async updated=>putRecord("meta",{key:draftKey(session),value:drafts.map(item=>item.id===draftId?updated:item),savedAt:new Date().toISOString()});
+  const submitting={...draft,status:"SUBMITTING — CHECK REQUIRED",submissionStartedAt:new Date().toISOString()};
+  await save(submitting);
+  let response;
+  try {
+    response=await apiRequest(endpoint,{method:"POST",token:session.token,body:draft.payload});
+  } catch(error) {
+    if(error?.code==="NETWORK_ERROR") {
+      await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"Connection lost before the server response was received."});
+      throw new Error("Connection lost. The server may have received this request. It is locked to prevent a duplicate. Ask management to check before any retry.");
+    }
+    await save({...draft,status:draft.status,submissionError:error?.message||"Server rejected the request."});
+    throw error;
+  }
+  const entity=response?.[expected[draft.kind]];
+  if(!entity?.id) {
+    await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"Server response did not include a confirmed record ID."});
+    throw new Error("The server response could not confirm the record. Draft locked to prevent a duplicate; ask management to check.");
+  }
   await putRecord("meta",{key:draftKey(session),value:drafts.filter(item=>item.id!==draftId),savedAt:new Date().toISOString()});
   return response;
 }
