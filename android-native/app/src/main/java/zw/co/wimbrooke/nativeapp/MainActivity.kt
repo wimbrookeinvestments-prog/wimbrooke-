@@ -66,26 +66,59 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var identifier by remember { mutableStateOf("") }
  var password by remember { mutableStateOf("") }
  var message by remember { mutableStateOf("Sign in to access your business system") }
+ var branches by remember { mutableStateOf<List<String>>(emptyList()) }
+ var selectedBranch by remember { mutableStateOf<String?>(null) }
+ var branchError by remember { mutableStateOf<String?>(null) }
 
+ suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
+  if(staff.role=="admin") {
+   val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
+   branches=available
+   selectedBranch=null
+   branchError=null
+  } else {
+   selectedBranch=staff.branch.takeIf{it.isNotBlank()}
+  }
+ }
  LaunchedEffect(Unit) {
   val saved=withContext(Dispatchers.IO){loadToken()}
   if(saved!=null) try {
    val restored=withContext(Dispatchers.IO){getCurrentUser(saved)}
    token=saved; user=restored
+   prepareWorkspace(saved,restored)
   } catch(e:Exception) {
    withContext(Dispatchers.IO){clearToken()}
+   token=null; user=null
    message=e.message ?: "Session expired. Please sign in again."
   }
   loading=false
  }
  when {
   loading -> StatusScreen("Restoring secure session…")
+  user!=null && token!=null && user!!.role=="admin" && selectedBranch==null ->
+   BranchSelectionScreen(branches,branchError,busy,{branch ->
+    scope.launch {
+     busy=true
+     try {
+      withContext(Dispatchers.IO){getPosState(token!!,branch)}
+      selectedBranch=branch
+     } catch(e:Exception) { branchError=e.message ?: "Could not load this branch." }
+     finally { busy=false }
+    }
+   }, {
+    scope.launch {
+     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+     withContext(Dispatchers.IO){clearToken()}
+     token=null; user=null; branches=emptyList(); selectedBranch=null
+    }
+   })
   user!=null && token!=null -> WorkspaceScreen(user!!,{
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
     withContext(Dispatchers.IO){clearToken()}
-    token=null; user=null; identifier=""; password=""; message="You have signed out."; busy=false
+    token=null; user=null; branches=emptyList(); selectedBranch=null
+    identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
   else -> SignInScreen(identifier,{identifier=it},password,{password=it},message,busy) {
@@ -96,10 +129,22 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      val result=withContext(Dispatchers.IO){login(identifier.trim(),password)}
      withContext(Dispatchers.IO){saveToken(result.first)}
      token=result.first; user=result.second; password=""
+     prepareWorkspace(result.first,result.second)
     } catch(e:Exception) { message=e.message ?: "Unable to sign in. Check your connection." }
     finally { busy=false }
    }
   }
+ }
+}
+
+private suspend fun getPosState(token:String,branch:String?):List<String> = withContext(Dispatchers.IO) {
+ val suffix=if(branch.isNullOrBlank()) "" else "?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state"+suffix)
+  .header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val state=JSONObject(raw).optJSONObject("state") ?: throw IOException("The production POS state is missing.")
+  val list=state.optJSONArray("branches") ?: throw IOException("The production branch list is unavailable.")
+  (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
  }
 }
 
@@ -137,6 +182,27 @@ private suspend fun getCurrentUser(token:String):StaffUser=withContext(Dispatche
 private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/auth/logout").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
  request(req){Unit}
+}
+
+
+@Composable
+private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boolean,onSelect:(String)->Unit,onSignOut:()->Unit) {
+ Column(Modifier.fillMaxSize().background(Ink).padding(22.dp),verticalArrangement=Arrangement.Center) {
+  Text("Wimbrooke Investments",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
+  Spacer(Modifier.height(8.dp))
+  Text("Administrator · Select Branch",color=Color(0xFF9EABC2),fontSize=14.sp)
+  Spacer(Modifier.height(22.dp))
+  branches.forEach { branch ->
+   Button(onClick={onSelect(branch)},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),shape=RoundedCornerShape(12.dp)) {
+    Text(branch,modifier=Modifier.padding(8.dp))
+   }
+  }
+  if(branches.isEmpty()) Text("No active branches were returned by production.",color=Color(0xFFFFB4AB))
+  if(error!=null) Text(error,color=Color(0xFFFFB4AB),modifier=Modifier.padding(top=12.dp))
+  if(busy) CircularProgressIndicator(color=Accent,modifier=Modifier.padding(top=14.dp))
+  Spacer(Modifier.height(16.dp))
+  TextButton(onClick=onSignOut){Text("SIGN OUT")}
+ }
 }
 
 @Composable
