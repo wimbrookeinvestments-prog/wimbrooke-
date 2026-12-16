@@ -536,15 +536,15 @@ private suspend fun reprintCashierReceipt(token:String,receiptId:String):NativeR
  }
 }
 
-private fun cashierPeriodBounds(period:String,now:java.util.Calendar=java.util.Calendar.getInstance()):Pair<Long,Long> {
- val start=(now.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0) }
+private fun cashierPeriodBounds(period:String,now:java.util.Calendar=java.util.Calendar.getInstance(),selectedDayMillis:Long?=null):Pair<Long,Long> {
+ val start=(if(period=="selected"&&selectedDayMillis!=null) java.util.Calendar.getInstance().apply{timeInMillis=selectedDayMillis} else now.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0) }
  when(period) {
   "weekly" -> { val day=(start.get(java.util.Calendar.DAY_OF_WEEK)+5)%7;start.add(java.util.Calendar.DAY_OF_MONTH,-day) }
   "monthly" -> start.set(java.util.Calendar.DAY_OF_MONTH,1)
   "yearly" -> { start.set(java.util.Calendar.MONTH,java.util.Calendar.JANUARY);start.set(java.util.Calendar.DAY_OF_MONTH,1) }
  }
  val end=(start.clone() as java.util.Calendar)
- when(period) { "daily"->end.add(java.util.Calendar.DAY_OF_MONTH,1);"weekly"->end.add(java.util.Calendar.DAY_OF_MONTH,7);"monthly"->end.add(java.util.Calendar.MONTH,1);"yearly"->end.add(java.util.Calendar.YEAR,1) }
+ when(period) { "daily","selected"->end.add(java.util.Calendar.DAY_OF_MONTH,1);"weekly"->end.add(java.util.Calendar.DAY_OF_MONTH,7);"monthly"->end.add(java.util.Calendar.MONTH,1);"yearly"->end.add(java.util.Calendar.YEAR,1) }
  return start.timeInMillis to end.timeInMillis
 }
 private fun cashierSaleTime(value:String):Long? {
@@ -555,15 +555,15 @@ private fun cashierSaleTime(value:String):Long? {
   }
  }
 }
-private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String,cashier:String,branch:String):ByteArray {
- val bounds=cashierPeriodBounds(period);val selected=rows.filter { val t=cashierSaleTime(it.date);t!=null&&t>=bounds.first&&t<bounds.second }.sortedBy { cashierSaleTime(it.date) }
+private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String,cashier:String,branch:String,selectedDayMillis:Long?=null):ByteArray {
+ val bounds=cashierPeriodBounds(period,selectedDayMillis=selectedDayMillis);val periodLabel=if(period=="selected")"SELECTED DAY" else period.uppercase();val selected=rows.filter { val t=cashierSaleTime(it.date);t!=null&&t>=bounds.first&&t<bounds.second }.sortedBy { cashierSaleTime(it.date) }
  if(selected.isEmpty()) throw IOException("No transactions found for this $period period.")
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG);val pageWidth=595;val pageHeight=842;var pageNo=0;var y=0f;var page:PdfDocument.Page?=null;var canvas:android.graphics.Canvas?=null
  fun beginPage() {
   if(page!=null) doc.finishPage(page!!)
   pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(pageWidth,pageHeight,pageNo).create());canvas=page!!.canvas;y=48f
   paint.color=android.graphics.Color.rgb(9,13,22);paint.textSize=17f;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);canvas!!.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",40f,y,paint);y+=25f
-  paint.textSize=11f;canvas!!.drawText(period.uppercase()+" CASHIER TRANSACTION REPORT",40f,y,paint);y+=18f
+  paint.textSize=11f;canvas!!.drawText(periodLabel+" CASHIER TRANSACTION REPORT",40f,y,paint);y+=18f
   paint.typeface=android.graphics.Typeface.DEFAULT;paint.textSize=9f;canvas!!.drawText("Cashier: $cashier    Branch: $branch",40f,y,paint);y+=14f
   val fmt=java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault())
   canvas!!.drawText("Period: "+fmt.format(java.util.Date(bounds.first))+" - "+fmt.format(java.util.Date(bounds.second-1)),40f,y,paint);y+=22f
@@ -600,13 +600,13 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
  var busy by remember { mutableStateOf(false) };var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
- var view by remember { mutableStateOf("home") };var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
+ var view by remember { mutableStateOf("home") };var pendingPdf by remember { mutableStateOf<ByteArray?>(null) };var selectedDayMillis by remember { mutableStateOf<Long?>(null) }
  val pdfLauncher= rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingPdf;pendingPdf=null
   if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
  }
  fun refresh() { scope.launch { busy=true;try{sales=loadCashierSales(token);message="Sales history updated."}catch(e:Exception){message=e.message?:"Could not load sales history."}finally{busy=false} } }
- fun export(period:String) { scope.launch { busy=true;try { val fresh=loadCashierSales(token);sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date());pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=period.replaceFirstChar{it.uppercase()}+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
+ fun export(period:String,dayMillis:Long?=null) { scope.launch { busy=true;try { val fresh=loadCashierSales(token);sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
@@ -620,6 +620,15 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH")}
   } else if(view=="pdfs") {
    Text(sales.size.toString()+" recorded transaction(s) available.",color=Color(0xFFCBD5E1),modifier=Modifier.padding(vertical=12.dp))
+   val chosenDay=selectedDayMillis?.let{java.text.SimpleDateFormat("EEEE, dd MMM yyyy",java.util.Locale.getDefault()).format(java.util.Date(it))}
+   OutlinedButton(onClick={
+    val today=java.util.Calendar.getInstance()
+    android.app.DatePickerDialog(context,{_,year,month,day->
+     val picked=java.util.Calendar.getInstance().apply{set(java.util.Calendar.YEAR,year);set(java.util.Calendar.MONTH,month);set(java.util.Calendar.DAY_OF_MONTH,day);set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}
+     selectedDayMillis=picked.timeInMillis
+    },today.get(java.util.Calendar.YEAR),today.get(java.util.Calendar.MONTH),today.get(java.util.Calendar.DAY_OF_MONTH)).apply{datePicker.maxDate=System.currentTimeMillis()}.show()
+   },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(chosenDay==null)"SELECT A DATE" else "DATE: "+chosenDay)}
+   Button(onClick={selectedDayMillis?.let{export("selected",it)}},enabled=!busy&&selectedDayMillis!=null,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text("SAVE SELECTED-DAY PDF")}
    listOf("daily" to "DAILY PDF","weekly" to "WEEKLY PDF","monthly" to "MONTHLY PDF","yearly" to "YEARLY PDF").forEach { (period,label) -> Button(onClick={export(period)},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text(label)} }
    Text("Each report contains only your transactions in that period. Your original sales remain unchanged.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
   } else {
