@@ -8,6 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -58,6 +62,7 @@ class MainActivity : ComponentActivity() {
    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
  }
  override fun onCreate(savedInstanceState:Bundle?) {
+  installSplashScreen()
   super.onCreate(savedInstanceState)
   setContent {
    MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Ink,surface=Card,onSurface=Color.White)) {
@@ -428,7 +433,9 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
 private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:String,onPassword:(String)->Unit,message:String,busy:Boolean,onSignIn:()->Unit) {
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF14265A),Ink,Color(0xFF05070C)))).padding(24.dp),contentAlignment=Alignment.Center) {
   Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-   Box(Modifier.background(Color.White,RoundedCornerShape(50)).padding(horizontal=18.dp,vertical=10.dp)){Text("WP",color=Card,fontSize=30.sp,fontWeight=FontWeight.Black)}
+   Box(Modifier.size(88.dp).background(Color.White,RoundedCornerShape(50)).padding(5.dp),contentAlignment=Alignment.Center) {
+    Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+   }
    Spacer(Modifier.height(20.dp))
    Text("Wimbrooke Investments",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
    Spacer(Modifier.height(5.dp))
@@ -834,6 +841,9 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
 @Composable
 private fun StatusScreen(message:String) {
  Box(Modifier.fillMaxSize().background(Ink),contentAlignment=Alignment.Center) {
-  Column(horizontalAlignment=Alignment.CenterHorizontally){Text("Wimbrooke Investments",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp);Spacer(Modifier.height(16.dp));CircularProgressIndicator(color=Accent);Spacer(Modifier.height(12.dp));Text(message,color=Color(0xFF9EABC2))}
+  Column(horizontalAlignment=Alignment.CenterHorizontally){
+   Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(190.dp).height(127.dp),contentScale=ContentScale.Fit)
+   Spacer(Modifier.height(22.dp));CircularProgressIndicator(color=Accent);Spacer(Modifier.height(14.dp));Text(message,color=Color(0xFF9EABC2))
+  }
  }
 }
