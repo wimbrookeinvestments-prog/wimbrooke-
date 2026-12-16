@@ -505,10 +505,10 @@ async function syncOfflineOperations(session=currentSession) {
   const results=[...operationResults,...paymentResults];
   if(results.length) {
     operationDrafts=await listOperationDrafts(session).catch(()=>operationDrafts);
+    await refreshOrdersPayments().catch(()=>{});
     if(results.some(item=>item.status==="synced")) {
       stockRequests=await loadStockRequests(session).then(x=>x.items).catch(()=>stockRequests);
       transferRecords=await loadBranchTransfers(session).then(x=>x.items).catch(()=>transferRecords);
-      await refreshOrdersPayments().catch(()=>{});
       if(["admin","manager","accountant"].includes(session.user.role)) await refreshApprovals().catch(()=>{});
     }
     renderWorkspace();
