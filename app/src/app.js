@@ -1,4 +1,5 @@
 import { signIn, verifySavedSession, signOut } from "./core/session.js";
+import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
 
 const status = document.querySelector("#connection-status");
@@ -11,6 +12,7 @@ let currentSession = null;
 let currentWorkspace = null;
 let cart = [];
 let lastReceipt = null;
+let notificationItems = [];
 
 function updateConnection() {
   const online = navigator.onLine;
@@ -29,12 +31,42 @@ function renderWorkspace() {
     <div class="workspace-heading"><div><span class="eyebrow">SIGNED-IN WORKSPACE</span><h2>${escapeHtml(user.fullName || user.username)}</h2>
     <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
+    ${renderNotifications()}
     ${isCashier ? renderCashier(items) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
+  bindNotifications();
   if (isCashier) bindCashier();
   document.querySelector("#sign-out").addEventListener("click", async () => {
     if ((await listProvisionalSales(currentWorkspace)).length) { alert("There are provisional sales waiting to sync. Reconnect and sync them before signing out."); return; }
     await signOut(); showLogin("You have signed out.");
+  });
+}
+function renderNotifications() {
+  const unread = notificationItems.filter(item => item && !item.is_read).length;
+  return `<section class="status-panel notification-panel">
+    <div class="panel-title"><h3>Notifications</h3><span class="source-tag">${unread} unread</span></div>
+    <div id="notification-list">${notificationItems.length ? notificationItems.slice(0, 20).map(item => `
+      <article class="cart-line"><span><strong>${escapeHtml(item.title || "Notification")}</strong><br>${escapeHtml(item.message || "")}<br><small class="muted">${escapeHtml(item.created_at || item.createdAt || "")}</small></span>
+      ${item.is_read ? '<span class="source-tag">Read</span>' : `<button type="button" data-read-notification="${escapeHtml(item.id)}">Mark read</button>`}</article>`).join("") : '<p class="muted">No notifications available on this device yet.</p>'}</div>
+    <button id="refresh-notifications" class="secondary" type="button">Refresh notifications</button>
+  </section>`;
+}
+function bindNotifications() {
+  const list = document.querySelector("#notification-list");
+  list?.querySelectorAll("[data-read-notification]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      notificationItems = await markNotificationRead(currentSession, notificationItems, button.dataset.readNotification);
+      renderWorkspace();
+    } catch (error) { alert(error.message || "Could not update notification."); }
+  }));
+  document.querySelector("#refresh-notifications")?.addEventListener("click", async event => {
+    const button = event.currentTarget; button.disabled = true;
+    try {
+      notificationItems = await loadNotifications(currentSession);
+      if (navigator.onLine) await syncNotificationReads(currentSession);
+      renderWorkspace();
+    } catch (error) { alert(error.message || "Could not refresh notifications."); }
+    finally { if (button.isConnected) button.disabled = false; }
   });
 }
 function roleTitle(role) { return ({admin:"Administrator",manager:"Manager",accountant:"Accountant",worker:"Cashier"})[role] || "Staff workspace"; }
@@ -179,7 +211,10 @@ async function renderPending() {
 }
 async function enterWorkspace(session) {
   currentSession = session; currentWorkspace = await loadPosWorkspace(session);
-  workspacePanel.hidden = false; form.hidden = true; renderWorkspace();
+  workspacePanel.hidden = false; form.hidden = true;
+  notificationItems = await loadNotifications(session).catch(() => []);
+  renderWorkspace();
+  if (navigator.onLine) await syncNotificationReads(session).catch(() => {});
   if (navigator.onLine && session.user.role === "worker") {
     const results = await syncCashierSales(currentWorkspace, session.token);
     const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
@@ -194,6 +229,11 @@ form.addEventListener("submit", async event => {
 });
 window.addEventListener("online", async () => {
   updateConnection();
+  if (currentSession) {
+    notificationItems = await loadNotifications(currentSession).catch(() => notificationItems);
+    await syncNotificationReads(currentSession).catch(() => {});
+    renderWorkspace();
+  }
   if (currentSession?.user.role === "worker" && currentWorkspace) {
     const results = await syncCashierSales(currentWorkspace, currentSession.token).catch(() => []);
     const confirmed = results.filter(x => x.status === "synced").map(x => x.sale);
