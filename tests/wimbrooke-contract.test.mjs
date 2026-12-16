@@ -93,3 +93,32 @@ test("cashier stock requests atomically persist and replay idempotency responses
   assert.match(route, /request_hash!==requestHash/);
   assert.match(route, /saved\.response_json/);
 });
+
+
+test("supplier payment requests atomically persist and replay idempotency responses", () => {
+  const start = worker.indexOf('if(p==="/api/worker/payment-requests"&&req.method==="POST"){');
+  const end = worker.indexOf('if(p.startsWith("/api/admin/vouchers/")', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /Idempotency-Key/);
+  assert.match(route, /supplier-payment-request/);
+  assert.match(route, /INSERT INTO api_idempotency/);
+  assert.match(route, /request_hash!==idemHash/);
+  assert.match(route, /saved\.response_json/);
+  assert.match(route, /AND EXISTS\(SELECT 1 FROM api_idempotency/);
+});
+
+test("branch transfers atomically persist and replay idempotency responses", () => {
+  const start = worker.indexOf('if(p==="/api/branch-transfers"&&req.method==="POST"){');
+  const end = worker.indexOf('if(p.startsWith("/api/branch-transfers/")&&req.method==="POST"&&p.endsWith("/archive"))', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /Idempotency-Key/);
+  assert.match(route, /branch-transfer/);
+  assert.match(route, /INSERT INTO api_idempotency/);
+  assert.match(route, /request_hash!==idemHash/);
+  assert.match(route, /saved\.response_json/);
+  assert.match(route, /AND EXISTS\(SELECT 1 FROM api_idempotency/);
+});
