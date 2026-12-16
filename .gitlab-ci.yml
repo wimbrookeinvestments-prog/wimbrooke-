@@ -8,6 +8,11 @@ worker-syntax:
   script:
     - node --check worker.js
 
+app-syntax:
+  stage: validate
+  script:
+    - find app/src -name '*.js' -print0 | xargs -0 -n1 node --check
+
 pos-contract-checks:
   stage: validate
   script:
