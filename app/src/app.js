@@ -1,7 +1,7 @@
 import { signIn, verifySavedSession, signOut } from "./core/session.js";
 import { loadNotifications, markNotificationRead, syncNotificationReads } from "./core/notifications.js";
 import { loadPosWorkspace, createSaleDraft, saveProvisionalSale, listProvisionalSales, syncCashierSales } from "./core/cashier.js";
-import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
+import { loadStockRequests, loadBranchTransfers, createStockRequestDraft, createPaymentRequestDraft, createTransferDraft, listOperationDrafts, submitOperationDraft } from "./core/operations.js";
 
 const status = document.querySelector("#connection-status");
 const form = document.querySelector("#login-form");
@@ -36,7 +36,7 @@ function renderWorkspace() {
     <p class="muted">${escapeHtml(user.role)} · ${escapeHtml(user.branch || currentWorkspace.state.activeBranch || "Branch selection required")}</p></div>
     <span class="source-tag">${currentWorkspace.source === "device" ? "Saved on this device" : "Server data"}</span></div>
     ${renderNotifications()}
-    ${isCashier ? renderCashier(items) + renderOfflineOperations() : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
+    ${isCashier ? renderCashier(items) + renderOfflineOperations(items, currentWorkspace.state) : `<div class="status-panel"><strong>${escapeHtml(roleTitle(user.role))}</strong><p class="muted">Role-specific screens are being connected.</p></div>`}
     <button id="sign-out" class="secondary" type="button">Sign out</button>`;
   bindNotifications();
   if (isCashier) { bindCashier(); bindOfflineOperations(); }
@@ -99,7 +99,7 @@ function renderCashier(items) {
       <section id="receipt-preview" class="receipt-preview" hidden></section>
     </section>`;
 }
-function renderOfflineOperations() {
+function renderOfflineOperations(items = [], state = {}) {
   const requests = stockRequests.slice(0, 12).map(item => `<article class="cart-line"><span><strong>${escapeHtml(item.item_name)}</strong><br><small>${escapeHtml(item.quantity)} ${escapeHtml(item.unit)} · ${escapeHtml(item.status)}</small></span></article>`).join("") || '<p class="muted">No saved stock requests.</p>';
   const transfers = transferRecords.slice(0, 8).map(item => `<article class="cart-line"><span><strong>${escapeHtml(item.id)}</strong><br><small>${escapeHtml(item.from_branch)} → ${escapeHtml(item.to_branch)} · ${escapeHtml(item.status)}</small></span></article>`).join("") || '<p class="muted">No saved transfer history.</p>';
   const drafts = operationDrafts.map(item => `<article class="cart-line"><span><strong>${escapeHtml(item.kind)}</strong><br><small>${escapeHtml(item.status)} · ${escapeHtml(item.createdAt)}</small></span><button type="button" data-submit-draft="${escapeHtml(item.id)}" ${navigator.onLine ? "" : "disabled"}>Submit online</button></article>`).join("") || '<p class="muted">No local operation drafts.</p>';
@@ -119,6 +119,11 @@ function renderOfflineOperations() {
     <label for="payment-request-mode">Payment method requested</label><select id="payment-request-mode"><option>CASH</option><option>BANK / SWIPE</option><option>ECOCASH</option></select>
     <label for="payment-request-note">Note</label><input id="payment-request-note" maxlength="500">
     <button type="submit">Save payment request draft</button></form>
+    <h3>Branch transfer draft</h3><form id="branch-transfer-form">
+    <label for="transfer-destination">Destination branch</label><select id="transfer-destination" required><option value="">Choose destination</option>${(state.branches || []).filter(branch => branch !== currentSession.user.branch).map(branch => `<option value="${escapeHtml(branch)}">${escapeHtml(branch)}</option>`).join("")}</select>
+    <label for="transfer-item">Catalogue item</label><select id="transfer-item" required><option value="">Choose item</option>${items.filter(item => item && item.active !== false).map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join("")}</select>
+    <label for="transfer-quantity">Quantity</label><input id="transfer-quantity" type="number" min="0.01" step="0.01" required>
+    <button type="submit">Save transfer draft</button></form>
     <h3>Branch transfer history</h3><div>${transfers}</div>
     <h3>Offline drafts</h3><div id="operation-drafts">${drafts}</div>
     <p class="muted">Drafts are not submitted or approved. Submit online explicitly.</p></section>`;
@@ -138,6 +143,14 @@ function bindOfflineOperations() {
       renderWorkspace();
       alert("Saved on this device. It has not been sent to management.");
     } catch (error) { alert(error.message || "Could not save draft."); }
+  });
+  document.querySelector("#branch-transfer-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      await createTransferDraft(currentSession,{toBranch:document.querySelector("#transfer-destination").value,lines:[{itemId:document.querySelector("#transfer-item").value,quantity:document.querySelector("#transfer-quantity").value}]});
+      operationDrafts=await listOperationDrafts(currentSession); renderWorkspace();
+      alert("Transfer saved on this device as a draft. No stock has moved.");
+    } catch(error) { alert(error.message || "Could not save transfer draft."); }
   });
   document.querySelector("#supplier-payment-form")?.addEventListener("submit", async event => {
     event.preventDefault();
