@@ -5,14 +5,14 @@ import { enqueueCommand, listPendingCommands, markCommandAttempt, acknowledgeCom
 const snapshotKey = user => `pos:${user.id}:${user.branch || "admin"}`;
 const scopeFor = user => `user:${user.id}:branch:${user.branch || "admin"}`;
 
-export async function loadPosWorkspace(session) {
+export async function loadPosWorkspace(session, selectedBranch = "") {
   const { user, token } = session;
-  const branch = user.role === "worker" ? user.branch : null;
+  const branch = user.role === "worker" ? user.branch : (user.role === "admin" ? String(selectedBranch || "") : user.branch);
   const url = branch ? `/api/pos/state?branch=${encodeURIComponent(branch)}` : "/api/pos/state";
   try {
     const response = await apiRequest(url, { token });
     if (!response.state || !response.user) throw new Error("The POS workspace response was incomplete.");
-    const actualBranch = response.user.branch || response.state.activeBranch;
+    const actualBranch = branch || response.user.branch || response.state.activeBranch;
     const scopedUser = { ...user, branch: actualBranch };
     const snapshot = {
       key: snapshotKey(scopedUser),
@@ -26,7 +26,8 @@ export async function loadPosWorkspace(session) {
     return { ...snapshot, source: "server" };
   } catch (error) {
     if (error.code !== "NETWORK_ERROR") throw error;
-    const cached = await getRecord("snapshots", snapshotKey(user));
+    const cacheUser = user.role === "admin" && selectedBranch ? { ...user, branch: selectedBranch } : user;
+    const cached = await getRecord("snapshots", snapshotKey(cacheUser));
     if (!cached) throw new Error("No saved branch workspace is available offline on this device yet.");
     return { ...cached, source: "device" };
   }
