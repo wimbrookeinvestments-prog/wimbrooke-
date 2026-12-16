@@ -101,7 +101,16 @@ private fun NativeHomeScreen(
     busy: Boolean
 ) {
     val user = session.user
-    val role = user.get("role")?.takeUnless { it.isJsonNull }?.asString ?: "user"
+    val role = (user.get("role")?.takeUnless { it.isJsonNull }?.asString ?: "user")
+        .trim().lowercase().let { rawRole ->
+            when (rawRole) {
+                "admin", "administrator", "owner", "superadmin", "super_admin" -> "admin"
+                "manager", "branch_manager" -> "manager"
+                "accountant", "finance" -> "accountant"
+                "worker", "cashier", "sales", "salesperson" -> "worker"
+                else -> rawRole
+            }
+        }
     val name = user.get("fullName")?.takeUnless { it.isJsonNull }?.asString
         ?: user.get("full_name")?.takeUnless { it.isJsonNull }?.asString
         ?: user.get("username")?.takeUnless { it.isJsonNull }?.asString ?: "Wimbrooke user"
@@ -126,11 +135,19 @@ private fun NativeHomeScreen(
     }
     LaunchedEffect(session.token) { refreshState() }
 
+    // Branch names must come only from the live production state; never invent fallbacks.
     val branches = remember(posState) {
         posState?.get("branches")?.takeUnless { it.isJsonNull }?.asJsonArray
-            ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
-            ?.takeIf { it.isNotEmpty() }
-            ?: listOf("Hwange Branch", "Victoria Falls Branch", "Bulawayo Branch")
+            ?.mapNotNull { value ->
+                when {
+                    value.isJsonPrimitive -> value.asString.takeIf { it.isNotBlank() }
+                    value.isJsonObject -> (value.asJsonObject.get("name")
+                        ?: value.asJsonObject.get("branch")
+                        ?: value.asJsonObject.get("branchName"))
+                        ?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                    else -> null
+                }
+            }?.distinct().orEmpty()
     }
     val catalogue = remember(posState) {
         posState?.get("items")?.takeUnless { it.isJsonNull }?.asJsonArray
