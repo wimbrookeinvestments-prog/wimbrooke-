@@ -15,6 +15,23 @@ test("offline cashier sales retain an idempotency key and queue until sync succe
   assert.match(html, /Offline sale retained for reconciliation/);
 });
 
+
+test("offline cashier receipts can be reopened and print after the popup document loads", () => {
+  const cashier = source("../app/src/core/cashier.js");
+  const app = source("../app/src/app.js");
+  assert.match(cashier, /receiptSnapshot: draft\.sale/);
+  assert.match(cashier, /listProvisionalSales/);
+  assert.match(app, /data-print-pending/);
+  assert.match(app, /function receiptMarkup/);
+  assert.match(app, /function printLastReceipt/);
+  assert.doesNotMatch(app, /toDataURL\s*\(/);
+  const start = app.indexOf("function printLastReceipt()");
+  const end = app.indexOf("function bindCashier()", start);
+  const print = app.slice(start, end);
+  assert.ok(print.indexOf("printWindow.onload") < print.indexOf("printWindow.document.write"));
+  assert.ok(print.includes("printWindow.document.close()"));
+});
+
 test("offline electronic payments are explicitly held for verification", () => {
   assert.match(html, /offlinePendingVerification/);
   assert.match(html, /PENDING PAYMENT VERIFICATION/);
