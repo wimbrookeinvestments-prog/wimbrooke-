@@ -8,19 +8,29 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class LoginRequest(val identifier: String, val password: String)
-data class LoginResponse(val token: String?, val user: JsonObject?)
+data class LoginResponse(val token: String?, val user: JsonObject?, val workspace: JsonObject?)
+data class CurrentUserResponse(val user: JsonObject?)
 
 interface WimbrookeApi {
     @POST("api/auth/login")
     suspend fun login(@Body request: LoginRequest): LoginResponse
+
+    @GET("api/auth/me")
+    suspend fun currentUser(@Header("Authorization") authorization: String): CurrentUserResponse
+
+    @POST("api/auth/logout")
+    suspend fun logout(@Header("Authorization") authorization: String): JsonObject
 }
 
 object WimbrookeRepository {
+    private const val SESSION_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
     private val api: WimbrookeApi by lazy {
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
@@ -32,25 +42,85 @@ object WimbrookeRepository {
 
     lateinit var appContext: Context
 
-    data class Session(val token: String, val user: JsonObject)
+    data class Session(
+        val token: String,
+        val user: JsonObject,
+        val workspace: JsonObject? = null
+    )
+
+    private fun preferences() = EncryptedSharedPreferences.create(
+        appContext,
+        "wimbrooke_secure_session",
+        MasterKey.Builder(appContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
 
     suspend fun signIn(identifier: String, password: String): Session = withContext(Dispatchers.IO) {
-        require(identifier.isNotBlank() && password.isNotBlank()) { "Enter your username and password." }
-        val response = api.login(LoginRequest(identifier, password))
+        require(identifier.isNotBlank() && password.isNotBlank()) {
+            "Enter your username and password."
+        }
+        val response = api.login(LoginRequest(identifier.trim(), password))
         val token = response.token?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("The Enterprise API did not return a session token.")
-        val user = response.user ?: throw IllegalStateException("The Enterprise API did not return the user profile.")
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        val prefs = EncryptedSharedPreferences.create(
-            appContext,
-            "wimbrooke_secure_session",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-        prefs.edit().putString("token", token).putString("user", user.toString()).apply()
-        Session(token, user)
+        val user = response.user
+            ?: throw IllegalStateException("The Enterprise API did not return the user profile.")
+        val now = System.currentTimeMillis()
+        preferences().edit()
+            .putString("token", token)
+            .putString("user", user.toString())
+            .putString("workspace", response.workspace?.toString())
+            .putLong("saved_at", now)
+            .apply()
+        Session(token, user, response.workspace)
+    }
+
+    suspend fun restoreSession(isOnline: Boolean): Session? = withContext(Dispatchers.IO) {
+        val prefs = preferences()
+        val token = prefs.getString("token", null) ?: return@withContext null
+        val savedAt = prefs.getLong("saved_at", 0L)
+        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > SESSION_MAX_AGE_MS) {
+            clearSession()
+            return@withContext null
+        }
+        if (isOnline) {
+            val user = try {
+                api.currentUser("Bearer $token").user
+            } catch (_: Exception) {
+                null
+            }
+            if (user == null) {
+                clearSession()
+                return@withContext null
+            }
+            prefs.edit().putString("user", user.toString()).apply()
+            val workspace = prefs.getString("workspace", null)?.let {
+                try { com.google.gson.JsonParser.parseString(it).asJsonObject } catch (_: Exception) { null }
+            }
+            return@withContext Session(token, user, workspace)
+        }
+        val userJson = prefs.getString("user", null) ?: return@withContext null
+        val user = try {
+            com.google.gson.JsonParser.parseString(userJson).asJsonObject
+        } catch (_: Exception) {
+            clearSession()
+            return@withContext null
+        }
+        val workspace = prefs.getString("workspace", null)?.let {
+            try { com.google.gson.JsonParser.parseString(it).asJsonObject } catch (_: Exception) { null }
+        }
+        Session(token, user, workspace)
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        val token = preferences().getString("token", null)
+        if (!token.isNullOrBlank()) {
+            try { api.logout("Bearer $token") } catch (_: Exception) { /* local sign-out still proceeds */ }
+        }
+        clearSession()
+    }
+
+    private fun clearSession() {
+        preferences().edit().clear().apply()
     }
 }
