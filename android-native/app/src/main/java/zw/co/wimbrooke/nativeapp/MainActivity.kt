@@ -74,7 +74,8 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var branches by remember { mutableStateOf<List<String>>(emptyList()) }
  var selectedBranch by remember { mutableStateOf<String?>(null) }
  var branchError by remember { mutableStateOf<String?>(null) }
- var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
+ var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null)
+ var activeModule by remember { mutableStateOf<String?>(null) } }
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   if(staff.role=="admin") {
@@ -119,12 +120,21 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null -> NativePosScreen(user!!,posSnapshot!!,{
+  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,{
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
     withContext(Dispatchers.IO){clearToken()}
     token=null; user=null; branches=emptyList(); selectedBranch=null
+    identifier=""; password=""; message="You have signed out."; busy=false
+   }
+  })
+  user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
+   scope.launch {
+    busy=true
+    try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+    withContext(Dispatchers.IO){clearToken()}
+    token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null; activeModule=null
     identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
@@ -334,6 +344,49 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
   Text("Native production authentication is connected. These module entries are navigation placeholders; the production data screens and workflows are not complete yet.",color=Color(0xFF8491A8),fontSize=12.sp)
  }
 }
+@Composable
+private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
+ val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
+ val modules=when(user.role) {
+  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports")
+  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers")
+  else->emptyList()
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
+   TextButton(onClick=onSignOut){Text("SIGN OUT")}
+  }
+  Spacer(Modifier.height(18.dp))
+  Text(user.fullName.ifBlank{user.username},color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+  if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(20.dp))
+  if(activeModule==null) {
+   Text("WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   modules.forEach { module ->
+    Surface(Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp),onClick={onOpen(module)}) {
+     Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(module,color=Color.White,fontWeight=FontWeight.Medium)
+      Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+     }
+    }
+   }
+  } else {
+   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+   Text(activeModule.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+   Spacer(Modifier.height(12.dp))
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp)) {
+     Text("Connected workspace",color=Color.White,fontWeight=FontWeight.SemiBold)
+     Spacer(Modifier.height(6.dp))
+     Text("This section is being connected to its verified production API workflow. No live records have been changed.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    }
+   }
+  }
+ }
+}
+
 @Composable
 private fun StatusScreen(message:String) {
  Box(Modifier.fillMaxSize().background(Ink),contentAlignment=Alignment.Center) {
