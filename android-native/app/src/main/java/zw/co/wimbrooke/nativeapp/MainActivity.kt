@@ -135,7 +135,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
-  user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(token!!,{activeModule=null},{activeModule="POS & Catalogue"})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
@@ -588,7 +588,7 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
 }
 
 @Composable
-private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSale:()->Unit) {
+private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:()->Unit,onNewSale:()->Unit) {
  val scope= rememberCoroutineScope();val context= LocalContext.current
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
@@ -599,7 +599,7 @@ private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSa
   if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
  }
  fun refresh() { scope.launch { busy=true;try{sales=loadCashierSales(token);message="Sales history updated."}catch(e:Exception){message=e.message?:"Could not load sales history."}finally{busy=false} } }
- fun export(period:String) { scope.launch { busy=true;try { val fresh=loadCashierSales(token);sales=fresh;val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,"Cashier","Assigned branch")};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date());pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=period.replaceFirstChar{it.uppercase()}+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
+ fun export(period:String) { scope.launch { busy=true;try { val fresh=loadCashierSales(token);sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date());pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=period.replaceFirstChar{it.uppercase()}+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
