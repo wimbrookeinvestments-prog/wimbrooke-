@@ -2,14 +2,18 @@ import { getRecord, putRecord } from "./local-db.js";
 
 const keyFor = session => `contacts:${session.user.id}:${session.user.branch || "all"}`;
 
-function cleanRows(rows) {
+function cleanRows(rows, kind) {
+  const fields = kind === "supplier"
+    ? ["id","name","company","phone","email","address"]
+    : ["id","name","phone","email"];
   return (Array.isArray(rows) ? rows : []).filter(row => row && typeof row === "object")
-    .slice(0,5000).map(row => ({...row}));
+    .slice(0,5000).map(row => Object.fromEntries(fields.filter(field => row[field] != null)
+      .map(field => [field,String(row[field]).slice(0,500)])));
 }
 
 export async function cacheBusinessContacts(session, workspace) {
-  const customers = cleanRows(workspace.state?.customers);
-  const suppliers = cleanRows(workspace.state?.suppliers);
+  const customers = cleanRows(workspace.state?.customers,"customer");
+  const suppliers = cleanRows(workspace.state?.suppliers,"supplier");
   const snapshot = {
     key: keyFor(session), userId: String(session.user.id),
     branch: String(session.user.branch || workspace.state?.activeBranch || ""),
@@ -23,7 +27,7 @@ export async function cacheBusinessContacts(session, workspace) {
 export async function loadCachedBusinessContacts(session) {
   const saved = await getRecord("meta", keyFor(session));
   if (!saved || saved.userId !== String(session.user.id)) return {customers:[],suppliers:[],savedAt:null,source:"empty"};
-  return {...saved,customers:cleanRows(saved.customers),suppliers:cleanRows(saved.suppliers),source:"device"};
+  return {...saved,customers:cleanRows(saved.customers,"customer"),suppliers:cleanRows(saved.suppliers,"supplier"),source:"device"};
 }
 
 export function findCustomers(records, query = "") {
