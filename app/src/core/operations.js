@@ -2,6 +2,7 @@ import { apiRequest } from "./api.js";
 import { getRecord, putRecord } from "./local-db.js";
 
 const draftKey = session => `operation-drafts:${session.user.id}:${session.user.branch || "all"}`;
+const submittingDrafts = new Set();
 export async function listOperationDrafts(session) {
   const record = await getRecord("meta", draftKey(session));
   return Array.isArray(record?.value) ? record.value : [];
@@ -36,32 +37,67 @@ export async function createTransferDraft(session, input) {
 }
 export async function submitOperationDraft(session,draftId) {
   if(!navigator.onLine) throw new Error("Reconnect before submitting this draft. It has not been sent.");
-  const drafts=await listOperationDrafts(session),draft=drafts.find(item=>item.id===draftId);
-  if(!draft) throw new Error("Draft not found on this account.");
-  if(draft.status==="SUBMISSION OUTCOME UNKNOWN"||draft.status==="SUBMITTING — CHECK REQUIRED") throw new Error("This submission may already have reached the server. Do not retry it until management checks whether it was received.");
-  if(draft.status!=="DRAFT — NEEDS ONLINE SUBMISSION" && draft.status!=="DRAFT — NOT A PAYMENT") throw new Error("This draft is not ready for submission.");
-  const endpoints={"stock-request":"/api/cashier/stock-requests","branch-transfer":"/api/branch-transfers","supplier-payment-request":"/api/worker/payment-requests"};
-  const expected={"stock-request":"request","branch-transfer":"transfer","supplier-payment-request":"voucher"};
-  const endpoint=endpoints[draft.kind]; if(!endpoint) throw new Error("Unknown draft type.");
-  const save=async updated=>putRecord("meta",{key:draftKey(session),value:drafts.map(item=>item.id===draftId?updated:item),savedAt:new Date().toISOString()});
-  const submitting={...draft,status:"SUBMITTING — CHECK REQUIRED",submissionStartedAt:new Date().toISOString()};
-  await save(submitting);
-  let response;
+  if(submittingDrafts.has(draftId)) throw new Error("This draft is already syncing.");
+  submittingDrafts.add(draftId);
   try {
-    response=await apiRequest(endpoint,{method:"POST",token:session.token,headers:{"Idempotency-Key":draft.idempotencyKey||draft.id},body:draft.payload});
-  } catch(error) {
-    if(error?.code==="NETWORK_ERROR") {
-      await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"Connection lost before the server response was received."});
-      throw new Error("Connection lost. The server may have received this request. It is locked to prevent a duplicate. Ask management to check before any retry.");
+    const drafts=await listOperationDrafts(session),draft=drafts.find(item=>item.id===draftId);
+    if(!draft) throw new Error("Draft not found on this account.");
+    const uncertain=["SUBMISSION OUTCOME UNKNOWN","SUBMITTING — CHECK REQUIRED"].includes(draft.status);
+    const ready=["DRAFT — NEEDS ONLINE SUBMISSION","DRAFT — NOT A PAYMENT"].includes(draft.status);
+    if(!ready&&!uncertain) throw new Error("This draft is not ready for submission.");
+    const idempotencyKey=String(draft.idempotencyKey||draft.id||"");
+    if(!idempotencyKey) throw new Error("This draft has no stable idempotency key and cannot be replayed safely.");
+    const endpoints={"stock-request":"/api/cashier/stock-requests","branch-transfer":"/api/branch-transfers","supplier-payment-request":"/api/worker/payment-requests"};
+    const expected={"stock-request":"request","branch-transfer":"transfer","supplier-payment-request":"voucher"};
+    const endpoint=endpoints[draft.kind];if(!endpoint)throw new Error("Unknown draft type.");
+    const save=async updated=>putRecord("meta",{key:draftKey(session),value:(await listOperationDrafts(session)).map(item=>item.id===draftId?updated:item),savedAt:new Date().toISOString()});
+    const submitting={...draft,status:"SUBMITTING — CHECK REQUIRED",idempotencyKey,submissionStartedAt:new Date().toISOString()};
+    await save(submitting);
+    let response;
+    try {
+      response=await apiRequest(endpoint,{method:"POST",token:session.token,headers:{"Idempotency-Key":idempotencyKey},body:draft.payload});
+    } catch(error) {
+      if(error?.code==="NETWORK_ERROR"||error?.status>=500||error?.code==="UNKNOWN") {
+        await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"The response was not confirmed. A retry will reuse the same idempotency key."});
+        throw new Error("The result is not confirmed yet. The draft is safely retained and will retry with the same key when online.");
+      }
+      if(error?.code==="UNAUTHENTICATED") {
+        await save({...draft,status:"DRAFT — NEEDS ONLINE SUBMISSION",submissionError:"Sign in again before syncing."});
+        throw error;
+      }
+      const blocked={...submitting,status:error?.code==="CONFLICT"?"SUBMISSION CONFLICT — REVIEW REQUIRED":"SUBMISSION REJECTED — REVIEW REQUIRED",submissionError:error?.message||"The server rejected this request."};
+      await save(blocked);
+      throw error;
     }
-    await save({...draft,status:draft.status,submissionError:error?.message||"Server rejected the request."});
-    throw error;
+    const entity=response?.[expected[draft.kind]];
+    if(!entity?.id) {
+      await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"Server response did not include a confirmed record ID."});
+      throw new Error("The server response could not confirm the record. It will retry with the same key.");
+    }
+    await putRecord("meta",{key:draftKey(session),value:(await listOperationDrafts(session)).filter(item=>item.id!==draftId),savedAt:new Date().toISOString()});
+    return response;
+  } finally {
+    submittingDrafts.delete(draftId);
   }
-  const entity=response?.[expected[draft.kind]];
-  if(!entity?.id) {
-    await save({...submitting,status:"SUBMISSION OUTCOME UNKNOWN",submissionError:"Server response did not include a confirmed record ID."});
-    throw new Error("The server response could not confirm the record. Draft locked to prevent a duplicate; ask management to check.");
+}
+
+export async function syncOperationDrafts(session) {
+  if(!session?.token||!navigator.onLine)return [];
+  const drafts=await listOperationDrafts(session);
+  const pending=drafts.filter(item=>
+    ["DRAFT — NEEDS ONLINE SUBMISSION","DRAFT — NOT A PAYMENT","SUBMISSION OUTCOME UNKNOWN","SUBMITTING — CHECK REQUIRED"].includes(item.status)
+    && String(item.idempotencyKey||item.id||"").length>=8
+  ).sort((a,b)=>String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
+  const results=[];
+  for(const draft of pending) {
+    if(!navigator.onLine)break;
+    try {
+      const response=await submitOperationDraft(session,draft.id);
+      results.push({id:draft.id,status:"synced",kind:draft.kind,response});
+    } catch(error) {
+      results.push({id:draft.id,status:error?.code||"pending",kind:draft.kind,message:error?.message||"Sync needs review."});
+      if(error?.code==="NETWORK_ERROR"||error?.status>=500||error?.code==="UNAUTHENTICATED")break;
+    }
   }
-  await putRecord("meta",{key:draftKey(session),value:drafts.filter(item=>item.id!==draftId),savedAt:new Date().toISOString()});
-  return response;
+  return results;
 }
