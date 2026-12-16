@@ -603,5 +603,11 @@ window.addEventListener("online", async () => {
 window.addEventListener("offline", updateConnection);
 try { const session = await verifySavedSession(); if (session) await enterWorkspace(session); }
 catch (error) { showLogin(`Saved session retained. Reconnect to verify it: ${error.message}`); }
-await checkInitialSetup();
+// Never block the first paint on the setup-status network request.
+// The explicit ?setup=1 link must show the one-time setup form immediately.
 updateConnection();
+if (new URLSearchParams(location.search).get("setup") === "1" && setupForm) {
+  form.hidden = true;
+  setupForm.hidden = false;
+}
+void checkInitialSetup();
