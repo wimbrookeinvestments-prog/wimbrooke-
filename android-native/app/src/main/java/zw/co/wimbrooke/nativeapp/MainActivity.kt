@@ -129,6 +129,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
@@ -346,6 +347,69 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
   Text("Native production authentication is connected. These module entries are navigation placeholders; the production data screens and workflows are not complete yet.",color=Color(0xFF8491A8),fontSize=12.sp)
  }
 }
+private data class CashierSaleRow(val id:String,val date:String,val customer:String,val total:Double,val currency:String,val status:String,val paymentSummary:String,val lineSummary:String)
+
+private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val array=JSONObject(raw).optJSONArray("sales") ?: org.json.JSONArray()
+  (0 until array.length()).mapNotNull { i ->
+   val o=array.optJSONObject(i) ?: return@mapNotNull null
+   val payments=o.optJSONArray("payments") ?: org.json.JSONArray()
+   val paymentText=(0 until payments.length()).mapNotNull { p -> payments.optJSONObject(p)?.let { it.optString("mode")+" "+it.optDouble("amount").toString() } }.joinToString(" · ")
+   val lines=o.optJSONArray("lines") ?: org.json.JSONArray()
+   val lineText=(0 until lines.length()).mapNotNull { p -> lines.optJSONObject(p)?.let { it.optString("name",it.optString("itemName"))+" × "+it.optString("qty",it.optString("quantity")) } }.joinToString(", ")
+   CashierSaleRow(o.optString("id"),o.optString("date"),o.optString("customer","Walk-in customer"),o.optDouble("total"),o.optString("currency","USD"),o.optString("status","PAID"),paymentText,lineText)
+  }
+ }
+}
+
+@Composable
+private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSale:()->Unit) {
+ val scope= rememberCoroutineScope()
+ var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
+ var busy by remember { mutableStateOf(false) }
+ var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
+ fun refresh() { scope.launch { busy=true; try { sales=loadCashierSales(token); message="Sales history updated." } catch(e:Exception) { message=e.message ?: "Could not load sales history." } finally { busy=false } } }
+ LaunchedEffect(token) { refresh() }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Text("MY SALES & HISTORY",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(12.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   Button(onClick=onNewSale,modifier=Modifier.weight(1f)){Text("NEW SALE")}
+   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.weight(1f)){Text("REFRESH")}
+  }
+  Spacer(Modifier.height(14.dp))
+  Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.padding(16.dp)) {
+    Text("RECORDED TRANSACTIONS",color=Color(0xFFB8C8FF),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    Text(sales.size.toString(),color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Bold)
+    Text("Your visible sales",color=Color(0xFFCBD5E1),fontSize=12.sp)
+   }
+  }
+  Spacer(Modifier.height(12.dp))
+  if(sales.isEmpty()) Text("No sales transactions found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  sales.forEach { sale ->
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+      Text(sale.id,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(sale.status,color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text(sale.customer,color=Color(0xFFB8C2D4),fontSize=13.sp)
+     if(sale.date.isNotBlank()) Text(sale.date,color=Color(0xFF8491A8),fontSize=10.sp)
+     if(sale.lineSummary.isNotBlank()) Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+     if(sale.paymentSummary.isNotBlank()) Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
+    }
+   }
+  }
+  Text("Receipt PDF export and printing are still to be connected.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+}
+
 private data class NativeNotificationRow(val id:String,val title:String,val message:String,val createdAt:String,val isRead:Boolean)
 
 private suspend fun loadNativeNotifications(token:String):List<NativeNotificationRow> = withContext(Dispatchers.IO) {
