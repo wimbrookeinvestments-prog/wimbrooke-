@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.util.UUID
 import com.google.gson.JsonArray
 
@@ -64,7 +65,7 @@ private fun WimbrookeApp(isOnline: () -> Boolean) {
     }
     when {
         restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Restoring secure session…") }
-        session != null -> NativeHomeScreen(session!!, isOnline(), {
+        session != null -> NativeHomeScreen(session!!, isOnline, {
             scope.launch {
                 busy = true
                 WimbrookeRepository.signOut()
@@ -101,7 +102,7 @@ private fun WimbrookeApp(isOnline: () -> Boolean) {
 @Composable
 private fun NativeHomeScreen(
     session: WimbrookeRepository.Session,
-    online: Boolean,
+    isOnline: () -> Boolean,
     onSignOut: () -> Unit,
     busy: Boolean
 ) {
@@ -143,7 +144,17 @@ private fun NativeHomeScreen(
     var branchPicker by remember { mutableStateOf(false) }
     var pendingSalesCount by remember(session.token) { mutableIntStateOf(WimbrookeRepository.pendingOfflineSales().size) }
     val scope = rememberCoroutineScope()
+    var online by remember { mutableStateOf(isOnline()) }
 
+    // Re-check validated connectivity while the native workspace is open.
+    // A restored connection triggers the pending-sale replay effect below.
+    LaunchedEffect(session.token) {
+        while (true) {
+            val current = isOnline()
+            if (current != online) online = current
+            delay(2500)
+        }
+    }
 
     LaunchedEffect(online, session.token) {
         pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
