@@ -149,9 +149,23 @@ private fun NativeHomeScreen(
                 }
             }?.distinct().orEmpty()
     }
+    var catalogueQuery by remember(session.token) { mutableStateOf("") }
     val catalogue = remember(posState) {
         posState?.get("items")?.takeUnless { it.isJsonNull }?.asJsonArray
-            ?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null } ?: emptyList()
+            ?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+            ?.filter { item ->
+                item.get("active")?.takeUnless { it.isJsonNull }?.asBoolean != false &&
+                    item.get("saleable")?.takeUnless { it.isJsonNull }?.asBoolean != false &&
+                    item.get("internalUse")?.takeUnless { it.isJsonNull }?.asBoolean != true
+            } ?: emptyList()
+    }
+    val visibleCatalogue = remember(catalogue, catalogueQuery) {
+        val query = catalogueQuery.trim().lowercase()
+        if (query.isEmpty()) catalogue else catalogue.filter { item ->
+            val itemName = item.get("name")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+            val unit = item.get("uom")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+            itemName.lowercase().contains(query) || unit.lowercase().contains(query)
+        }
     }
     val nav = when (role) {
         "worker" -> listOf(
@@ -268,8 +282,16 @@ private fun NativeHomeScreen(
                     tab == "pos" -> {
                         Text("POS & Catalogue", style = MaterialTheme.typography.titleLarge, color = ProductionUi.black, fontWeight = FontWeight.ExtraBold)
                         Text("Live catalogue • " + catalogue.size + " configured items", color = ProductionUi.muted, style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = catalogueQuery,
+                            onValueChange = { catalogueQuery = it },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            singleLine = true,
+                            placeholder = { Text("Search catalogue") },
+                            label = { Text("Search items") }
+                        )
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
-                            items(catalogue) { item ->
+                            items(visibleCatalogue) { item ->
                                 val itemName = item.get("name")?.takeUnless { it.isJsonNull }?.asString ?: "Item"
                                 val type = item.get("type")?.takeUnless { it.isJsonNull }?.asString ?: "ITEM"
                                 val unit = item.get("uom")?.takeUnless { it.isJsonNull }?.asString ?: "each"
@@ -286,6 +308,7 @@ private fun NativeHomeScreen(
                                 }
                             }
                             if (catalogue.isEmpty()) item { Text("The live catalogue is empty or unavailable.", color = ProductionUi.muted) }
+                            else if (visibleCatalogue.isEmpty()) item { Text("No catalogue items match your search.", color = ProductionUi.muted) }
                         }
                     }
                     tab == "manager-home" || tab == "accountant-home" -> {
