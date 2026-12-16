@@ -559,7 +559,10 @@ private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSa
      Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
      if(r.date.isNotBlank()) Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp)
      Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
+     if(r.customerPhone.isNotBlank()) Text("Phone: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(r.customerAddress.isNotBlank()) Text("Address: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.branch.isNotBlank()) Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp)
+     if(r.cashier.isNotBlank()) Text("Cashier: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
      Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp))
      r.lines.forEach { line ->
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
@@ -571,6 +574,7 @@ private fun NativeCashierSalesHistoryScreen(token:String,onBack:()->Unit,onNewSa
       }
      }
      Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp))
+     Text("Subtotal: "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp)
      r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=11.sp) }
      Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
      Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=11.sp)
