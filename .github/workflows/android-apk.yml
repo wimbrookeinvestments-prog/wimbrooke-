@@ -1,13 +1,8 @@
 # Native Wimbrooke Android APK build
 name: Build Wimbrooke native Android APK
 
+# Builds are intentionally manual while development is in progress.
 on:
-  push:
-    branches:
-      - native-apk-live-production-fresh
-    paths:
-      - "android-native/**"
-      - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
 permissions:
