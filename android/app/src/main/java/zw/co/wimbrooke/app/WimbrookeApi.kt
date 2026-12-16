@@ -134,6 +134,55 @@ object WimbrookeRepository {
         api.createCashierSale("Bearer ${session.token}", requestId, body)
     }
 
+    data class PendingSale(val requestId: String, val body: JsonObject)
+
+    fun queueOfflineSale(requestId: String, body: JsonObject) {
+        val prefs = preferences()
+        val queue = try {
+            com.google.gson.JsonParser.parseString(prefs.getString("pending_sales", "[]")).asJsonArray
+        } catch (_: Exception) { com.google.gson.JsonArray() }
+        val row = com.google.gson.JsonObject()
+        row.addProperty("requestId", requestId)
+        row.add("body", body.deepCopy())
+        queue.add(row)
+        prefs.edit().putString("pending_sales", queue.toString()).apply()
+    }
+
+    fun pendingOfflineSales(): List<PendingSale> {
+        val queue = try {
+            com.google.gson.JsonParser.parseString(preferences().getString("pending_sales", "[]")).asJsonArray
+        } catch (_: Exception) { com.google.gson.JsonArray() }
+        return queue.mapNotNull { element ->
+            try {
+                val row = element.asJsonObject
+                PendingSale(row.get("requestId").asString, row.getAsJsonObject("body"))
+            } catch (_: Exception) { null }
+        }
+    }
+
+    fun removePendingOfflineSale(requestId: String) {
+        val prefs = preferences()
+        val queue = try {
+            com.google.gson.JsonParser.parseString(prefs.getString("pending_sales", "[]")).asJsonArray
+        } catch (_: Exception) { com.google.gson.JsonArray() }
+        val remaining = com.google.gson.JsonArray()
+        queue.forEach { element ->
+            try { if (element.asJsonObject.get("requestId").asString != requestId) remaining.add(element) }
+            catch (_: Exception) { }
+        }
+        prefs.edit().putString("pending_sales", remaining.toString()).apply()
+    }
+
+    suspend fun syncPendingOfflineSales(session: Session): Int = withContext(Dispatchers.IO) {
+        var synced = 0
+        for (pending in pendingOfflineSales()) {
+            api.createCashierSale("Bearer ${session.token}", pending.requestId, pending.body)
+            removePendingOfflineSale(pending.requestId)
+            synced++
+        }
+        synced
+    }
+
     suspend fun signOut() = withContext(Dispatchers.IO) {
         val token = preferences().getString("token", null)
         if (!token.isNullOrBlank()) {
