@@ -5,9 +5,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,8 @@ private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).r
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
+data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double)
+data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>)
 
 class MainActivity : ComponentActivity() {
  private val prefs by lazy {
@@ -69,15 +74,17 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var branches by remember { mutableStateOf<List<String>>(emptyList()) }
  var selectedBranch by remember { mutableStateOf<String?>(null) }
  var branchError by remember { mutableStateOf<String?>(null) }
+ var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   if(staff.role=="admin") {
    val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
-   branches=available
+   branches=available.branches
    selectedBranch=null
    branchError=null
   } else {
    selectedBranch=staff.branch.takeIf{it.isNotBlank()}
+   if(selectedBranch!=null) posSnapshot=withContext(Dispatchers.IO){getPosState(accessToken,selectedBranch)}
   }
  }
  LaunchedEffect(Unit) {
@@ -100,7 +107,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     scope.launch {
      busy=true
      try {
-      withContext(Dispatchers.IO){getPosState(token!!,branch)}
+      posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)}
       selectedBranch=branch
      } catch(e:Exception) { branchError=e.message ?: "Could not load this branch." }
      finally { busy=false }
@@ -109,10 +116,10 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     scope.launch {
      try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
      withContext(Dispatchers.IO){clearToken()}
-     token=null; user=null; branches=emptyList(); selectedBranch=null
+     token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null -> WorkspaceScreen(user!!,{
+  user!=null && token!=null && posSnapshot!=null -> NativePosScreen(user!!,posSnapshot!!,{
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -137,14 +144,21 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  }
 }
 
-private suspend fun getPosState(token:String,branch:String?):List<String> = withContext(Dispatchers.IO) {
+private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withContext(Dispatchers.IO) {
  val suffix=if(branch.isNullOrBlank()) "" else "?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state"+suffix)
   .header("Authorization","Bearer "+token).get().build()
  request(req) { raw ->
   val state=JSONObject(raw).optJSONObject("state") ?: throw IOException("The production POS state is missing.")
   val list=state.optJSONArray("branches") ?: throw IOException("The production branch list is unavailable.")
-  (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
+  val branchNames=(0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
+  val array=state.optJSONArray("items") ?: org.json.JSONArray()
+  val items=(0 until array.length()).mapNotNull { idx ->
+   val item=array.optJSONObject(idx) ?: return@mapNotNull null
+   if(!item.optBoolean("active",true) || !item.optBoolean("saleable",true) || item.optBoolean("internalUse",false)) return@mapNotNull null
+   CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0))
+  }
+  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items)
  }
 }
 
@@ -184,6 +198,70 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
  request(req){Unit}
 }
 
+
+@Composable
+private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,onSignOut:()->Unit) {
+ var query by remember { mutableStateOf("") }
+ var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
+ val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
+ val total=cart.sumOf { it.first.price*it.second }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)) {
+    Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
+    Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+   }
+   TextButton(onClick=onSignOut){Text("SIGN OUT")}
+  }
+  Spacer(Modifier.height(18.dp))
+  Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.padding(16.dp)) {
+    Text("POS & CATALOGUE",color=Color(0xFFB8C8FF),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    Text("Production catalogue",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+    Text(snapshot.items.size.toString()+" active saleable items",color=Color(0xFFCBD5E1),fontSize=12.sp)
+   }
+  }
+  Spacer(Modifier.height(14.dp))
+  OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search item or unit")})
+  Spacer(Modifier.height(12.dp))
+  Text("CATALOGUE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  if(visible.isEmpty()) Text("No active saleable items found in this branch.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
+  visible.forEach { item ->
+   Surface(color=Card,shape=RoundedCornerShape(13.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp),onClick={
+    cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
+   }) {
+    Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+     Column(Modifier.weight(1f)) {
+      Text(item.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+      Text(item.type+" · "+item.uom+(if(item.type=="STOCK") " · Available "+item.stock else " · Service"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     }
+     Column(horizontalAlignment=Alignment.End) {
+      Text(String.format(java.util.Locale.US,"%.2f",item.price),color=Color.White,fontWeight=FontWeight.Bold)
+      Text("ADD +",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+     }
+    }
+   }
+  }
+  Spacer(Modifier.height(18.dp))
+  Divider(color=Color(0xFF334155))
+  Text("CURRENT CART",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  if(cart.isEmpty()) Text("No items added yet.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  cart.forEachIndexed { index,line ->
+   Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+     Text(line.first.name,color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Medium)
+     Text(String.format(java.util.Locale.US,"%.2f × %.2f",line.second,line.first.price),color=Color(0xFF9EABC2),fontSize=11.sp)
+    }
+    TextButton(onClick={cart=cart.toMutableList().also{it.removeAt(index)}}){Text("REMOVE")}
+   }
+  }
+  Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+   Text("Cart subtotal",color=Color.White,fontWeight=FontWeight.Bold)
+   Text(String.format(java.util.Locale.US,"%.2f",total),color=Color.White,fontWeight=FontWeight.Bold)
+  }
+  Text("Production catalogue connected. Checkout, payment verification and receipts remain to be implemented.",color=Color(0xFF8491A8),fontSize=11.sp)
+ }
+}
 
 @Composable
 private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boolean,onSelect:(String)->Unit,onSignOut:()->Unit) {
