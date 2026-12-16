@@ -756,7 +756,11 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    } } }
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
-    Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
+    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(112.dp).height(75.dp),contentScale=ContentScale.Fit)
+     Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+     Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
+    }
     if(r.date.isNotBlank())Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp);Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
     if(r.customerPhone.isNotBlank())Text("Phone: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp);if(r.customerAddress.isNotBlank())Text("Address: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
     if(r.branch.isNotBlank())Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp);if(r.cashier.isNotBlank())Text("Cashier: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
