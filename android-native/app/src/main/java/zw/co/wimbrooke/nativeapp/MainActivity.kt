@@ -42,7 +42,7 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
 data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double)
-data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>)
+data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double)
 
 class MainActivity : ComponentActivity() {
  private val prefs by lazy {
@@ -120,7 +120,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,{
+  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -171,7 +171,7 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
    if(!item.optBoolean("active",true) || !item.optBoolean("saleable",true) || item.optBoolean("internalUse",false)) return@mapNotNull null
    CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0))
   }
-  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items)
+  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",50.0) ?: 50.0))
  }
 }
 
@@ -213,11 +213,30 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 
 @Composable
-private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,onSignOut:()->Unit) {
+private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSignOut:()->Unit) {
+ val scope= rememberCoroutineScope()
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
+ var checkout by remember { mutableStateOf(false) }
+ var customerName by remember { mutableStateOf("") }
+ var customerPhone by remember { mutableStateOf("") }
+ var customerAddress by remember { mutableStateOf("") }
+ var currency by remember { mutableStateOf("USD") }
+ var primaryMode by remember { mutableStateOf("CASH") }
+ var splitMode by remember { mutableStateOf("NONE") }
+ var splitAmount by remember { mutableStateOf("0.00") }
+ var submitting by remember { mutableStateOf(false) }
+ var statusMessage by remember { mutableStateOf<String?>(null) }
+ var requestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+ var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
  val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
  val total=cart.sumOf { it.first.price*it.second }
+ val rate=snapshot.exchangeRate.takeIf{it>0.0} ?: 50.0
+ val receiptTotal=if(currency=="ZiG") total*rate else total
+ val split=splitAmount.toDoubleOrNull()?.takeIf{it>=0.0} ?: 0.0
+ val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
+ val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
+ val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
@@ -256,6 +275,69 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,onSignOut:()->Un
    }
   }
   Spacer(Modifier.height(18.dp))
+  if(checkout) {
+   TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
+   Text("PAYMENT CONFIRMATION",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
+   Text("1 USD = "+String.format(java.util.Locale.US,"%.2f",rate)+" ZiG · administrator rate",color=Color(0xFF9EABC2),fontSize=11.sp)
+   Spacer(Modifier.height(10.dp))
+   OutlinedTextField(customerName,{customerName=it.take(120)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Customer name")})
+   Spacer(Modifier.height(8.dp))
+   OutlinedTextField(customerPhone,{customerPhone=it.take(40)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Customer phone (optional)")})
+   Spacer(Modifier.height(8.dp))
+   OutlinedTextField(customerAddress,{customerAddress=it.take(500)},Modifier.fillMaxWidth(),label={Text("Customer address (optional)")},minLines=2)
+   Spacer(Modifier.height(10.dp))
+   Text("RECEIPT CURRENCY",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    listOf("USD","ZiG").forEach { c -> FilterChip(selected=currency==c,onClick={currency=c;splitAmount="0.00"},label={Text(c)}) }
+   }
+   Spacer(Modifier.height(10.dp))
+   Text("PRIMARY PAYMENT MODE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   paymentModes.forEach { mode -> Row(verticalAlignment=Alignment.CenterVertically) {
+    RadioButton(selected=primaryMode==mode,onClick={primaryMode=mode})
+    Text(mode,color=Color.White,fontSize=13.sp)
+   } }
+   Spacer(Modifier.height(8.dp))
+   Text("SPLIT MODE (OPTIONAL)",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically) {
+    FilterChip(selected=splitMode=="NONE",onClick={splitMode="NONE";splitAmount="0.00"},label={Text("None")})
+    splitModes.forEach { mode -> FilterChip(selected=splitMode==mode,onClick={splitMode=mode},label={Text(mode,fontSize=10.sp)}) }
+   }
+   if(splitMode!="NONE") {
+    OutlinedTextField(splitAmount,{splitAmount=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Split amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+   }
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Text("Primary amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",primaryAmount),color=Color.White,fontWeight=FontWeight.Bold)
+     if(splitMode!="NONE") Text("Split amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",split),color=Color(0xFFB8C2D4))
+     Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFF9CB5FF),fontWeight=FontWeight.Bold)
+    }
+   }
+   statusMessage?.let { Text(it,color=Color(0xFFFFB4AB),fontSize=12.sp) }
+   val balanced=splitMode=="NONE" || (split>0.0 && kotlin.math.abs(primaryAmount+split-receiptTotal)<0.005)
+   Button(onClick={
+    if(cart.isEmpty()) statusMessage="Add at least one item."
+    else if(splitMode!="NONE" && (split<=0.0 || split>=receiptTotal)) statusMessage="Split amount must be greater than zero and less than the sale total."
+    else if(!balanced) statusMessage="Payment split must equal the sale total."
+    else if((primaryMode=="CREDIT" || splitMode=="CREDIT") && customerName.isBlank()) statusMessage="A customer name is required for credit sales."
+    else {
+     submitting=true;statusMessage="Submitting sale securely…"
+     val legs=mutableListOf<Pair<String,Double>>()
+     if(primaryAmount>0.0)legs.add(primaryMode to primaryAmount)
+     if(splitMode!="NONE" && split>0.0)legs.add(splitMode to split)
+     scope.launch {
+      try {
+       acceptedReceipt=submitNativeCashierSale(token,cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
+       statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
+       cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
+      } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
+      finally { submitting=false }
+     }
+    }
+   },enabled=!submitting,modifier=Modifier.fillMaxWidth().height(50.dp)) {
+    Text(if(submitting)"PLEASE WAIT…" else "VERIFY PAYMENT & COMPLETE SALE",fontWeight=FontWeight.Bold)
+   }
+  } else {
   Divider(color=Color(0xFF334155))
   Text("CURRENT CART",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   if(cart.isEmpty()) Text("No items added yet.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
@@ -272,7 +354,20 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,onSignOut:()->Un
    Text("Cart subtotal",color=Color.White,fontWeight=FontWeight.Bold)
    Text(String.format(java.util.Locale.US,"%.2f",total),color=Color.White,fontWeight=FontWeight.Bold)
   }
-  Text("Production catalogue connected. Checkout, payment verification and receipts remain to be implemented.",color=Color(0xFF8491A8),fontSize=11.sp)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
+   Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CHECKOUT")}
+  }
+  }
+  acceptedReceipt?.let { r ->
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Text("LATEST CONFIRMED RECEIPT · "+r.id,color=Color.White,fontWeight=FontWeight.Bold)
+     Text(r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color(0xFFB8C8FF))
+     Text("Printing and PDF export are still outstanding.",color=Color(0xFF9EABC2),fontSize=10.sp)
+    }
+   }
+  }
  }
 }
 
@@ -351,6 +446,30 @@ private data class CashierSaleRow(val id:String,val date:String,val customer:Str
 private data class NativeReceiptLine(val name:String,val quantity:String,val unit:String,val unitPrice:Double,val total:Double)
 private data class NativeReceiptPayment(val mode:String,val amount:Double)
 private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>)
+
+
+private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<CatalogueItem,Double>>,currency:String,customerName:String,customerPhone:String,customerAddress:String,payments:List<Pair<String,Double>>,requestId:String):NativeReceipt = withContext(Dispatchers.IO) {
+ if(cart.isEmpty()) throw IOException("Add sale items before checkout.")
+ if(payments.isEmpty() || payments.size>2) throw IOException("Select one or two payment methods.")
+ val lines=org.json.JSONArray()
+ cart.forEach { (item,qty) -> lines.put(JSONObject().put("id",item.id).put("qty",qty)) }
+ val legs=org.json.JSONArray()
+ payments.forEach { (mode,amount) -> legs.put(JSONObject().put("mode",mode).put("amount",Math.round(amount*100.0)/100.0)) }
+ val payload=JSONObject().put("lines",lines).put("payments",legs).put("customerName",customerName.trim()).put("customerPhone",customerPhone.trim()).put("customerAddress",customerAddress.trim()).put("currency",currency).put("docType","CASH RECEIPT").put("clientRequestId",requestId)
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).header("Idempotency-Key",requestId).post(payload.toString().toRequestBody(jsonType)).build()
+ request(req) { raw ->
+  val root=JSONObject(raw)
+  val sale=root.optJSONObject("sale") ?: throw IOException("The server did not return a confirmed sale receipt.")
+  val linesJson=sale.optJSONArray("lines") ?: org.json.JSONArray()
+  val receiptLines=(0 until linesJson.length()).mapNotNull { i ->
+   val item=linesJson.optJSONObject(i) ?: return@mapNotNull null
+   NativeReceiptLine(item.optString("name",item.optString("itemName","Item")),item.optString("qty",item.optString("quantity","1")),item.optString("uom",item.optString("unit","each")),item.optDouble("unitPrice"),item.optDouble("total",item.optDouble("lineTotal")))
+  }
+  val payJson=sale.optJSONArray("payments") ?: org.json.JSONArray()
+  val receiptPayments=(0 until payJson.length()).mapNotNull { i -> payJson.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
+  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments)
+ }
+}
 
 private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).get().build()
