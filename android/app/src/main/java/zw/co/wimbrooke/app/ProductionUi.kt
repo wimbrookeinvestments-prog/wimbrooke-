@@ -1,6 +1,7 @@
 package zw.co.wimbrooke.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,10 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * Native equivalents of the live production app's fixed header and navigation.
- * Keep these values aligned with the production HTML/CSS; do not redesign.
- */
+/** Native equivalents of the live production app's fixed header and navigation. */
 internal object ProductionUi {
     val black = Color(0xFF090D16)
     val blue = Color(0xFF0022EE)
@@ -37,8 +34,6 @@ internal object ProductionUi {
 internal data class ProductionNavItem(val id: String, val label: String, val symbol: String)
 
 internal fun productionBottomNavigation(role: String): List<ProductionNavItem> {
-    // Mirrors the production six-item bottom navigation. Cashier hides it;
-    // cashier menu entries are presented in the cashier drawer instead.
     if (role == "worker") return emptyList()
     return listOf(
         ProductionNavItem("pos", "POS Sales", "▣"),
@@ -111,15 +106,11 @@ internal fun ProductionBottomNavigation(
             items.forEach { item ->
                 val active = item.id == selected
                 Column(
-                    modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
+                    modifier = Modifier.weight(1f).clickable { onSelect(item.id) }.padding(horizontal = 1.dp, vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    androidx.compose.material3.TextButtonCompat(
-                        label = item.symbol,
-                        active = active,
-                        onClick = { onSelect(item.id) }
-                    )
+                    Text(item.symbol, color = if (active) ProductionUi.blue else ProductionUi.muted, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(item.label, color = if (active) ProductionUi.blue else ProductionUi.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
