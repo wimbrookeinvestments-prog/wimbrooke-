@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+ <background android:drawable="@color/wimbrooke_ink"/>
+ <foreground><inset android:drawable="@drawable/wimbrooke_logo" android:inset="18%"/></foreground>
+</adaptive-icon>
