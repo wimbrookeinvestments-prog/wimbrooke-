@@ -298,6 +298,7 @@ private fun NativeHomeScreen(
                             listOf("USD", "ZiG").forEach { c -> FilterChip(selected = currency == c, onClick = { currency = c }, label = { Text(c) }) }
                         }
                         Text("Payment mode", fontWeight = FontWeight.Bold)
+                        if (paymentMode == "CREDIT" && customerName.isBlank()) Text("Enter a customer name for credit sales.", color = Color(0xFFB45309), style = MaterialTheme.typography.bodySmall)
                         listOf("CASH", "ECOCASH", "BANK / SWIPE", "DIRECT DEPOSIT", "CREDIT").forEach { mode ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = paymentMode == mode, onClick = { paymentMode = mode })
@@ -307,7 +308,7 @@ private fun NativeHomeScreen(
                     }
                 },
                 confirmButton = {
-                    Button(enabled = !saleBusy && cart.isNotEmpty(), onClick = {
+                    Button(enabled = !saleBusy && cart.isNotEmpty() && (paymentMode != "CREDIT" || customerName.isNotBlank()), onClick = {
                         scope.launch {
                             saleBusy = true
                             try {
@@ -344,7 +345,7 @@ private fun NativeHomeScreen(
                                     leg.addProperty("offlinePendingVerification", true)
                                     leg.addProperty("verificationStatus", "PENDING")
                                     payments.add(leg)
-                                    WimbrookeRepository.queueOfflineSale(requestId, body)
+                                    WimbrookeRepository.queueOfflineSale(requestId, session.user.get("id")?.takeUnless { it.isJsonNull }?.asString.orEmpty(), body)
                                     pendingSalesCount = WimbrookeRepository.pendingOfflineSales().size
                                     receiptId = "OFFLINE-" + requestId.take(8).uppercase()
                                 }
@@ -385,7 +386,7 @@ private fun NativeHomeScreen(
                                 error = e.message ?: "Sale could not be completed."
                             } finally { saleBusy = false }
                         }
-                    }) { Text(if (saleBusy) "Saving…" else "Verify Payment & Save Sale") }
+                    }) { Text(if (saleBusy) "Saving…" else "Complete Sale & View Receipt") }
                 },
                 dismissButton = { TextButton(enabled = !saleBusy, onClick = { checkoutOpen = false }) { Text("Cancel") } }
             )
