@@ -1243,6 +1243,31 @@ class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,pa
 }
 
 
+private fun cashierSalesCachePrefs(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_cashier_sales_cache",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun cashierSalesCacheKey(user:StaffUser)="sales:"+user.id+":"+user.branch
+private fun saveCashierSalesCache(context:android.content.Context,user:StaffUser,rows:List<CashierSaleRow>) {
+ val array=org.json.JSONArray()
+ rows.forEach { sale ->
+  val lines=org.json.JSONArray();sale.lines.forEach { line -> lines.put(JSONObject().put("name",line.name).put("quantity",line.quantity).put("unit",line.unit).put("unitPrice",line.unitPrice).put("total",line.total)) }
+  array.put(JSONObject().put("id",sale.id).put("date",sale.date).put("customer",sale.customer).put("branch",sale.branch).put("total",sale.total).put("currency",sale.currency).put("status",sale.status).put("paymentSummary",sale.paymentSummary).put("lineSummary",sale.lineSummary).put("lines",lines).put("voidedAt",sale.voidedAt).put("voidReason",sale.voidReason))
+ }
+ cashierSalesCachePrefs(context).edit().putString(cashierSalesCacheKey(user),array.toString()).apply()
+}
+private fun readCashierSalesCache(context:android.content.Context,user:StaffUser):List<CashierSaleRow> = try {
+ val array=org.json.JSONArray(cashierSalesCachePrefs(context).getString(cashierSalesCacheKey(user),"[]")?:"[]")
+ (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { o ->
+  val rawLines=o.optJSONArray("lines")?:org.json.JSONArray()
+  val lines=(0 until rawLines.length()).mapNotNull { j -> rawLines.optJSONObject(j)?.let { l -> NativeReceiptLine(l.optString("name","Item"),l.optString("quantity","1"),l.optString("unit","each"),l.optDouble("unitPrice"),l.optDouble("total")) } }
+  CashierSaleRow(o.optString("id"),o.optString("date"),o.optString("customer"),o.optString("branch"),o.optDouble("total"),o.optString("currency","USD"),o.optString("status"),o.optString("paymentSummary"),o.optString("lineSummary"),lines,o.optString("voidedAt"),o.optString("voidReason"))
+ } }
+} catch(_:Exception) { emptyList() }
+private fun combineCashierSales(official:List<CashierSaleRow>,local:List<CashierSaleRow>):List<CashierSaleRow> {
+ val seen=official.map{it.id}.toMutableSet()
+ return official+local.filter{it.id !in seen}
+}
 private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).get().build()
  request(req) { raw ->
@@ -1462,8 +1487,8 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
   val bytes=pendingPdf;pendingPdf=null
   if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
  }
- fun refresh() { scope.launch { busy=true;try{val official=loadCashierSales(token);sales=official+offlineCashierRows(context,user);message="Sales history updated. Provisional offline sales are listed separately."}catch(e:Exception){sales=offlineCashierRows(context,user);message=(e.message?: "Could not load server sales.")+" Showing saved provisional offline sales where available."}finally{busy=false} } }
- fun export(period:String,dayMillis:Long?=null) { scope.launch { busy=true;try { val fresh=loadCashierSales(token)+offlineCashierRows(context,user);sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
+ fun refresh() { scope.launch { busy=true;try{val official=loadCashierSales(token);saveCashierSalesCache(context,user,official);sales=combineCashierSales(official,offlineCashierRows(context,user));message="Sales history updated. Provisional offline sales are listed separately."}catch(e:Exception){sales=combineCashierSales(readCashierSalesCache(context,user),offlineCashierRows(context,user));message=(e.message?: "Could not load server sales.")+" Showing cached confirmed sales and saved provisional offline sales."}finally{busy=false} } }
+ fun export(period:String,dayMillis:Long?=null) { scope.launch { busy=true;try { val official=try{loadCashierSales(token).also{saveCashierSalesCache(context,user,it)}}catch(_:Exception){readCashierSalesCache(context,user)};val fresh=combineCashierSales(official,offlineCashierRows(context,user));sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
