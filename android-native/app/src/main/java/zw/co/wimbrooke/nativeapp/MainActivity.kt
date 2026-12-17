@@ -33,6 +33,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.BackoffPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +100,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   cacheStaffUser(appContext,staff)
+  enqueueOfflineCashierSync(appContext,staff)
   if(staff.role=="admin") {
    if(hasValidatedNetwork(appContext)) {
     try {
@@ -469,6 +478,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
         val saved=payloadObject.toString()
         offlineQueue=offlineQueue+saved
         writeOfflineCashierQueue(context,user,offlineQueue)
+        enqueueOfflineCashierSync(context,user)
         acceptedReceipt=offlineReceiptFromPayload(saved,user,snapshot.branch,rate)
         statusMessage="Sale saved locally as provisional. It is not an official server receipt."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
@@ -671,6 +681,15 @@ private fun readOfflineCashierQueue(context:android.content.Context,user:StaffUs
 private fun writeOfflineCashierQueue(context:android.content.Context,user:StaffUser,rows:List<String>) {
  offlineCashierQueuePrefs(context).edit().putString(offlineCashierQueueKey(user),org.json.JSONArray(rows).toString()).apply()
 }
+private fun enqueueOfflineCashierSync(context:android.content.Context,user:StaffUser) {
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val work=OneTimeWorkRequestBuilder<OfflineCashierSyncWorker>()
+  .setConstraints(constraints)
+  .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS)
+  .build()
+ val uniqueName="wimbrooke-offline-sales-"+user.id+"-"+user.branch
+ WorkManager.getInstance(context).enqueueUniqueWork(uniqueName,ExistingWorkPolicy.APPEND_OR_REPLACE,work)
+}
 private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:String,exchangeRate:Double):NativeReceipt {
  val o=JSONObject(payload);val lines=o.optJSONArray("lines")?:org.json.JSONArray()
  val currency=o.optString("currency","USD");val factor=if(currency=="ZiG")exchangeRate else 1.0
@@ -711,6 +730,33 @@ private suspend fun submitNativeCashierSale(token:String,requestPayload:String,r
   val payJson=sale.optJSONArray("payments") ?: org.json.JSONArray()
   val receiptPayments=(0 until payJson.length()).mapNotNull { i -> payJson.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
   NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",1.0))
+ }
+}
+
+
+private class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
+ override suspend fun doWork():Result {
+  val token=try {
+   val key=MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+   EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)
+  } catch(_:Exception){null} ?: return Result.success()
+  val staff=readCachedStaffUser(applicationContext) ?: return Result.retry()
+  val queued=readOfflineCashierQueue(applicationContext,staff)
+  if(queued.isEmpty()) return Result.success()
+  val remaining=queued.toMutableList()
+  for(payload in queued) {
+   val requestId=try{JSONObject(payload).optString("clientRequestId")}catch(_:Exception){""}
+   if(requestId.isBlank()) return Result.failure()
+   try {
+    submitNativeCashierSale(token,payload,requestId)
+    remaining.remove(payload)
+    writeOfflineCashierQueue(applicationContext,staff,remaining)
+   } catch(e:Exception) {
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) return Result.failure()
+    return Result.retry()
+   }
+  }
+  return if(remaining.isEmpty()) Result.success() else Result.retry()
  }
 }
 
