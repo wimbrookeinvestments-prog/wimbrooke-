@@ -2083,7 +2083,8 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   header()
   val data=if(rows.isEmpty()) listOf(headers.indices.map{if(it==0)"—" else if(it==headers.lastIndex)"No records found" else "—"}) else rows
   data.forEachIndexed{idx,row->
-   val h=24f;ensure(h+3f);var x=34f
+   if(y+27f>785f){finishPage();newPage();header()}
+   val h=24f;var x=34f
    row.forEachIndexed{i,v->p.color=if(idx%2==0)android.graphics.Color.rgb(246,248,252) else android.graphics.Color.WHITE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.color=line;p.style=Paint.Style.STROKE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.style=Paint.Style.FILL;text(v,x+5f,y+15f,7.5f,ink);x+=widths[i]}
    y+=h
   }
@@ -2114,7 +2115,6 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   val saleRows=sorted.map{listOf(day(it.date),it.id,it.branch,it.customer,it.currency,money(it.total,it.currency))}
   table(listOf("Date","Receipt","Branch","Customer","Currency","Total"),saleRows,listOf(68f,86f,88f,130f,65f,90f))
   while(page!=null)finishPage()
-  doc.writeTo(ByteArrayOutputStream())
   val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
  } catch(e:Exception){doc.close();throw e}
 }
@@ -2225,6 +2225,11 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
   }
   Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedButton(enabled=filtered.isNotEmpty()&&!loading&&!invalidRange,onClick={
+    try { pendingPdf=buildNativeReportPdf(context,filtered,company,from,to);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
+   },modifier=Modifier.weight(1f)){Text("SAVE PDF (.pdf)")}
+  }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedButton(enabled=filtered.isNotEmpty()&&!loading,onClick={
     val daily=filtered.groupBy{it.date.take(10)}.toSortedMap()
