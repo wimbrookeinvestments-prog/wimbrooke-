@@ -261,6 +261,12 @@ private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapsho
  val receiptSettings=JSONObject().put("name",rs.name).put("address",rs.address).put("phone",rs.phone).put("cell",rs.cell).put("tin",rs.tin).put("paperWidth",rs.paperWidth).put("footer",rs.footer)
  offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).put("receiptSettings",receiptSettings).toString()).putString("branch-list",branches.toString()).apply()
 }
+private fun readCachedReceiptSettings(context:android.content.Context,branch:String):NativeReceiptSettings = try {
+ val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null)
+ val settings=raw?.let{JSONObject(it).optJSONObject("receiptSettings")} ?: JSONObject()
+ NativeReceiptSettings(settings.optString("name"),settings.optString("address"),settings.optString("phone"),settings.optString("cell"),settings.optString("tin"),settings.optString("paperWidth","80").ifBlank{"80"},settings.optString("footer"))
+} catch(_:Exception){NativeReceiptSettings()}
+
 private fun readCachedPosSnapshot(context:android.content.Context,branch:String):PosSnapshot? = try {
  val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null)
  if(raw==null) null else {
@@ -317,6 +323,8 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 
 private fun createCashierReceiptPdf(context:android.content.Context,receipt:NativeReceipt):ByteArray {
+ val receiptSettings=readCachedReceiptSettings(context,receipt.branch)
+ val companyName=receiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"}
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  val width=595;val height=842;val left=42f;val right=553f
  var pageNumber=0
@@ -331,7 +339,11 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNumber).create());c=page.canvas;y=48f
   if(!continued) {
    try { val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){val w=96;val h=64;val x=(width-w)/2;logo.setBounds(x,y.toInt(),x+w,y.toInt()+h);logo.draw(c);y+=h+8f} } catch(_:Exception) {}
-   style(17f,true,android.graphics.Color.rgb(9,13,22));c.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",left,y,paint);y+=24f
+   style(17f,true,android.graphics.Color.rgb(9,13,22));c.drawText(companyName.take(58),left,y,paint);y+=24f
+   fun companyLine(value:String){if(value.isNotBlank()){style(9f,false,android.graphics.Color.DKGRAY);c.drawText(value.take(92),left,y,paint);y+=14f}}
+   companyLine(receiptSettings.address)
+   companyLine(listOf(receiptSettings.phone,receiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "))
+   companyLine(if(receiptSettings.tin.isNotBlank())"TIN: "+receiptSettings.tin else "")
    style(12f,true,android.graphics.Color.rgb(0,34,120));c.drawText(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL CASH RECEIPT" else "CASH RECEIPT",left,y,paint);y+=22f
    fun headerLine(label:String,value:String){style(10f,true);c.drawText(label,left,y,paint);style(10f);c.drawText(value.take(85),left+92f,y,paint);y+=17f}
    headerLine("RECEIPT #:",receipt.id);headerLine("DATE:",receipt.date);headerLine("BRANCH:",receipt.branch);headerLine("CASHIER:",receipt.cashier)
@@ -361,7 +373,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  y+=5f;style(15f,true);c.drawText("TOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.total),left,y,paint);y+=23f
  style(9f,true,if(receipt.status.startsWith("PROVISIONAL"))android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40));c.drawText("STATUS: "+receipt.status.take(80),left,y,paint);y+=18f
  if(receipt.status.startsWith("PROVISIONAL")){style(9f,true,android.graphics.Color.rgb(170,75,20));c.drawText("NOT SERVER VERIFIED — PENDING SAFE SYNCHRONISATION",left,y,paint);y+=18f}
- style(8f,false,android.graphics.Color.GRAY);c.drawText("Thank you for your business.",left,y+8f,paint)
+ style(8f,false,android.graphics.Color.GRAY);c.drawText(receiptSettings.footer.ifBlank{"Thank you for your business."}.take(100),left,y+8f,paint)
  finishPage();val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
 }
 private fun printCashierReceipt(context:android.content.Context,receipt:NativeReceipt) {
