@@ -1,44 +1,40 @@
 # Cashier PDF design parity review
 
-Reference: `backups/cloudflare/wimbrooke-enterprise-api-live-2026-12-11.js` on the read-only reference branch `native-apk-live-production`.
+Reference: the original production client in `backups/cloudflare/wimbrooke-enterprise-api-live-2026-12-11.js` on the read-only reference branch `native-apk-live-production`.
 
-## Original production PDF layout observed
+## Original production transaction-report layout
 
-The production `downloadCashierTransactionsPdf` uses an A4 PDF with:
-- Company heading: WIMBROOKE INVESTMENTS (PVT) LTD.
-- Period-specific report title, cashier, branch, period dates, generated timestamp and page number.
-- A dark blue horizontal divider.
-- Each receipt in a light grey shaded heading row, with receipt ID and right-aligned status; voided rows use red text.
-- Receipt date, customer, cashier and branch/currency details.
-- Item table headings ITEM / SERVICE, QTY, UNIT PRICE and LINE TOTAL, with aligned numeric columns.
-- Payment legs and total; void date and reason for voided transactions.
-- A register summary with transaction count, void count, active USD sales and active ZiG sales.
-- Automatic page breaks and a Wimbrooke-Cashier-period-date.pdf filename.
+The original `downloadCashierTransactionsPdf` produces an A4 report with:
+- WIMBROOKE INVESTMENTS (PVT) LTD heading and period-specific title.
+- Cashier, branch, date range, generated timestamp and page number.
+- Dark-blue divider.
+- Light-grey receipt heading bands with receipt ID and right-aligned status; voided status is red.
+- Date, customer, cashier, branch/currency details.
+- Four aligned item columns: ITEM / SERVICE, QTY, UNIT PRICE and LINE TOTAL.
+- Payment details, totals, void date and reason.
+- Register summary with transaction count, void count, active USD sales and active ZiG sales.
+- Separate period-specific PDF downloads.
 
-The original PDF export is text-led and does not embed the logo in this report. Do not add a logo or redesign the report without confirming that the original production PDF uses one.
+## Native transaction-report implementation review
 
-## Native implementation comparison
+A fresh source review of `createCashierTransactionsPdf` in `MainActivity.kt` confirms that the native implementation currently includes the A4 page, company and period headings, cashier/branch/date range, generated timestamp and page number, blue divider, grey receipt bands, red void status, four aligned item columns, payment/total and void details, and register summary.
 
-The native Android PDF currently uses A4 and retains the company heading, period title, cashier/branch, period, receipt and sale information, payment, void details, and register totals. It is not yet visually identical: its receipt sections are currently plain text rather than shaded receipt bands, its item lines are not laid out in the original four-column table, and it does not yet reproduce the generated timestamp/page-number header on every page.
+The native screen also includes separate daily, weekly, monthly and yearly exports, plus a selected-date picker and a selected-day PDF action. The report generator filters the supplied sales to the requested period and does not mutate the source sales.
 
-## Required parity work before calling PDFs complete
+This is a source-level feature/layout comparison only. No generated native PDF was rendered side-by-side against a production PDF in this review, so exact visual parity is not yet device/render verified.
 
-1. Port the original shaded receipt header band and voided red status treatment.
-2. Recreate the four-column item table with aligned quantity, unit price and line total.
-3. Repeat the complete header, generated timestamp and page number on each page.
-4. Match the original spacing, typography hierarchy, divider and summary layout.
-5. Preserve the selected-date filter and daily, weekly, monthly and yearly exports without changing source sales.
-6. Compare generated native PDFs against the original layout before claiming visual parity.
+## Original production receipt layout and remaining parity work
+
+The original production receipt uses branch-specific receipt settings and supports 58mm, 80mm, 110mm and A4 paper (defaulting to 80mm when no valid setting exists). It includes the Wimbrooke logo, configured company name/address/phone/cell/TIN, receipt/date/cashier/client/payment details, item rows, total, amount paid and credit balance due, with serrated receipt edges in the preview.
+
+The native receipt generator currently reads cached branch receipt settings and supports 58mm, 80mm, 110mm and A4 page widths. It includes the Wimbrooke logo, configured company/contact/TIN details, receipt and customer details, item rows, subtotal, payment legs, total, status and provisional-offline warning. However, exact production parity still requires checking amount-paid/credit-balance details, serrated receipt edge treatment, text wrapping and layout at each paper width against rendered production examples. Do not describe the receipt PDF as visually identical until those comparisons are completed.
+
+## Safe preservation requirements
+
+- Preserve the original production report structure and receipt artwork; do not redesign either PDF.
+- Keep selected-date and daily/weekly/monthly/yearly report exports.
+- Keep receipt paper widths at 58mm, 80mm, 110mm and A4.
+- Preserve provisional-offline warnings; never imply a provisional receipt is server verified.
+- PDF export must not alter or delete source sales.
 
 No production files, records, endpoints or live services are changed by this review. No APK build or device test has been run.
-
-## Receipt PDF parity finding
-
-The original production receipt PDF uses branch-specific receipt settings and supports 58mm, 80mm, 110mm and A4 paper (defaulting to 80mm when no valid setting exists). It prints the Wimbrooke logo, configured company name/address/phone/cell/TIN, receipt/date/cashier/client/payment details, item rows, total, amount paid and credit balance due, with serrated receipt edges in the preview. The current native receipt PDF is hard-coded to A4, uses a simplified header, and does not yet reproduce the configured thermal widths, branch receipt settings, payment-history settlement/credit balance details, or serrated paper treatment. The native receipt must not be described as design-identical until those differences are resolved and compared. Preserve the existing native provisional-offline warning and do not imply an offline receipt is server verified.
-
-## Next parity tasks
-
-7. Implement branch-scoped receipt paper settings with production options (58mm, 80mm, 110mm, A4) and the production default.
-8. Adapt native receipt PDF page dimensions, typography and item columns to the selected paper width.
-9. Match the production receipt header, logo sizing, contact/TIN fields, payment and amount-paid/credit-balance calculations, and receipt edge treatment where applicable to PDF output.
-10. Compare actual rendered PDFs for each paper width against production before declaring receipt PDF parity.
