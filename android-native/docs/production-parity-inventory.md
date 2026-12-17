@@ -370,3 +370,12 @@ No build or runtime tests have been run. These safeguards still require integrat
 ## Audit history clarification — 2026-12-17
 
 The screenshot comparison and consolidated missing-feature lists earlier in this document are dated snapshots, not the current status. Later implementation records in this same audit supersede those earlier findings where they explicitly document the feature as implemented. In particular, the later entries cover Payment Verification, Branch Management, Fixed Assets, customer/supplier profile mutations, credit settlement, purchase-order receiving, voucher authorisation/rejection, document settings, final accounting report PDF export, procurement controls and Firebase configuration. Items still requiring end-to-end verification are not marked complete merely because source code exists.
+
+
+## Offline reference coverage additions — 2026-12-17
+
+- Fixed Assets now saves an encrypted local snapshot after a successful online refresh and displays that last-saved register offline. Asset additions/deletions remain online-only and are disabled offline to avoid silently changing a shared company register without a fresh server revision.
+- Catalogue Management now caches the branch projection (catalogue, sales and orders) in encrypted local preferences and can display the last saved catalogue offline. Catalogue mutations remain online-only and require the latest Worker revision/baseline.
+- Branch Document Settings now caches each branch's official document and banking details encrypted and can display the last saved values offline. Fields and save action are read-only while offline; official document details are not presented as successfully changed until the server confirms them.
+
+This improves offline reference access without pretending server-controlled changes were saved. Full offline write/sync parity for all administrative configuration screens remains a release audit item.
