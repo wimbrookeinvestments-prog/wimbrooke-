@@ -1985,7 +1985,8 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
    val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
    NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total",0.0),status,voided)
   }
-  cacheReportState(context,user,raw)
+  val branchOnly=JSONObject().put("state",JSONObject().put("sales",org.json.JSONArray().also { a -> result.forEach { sale -> a.put(JSONObject().put("id",sale.id).put("date",sale.date).put("branch",sale.branch).put("customer",sale.customer).put("currency",sale.currency).put("total",sale.total).put("status",sale.status).put("voided",sale.voided)) } }))
+  cacheReportState(context,user,branchOnly.toString())
   result
  }
 }
@@ -1994,14 +1995,13 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
 @Composable
 private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val context=LocalContext.current
- val scope= rememberCoroutineScope()
  var rows by remember { mutableStateOf<List<NativeReportSale>>(emptyList()) }
  var from by remember { mutableStateOf("") }
  var to by remember { mutableStateOf("") }
  var loading by remember { mutableStateOf(false) }
  var error by remember { mutableStateOf("") }
  var offline by remember { mutableStateOf(false) }
- var savedAt by remember { mutableLongStateOf(0L) }
+ var savedAt by remember { mutableStateOf(0L) }
  LaunchedEffect(user.id,user.branch) {
   readCachedReportState(context,user)?.let { cached ->
    savedAt=cached.second
