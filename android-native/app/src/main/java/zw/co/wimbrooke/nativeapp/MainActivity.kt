@@ -1908,7 +1908,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
  val modules=when(user.role) {
   "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
-  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
