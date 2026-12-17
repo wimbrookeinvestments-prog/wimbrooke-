@@ -15,8 +15,8 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -201,7 +201,7 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF090D16)).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF090D16)).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack) { Text("‹ BACK") }
             Text("THERMAL PRINTERS", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -227,64 +227,66 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text("PAIR A BLUETOOTH PRINTER") }
         Spacer(Modifier.height(10.dp))
         Text("PAIRED BLUETOOTH PRINTERS", color = Color.White, style = MaterialTheme.typography.titleSmall)
-        LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 210.dp)) {
-            items(paired, key = { it.address }) { device ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF101827))) {
-                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(device.name ?: "Bluetooth device", color = Color.White)
-                            Text(device.address, color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(enabled = !busy, onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    NativePrinterSession.connectBluetooth(context, device)
-                                    connected = device.name ?: device.address
-                                    message = "Bluetooth connection established. ESC/POS compatibility has not yet been physically tested."
-                                } catch (e: Exception) { message = e.message ?: "Bluetooth connection failed." }
-                                finally { busy = false }
-                            }
-                        }) { Text("CONNECT") }
+        if (paired.isEmpty()) {
+            Text("No paired Bluetooth printers found. Pair a printer in Android settings, then refresh.", color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
+        }
+        paired.forEach { device ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF101827))) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text(device.name ?: "Bluetooth device", color = Color.White)
+                        Text(device.address, color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton(enabled = !busy, onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                NativePrinterSession.connectBluetooth(context, device)
+                                connected = device.name ?: device.address
+                                message = "Bluetooth connection established. ESC/POS compatibility has not yet been physically tested."
+                            } catch (e: Exception) { message = e.message ?: "Bluetooth connection failed." }
+                            finally { busy = false }
+                        }
+                    }) { Text("CONNECT") }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
         Text("USB / OTG PRINTERS", color = Color.White, style = MaterialTheme.typography.titleSmall)
-        LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 170.dp)) {
-            items(usbDevices, key = { it.deviceId }) { device ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF101827))) {
-                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(device.productName ?: "USB device ${device.deviceId}", color = Color.White)
-                            Text("VID ${device.vendorId} · PID ${device.productId}", color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(enabled = !busy, onClick = {
-                            if (usbManager.hasPermission(device)) {
-                                scope.launch {
-                                    busy = true
-                                    try {
-                                        NativePrinterSession.connectUsb(context, device)
-                                        connected = device.productName ?: "USB printer"
-                                        message = "USB interface connected. ESC/POS compatibility has not yet been physically tested."
-                                    } catch (e: Exception) { message = e.message ?: "USB connection failed." }
-                                    finally { busy = false }
-                                }
-                            } else {
-                                val action = context.packageName + ".USB_PRINTER_PERMISSION"
-                                val permissionIntent = PendingIntent.getBroadcast(
-                                    context, device.deviceId,
-                                    Intent(action).setPackage(context.packageName),
-                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                                )
-                                usbManager.requestPermission(device, permissionIntent)
-                                message = "Approve the Android USB permission prompt, then tap CONNECT again."
-                            }
-                        }) { Text("CONNECT") }
+        if (usbDevices.isEmpty()) {
+            Text("No USB devices detected. Connect a printer using a compatible USB/OTG adapter, then refresh.", color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
+        }
+        usbDevices.forEach { device ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF101827))) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text(device.productName ?: "USB device ${device.deviceId}", color = Color.White)
+                        Text("VID ${device.vendorId} · PID ${device.productId}", color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton(enabled = !busy, onClick = {
+                        if (usbManager.hasPermission(device)) {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    NativePrinterSession.connectUsb(context, device)
+                                    connected = device.productName ?: "USB printer"
+                                    message = "USB interface connected. ESC/POS compatibility has not yet been physically tested."
+                                } catch (e: Exception) { message = e.message ?: "USB connection failed." }
+                                finally { busy = false }
+                            }
+                        } else {
+                            val action = context.packageName + ".USB_PRINTER_PERMISSION"
+                            val permissionIntent = PendingIntent.getBroadcast(
+                                context, device.deviceId,
+                                Intent(action).setPackage(context.packageName),
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                            )
+                            usbManager.requestPermission(device, permissionIntent)
+                            message = "Approve the Android USB permission prompt, then tap CONNECT again."
+                        }
+                    }) { Text("CONNECT") }
                 }
             }
         }
