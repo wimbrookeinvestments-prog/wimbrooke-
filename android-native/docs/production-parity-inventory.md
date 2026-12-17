@@ -450,3 +450,8 @@ A further cashier contract review identified that an offline ZiG receipt must re
 ## Pending-payment receipt presentation — 2026-12-17
 
 When an offline electronic sale syncs successfully, the Worker can create an official sale record whose status is `PENDING PAYMENT VERIFICATION`. The native receipt PDF previously used a generic `CASH RECEIPT` heading for any non-provisional status, which could understate the verification hold. The PDF heading and status line now explicitly identify pending-payment receipts as `PAYMENT VERIFY PENDING`; offline provisional receipts remain clearly provisional and not server verified. The same label logic recognizes both the local provisional status wording and the server's status wording. This was committed and source-read-back checked; visual output still needs PDF/device verification.
+
+
+## Pending electronic amount separation — 2026-12-17
+
+The cashier receipt model now excludes electronic tender marked `PENDING PAYMENT VERIFICATION` from `AMOUNT PAID`. Cash tender remains counted as received; credit remains tracked as receivable; pending electronic tender is shown separately as `VERIFY PENDING` in the receipt PDF. The same rule is applied to local provisional receipts and server-confirmed sales awaiting payment verification. This avoids presenting an unverified EcoCash/bank amount as already received. Source read-back confirms the logic is present; PDF rendering and payment verification workflows still require runtime tests.
