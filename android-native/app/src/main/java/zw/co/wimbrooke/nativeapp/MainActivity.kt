@@ -182,6 +182,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
@@ -2694,3 +2695,64 @@ private fun StatusScreen(message:String) {
   }
  }
 }
+
+@Composable
+private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
+ var employees by remember{mutableStateOf(listOf<JSONObject>())}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: payroll must be refreshed from the live server. No saved figures are shown as current.";return}
+  if(branch.isBlank()){message="Select a branch.";return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+    val active=state.optString("activeBranch",branch)
+    if(!active.equals(branch,true))throw IOException("The server returned a different branch. Refresh and select the branch again.")
+    val list=state.optJSONArray("employees")?:org.json.JSONArray()
+    employees=(0 until list.length()).mapNotNull{list.optJSONObject(it)}
+    message="Loaded "+employees.size+" employee payroll records for "+branch+". Figures are not proof of payment."
+   }catch(e:Exception){message=e.message?:"Could not load payroll records."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("PAYROLL",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only · Live branch records · Read-only review",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
+  }
+  OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text(if(busy)"REFRESHING…" else "REFRESH PAYROLL")}
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(employees.isEmpty())Text("No employee payroll records loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  employees.forEach{e->
+   val basic=e.optDouble("basicSalary",0.0)
+   val bonus=e.optDouble("bonus",0.0)
+   val cashIn=e.optDouble("cashIn",0.0)
+   val overtime=(e.optDouble("overtime15",0.0)*1.5*6.50)+(e.optDouble("overtime20",0.0)*2.0*9.00)
+   val gross=basic+overtime
+   val earnings=gross+bonus+cashIn
+   val deductions=e.optDouble("PAYE",0.0)+e.optDouble("NSSA",0.0)+e.optDouble("medicalAid",0.0)+e.optDouble("funeralPolicy",0.0)
+   val net=earnings-deductions
+   Column(Modifier.fillMaxWidth().padding(vertical=10.dp)){
+    Text(e.optString("fullName",e.optString("name","Employee")),color=Color.White,fontWeight=FontWeight.SemiBold)
+    Text(e.optString("employeeNo",e.optString("employeeNumber"))+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
+    Text("Basic "+basic+" · Overtime "+overtime+" · Bonus "+bonus+" · Allowance "+cashIn,color=Color(0xFFB8C2D4),fontSize=12.sp)
+    Text("Deductions "+deductions+" · Calculated net "+net,color=Color(0xFFB8C2D4),fontSize=12.sp)
+    Text("Calculated figures only — not a payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp)
+   }
+   Divider(color=Color(0xFF334155))
+  }
+ }
+}
+
