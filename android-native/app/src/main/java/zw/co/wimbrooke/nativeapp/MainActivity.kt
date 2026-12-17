@@ -160,7 +160,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   onStartupReady()
  }
  when {
-  loading -> StatusScreen("Restoring secure session…")
+  loading -> Box(Modifier.fillMaxSize().background(Ink)) {}
   user!=null && token!=null && user!!.role=="admin" && selectedBranch==null ->
    BranchSelectionScreen(branches,branchError,busy,{branch ->
     scope.launch {
