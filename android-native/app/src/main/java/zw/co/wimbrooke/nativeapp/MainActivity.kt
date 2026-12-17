@@ -2994,14 +2994,16 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
  var offline by remember{mutableStateOf(false)}
  var savedAt by remember{mutableLongStateOf(0L)}
  var message by remember{mutableStateOf("")}
- val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()
- fun restore():Boolean=try{
-  val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
-  val root=JSONObject(raw);report=root.optJSONObject("report")?:JSONObject()
-  val a=root.optJSONArray("details")?:org.json.JSONArray()
-  details=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
-  savedAt=root.optLong("savedAt");offline=true;true
- }catch(_:Exception){false}
+ val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()+":"+from+":"+to
+ fun restore():Boolean {
+  return try{
+   val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+   val root=JSONObject(raw);report=root.optJSONObject("report")?:JSONObject()
+   val a=root.optJSONArray("details")?:org.json.JSONArray()
+   details=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+   savedAt=root.optLong("savedAt");offline=true;true
+  }catch(_:Exception){false}
+ }
  fun load(){
   if(from.length()!=10||to.length()!=10||from>to){message="Enter a valid date range (YYYY-MM-DD).";return}
   if(!hasValidatedNetwork(context)){if(!restore())message="No saved financial report for this scope yet." else message="Showing saved report. It may be out of date.";return}
