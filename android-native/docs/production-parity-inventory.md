@@ -320,3 +320,6 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Payment verification refresh cadence:** The native pending-payment queue now refreshes every five seconds while the screen is open, refreshes when connectivity returns, and schedules queued offline references through network-constrained WorkManager for background completion.
+
+
+- **Push integration dependency check:** Confirmed that neither the GitLab native branch nor the connected GitHub APK repository contains `google-services.json`; the Android Gradle file also has no Firebase Messaging or Google Services plugin and the manifest has no Android 13 notification permission. True FCM registration cannot be completed without the matching Firebase Android app configuration. No placeholder credentials have been committed.
