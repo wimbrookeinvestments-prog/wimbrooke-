@@ -2910,6 +2910,8 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var journalDescription by remember{mutableStateOf("")}
  var journalLines by remember{mutableStateOf(listOf(JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""),JSONObject().put("accountId","").put("debit","").put("credit","").put("memo","")))}
  var savingJournal by remember{mutableStateOf(false)}
+ var trialDeleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var clearTrialConfirm by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun applyAccountingData(data:JSONObject){
   fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
@@ -3059,9 +3061,37 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
   accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
   Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
-  trial.forEach{t->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White);Text("Debit "+t.optDouble("debit")+"   Credit "+t.optDouble("credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
+  if(trial.isNotEmpty())OutlinedButton(onClick={clearTrialConfirm=true},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED TRIAL BALANCE ENTRIES")}
+  trial.forEach{t->
+   Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White)
+    Text("Debit "+t.optDouble("debit")+"   Credit "+t.optDouble("credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+    TextButton(onClick={trialDeleteTarget=t},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context)){Text("DELETE JOURNAL ENTRIES FOR THIS ACCOUNT / CURRENCY",color=Color(0xFFFF8A80),fontSize=10.sp)}
+   };Divider(color=Color(0xFF334155))
+  }
   Text("RECENT JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
   journals.forEach{j->Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp);Text("Debit "+j.optDouble("total_debit")+"   Credit "+j.optDouble("total_credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
+ }
+ if(trialDeleteTarget!=null){
+  val target=trialDeleteTarget!!
+  AlertDialog(onDismissRequest={if(!busy)trialDeleteTarget=null},title={Text("Delete trial balance entries?")},text={Text("This permanently deletes complete posted journal entries affecting account "+target.optString("code")+" in "+target.optString("currency")+". Other account balances in those journals will also be removed to preserve double-entry integrity.")},confirmButton={TextButton(enabled=!busy,onClick={
+   val query="code="+java.net.URLEncoder.encode(target.optString("code"),"UTF-8")+"&currency="+java.net.URLEncoder.encode(target.optString("currency"),"UTF-8")+"&branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+   scope.launch{busy=true;try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/trial-balance?"+query).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=result.optInt("deletedCount").toString()+" complete posted journal entries deleted.";trialDeleteTarget=null;refresh()
+   }catch(e:Exception){message=e.message?:"Could not delete trial balance entries."}finally{busy=false}}
+  }){Text("DELETE COMPLETE JOURNALS")}},dismissButton={TextButton(onClick={trialDeleteTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+ if(clearTrialConfirm){
+  AlertDialog(onDismissRequest={if(!busy)clearTrialConfirm=false},title={Text("Clear posted trial balance?")},text={Text("Permanently delete all posted journal entries in "+(if(branch=="ALL")"all branches" else branch)+". Draft journals are not included.")},confirmButton={TextButton(enabled=!busy,onClick={
+   scope.launch{busy=true;try{
+    val query="all=1&branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/trial-balance?"+query).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=result.optInt("deletedCount").toString()+" posted journal entries deleted.";clearTrialConfirm=false;refresh()
+   }catch(e:Exception){message=e.message?:"Could not clear the trial balance."}finally{busy=false}}
+  }){Text("CLEAR POSTED ENTRIES")}},dismissButton={TextButton(onClick={clearTrialConfirm=false},enabled=!busy){Text("CANCEL")}})
  }
 }
 
