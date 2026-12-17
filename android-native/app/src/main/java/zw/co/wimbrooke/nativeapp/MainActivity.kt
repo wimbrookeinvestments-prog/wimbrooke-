@@ -3398,10 +3398,21 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
 
 @Composable
 private fun StatusScreen(message:String) {
- Box(Modifier.fillMaxSize().background(Ink),contentAlignment=Alignment.Center) {
-  Column(horizontalAlignment=Alignment.CenterHorizontally){
-   Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(190.dp).height(127.dp),contentScale=ContentScale.Fit)
-   Spacer(Modifier.height(22.dp));CircularProgressIndicator(color=Accent);Spacer(Modifier.height(14.dp));Text(message,color=Color(0xFF9EABC2))
+ Box(Modifier.fillMaxSize().background(Ink)) {
+  Image(
+   painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),
+   contentDescription="Wimbrooke Investments logo",
+   modifier=Modifier.size(width=190.dp,height=127.dp).align(Alignment.Center),
+   contentScale=ContentScale.Fit
+  )
+  Row(
+   modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=36.dp),
+   verticalAlignment=Alignment.CenterVertically,
+   horizontalArrangement=Arrangement.Center
+  ) {
+   CircularProgressIndicator(color=Accent,modifier=Modifier.size(18.dp),strokeWidth=2.dp)
+   Spacer(Modifier.width(10.dp))
+   Text(message,color=Color(0xFF9EABC2))
   }
  }
 }
