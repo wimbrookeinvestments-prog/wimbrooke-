@@ -1488,7 +1488,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
  var historyReceiptNumber by remember { mutableStateOf("") }
  var busy by remember { mutableStateOf(false) };var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
- var pendingHistoryReceiptPdf by remember { mutableStateOf<ByteArray?>(null)
+ var pendingHistoryReceiptPdf by remember { mutableStateOf<ByteArray?>(null)}
  val historyReceiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingHistoryReceiptPdf;pendingHistoryReceiptPdf=null
   if(uri!=null&&bytes!=null) scope.launch { try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="Receipt PDF saved." } catch(e:Exception){message=e.message?:"Receipt PDF could not be saved."} }
