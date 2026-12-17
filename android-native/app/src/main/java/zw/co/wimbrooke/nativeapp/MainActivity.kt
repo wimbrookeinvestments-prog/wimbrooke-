@@ -182,6 +182,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,!hasValidatedNetwork(appContext),{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
@@ -2400,6 +2401,65 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   }
   if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+ }
+}
+
+@Composable
+private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var branch by remember{mutableStateOf("ALL")}
+ var accounts by remember{mutableStateOf(listOf<JSONObject>())}
+ var journals by remember{mutableStateOf(listOf<JSONObject>())}
+ var trial by remember{mutableStateOf(listOf<JSONObject>())}
+ var accountCount by remember{mutableStateOf(0)}
+ var postedCount by remember{mutableStateOf(0)}
+ var draftCount by remember{mutableStateOf(0)}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ fun refresh() {
+  if(!hasValidatedNetwork(context)){message="OFFLINE: accounting records require a live server connection.";return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val suffix="?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/bootstrap"+suffix).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
+    accounts=rows("accounts");journals=rows("journals");trial=rows("trialBalance")
+    val summary=data.optJSONObject("summary")?:JSONObject()
+    accountCount=summary.optInt("accountCount",accounts.size);postedCount=summary.optInt("postedCount");draftCount=summary.optInt("draftCount")
+    message="Accounting data loaded from the production server."
+   } catch(e:Exception){message=e.message?:"Could not load accounting records."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("LEDGERS & ACCOUNTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Read-only accounting overview · Administrator",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(12.dp))
+  Text("BRANCH SCOPE",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
+   (listOf("ALL")+branches).distinct().forEach { name ->
+    OutlinedButton(onClick={branch=name;refresh()},enabled=!busy){Text(name)}
+   }
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   listOf("Accounts" to accountCount,"Posted" to postedCount,"Drafts" to draftCount).forEach{(label,count)->
+    Surface(color=Color(0xFF18243A),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=Color(0xFF9EABC2),fontSize=11.sp);Text(count.toString(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
+   }
+  }
+  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"REFRESHING…" else "REFRESH ACCOUNTING DATA")}
+  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("CHART OF ACCOUNTS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.optBoolean("is_active"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
+  Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  trial.forEach{t->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White);Text("Debit "+t.optDouble("debit")+"   Credit "+t.optDouble("credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
+  Text("RECENT JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  journals.forEach{j->Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp);Text("Debit "+j.optDouble("total_debit")+"   Credit "+j.optDouble("total_credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
  }
 }
 
