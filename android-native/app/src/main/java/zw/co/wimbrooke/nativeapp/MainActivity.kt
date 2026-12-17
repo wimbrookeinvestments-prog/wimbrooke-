@@ -400,7 +400,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   if(user.role=="worker") {
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
-    Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CHECKOUT")}
+    Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty()&&pendingSaleJson==null,modifier=Modifier.weight(1f)){Text(if(pendingSaleJson==null)"CHECKOUT" else "PENDING SALE")}
    }
   } else {
    Text("Checkout for this role is not connected yet.",color=Color(0xFF8491A8),fontSize=11.sp)
