@@ -2027,7 +2027,9 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
 }
 
 
-private fun xlsxEscape(value:String):String = value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+private fun xlsxEscape(value:String):String = value
+ .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"),"")
+ .replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
 private fun xlsxColumn(index:Int):String {
  var n=index+1;var out=""
  while(n>0){val r=(n-1)%26;out=('A'.code+r).toChar()+out;n=(n-1)/26}
