@@ -183,3 +183,12 @@ The screenshot comparison is an explicit correction to earlier broad progress de
 - Added Payment Verification to the Administrator and Manager native workspace navigation and connected its screen route.
 - Customer Database and Supplier Database were rechecked: a native read-only screen and route do exist. It loads and caches records from POS state, but does not yet provide profile create/edit/delete or supplier payment request actions. Earlier screenshot comparison wording that said the screens were absent is superseded; their mutation/workflow parity remains incomplete.
 - Payment Verification is source-committed only. No compile, APK build, device test, or live API transaction was run. It must be compile-checked before release.
+
+
+## Additional native workflows committed — 2026-12-17
+
+- Payment Verification: native Administrator/Manager screen, production list and verify endpoints, payment reference required, confirmation step, server-enforced branch/role and accounting validation. Source-level checks passed; no compile/device/live transaction test.
+- Branch Document Settings: administrator-only screen reads and updates the deployed `/api/admin/document-settings` contract for branch phone, TIN, address and bank account details. It is online-only; no local draft is represented as saved. Source-level checks passed; no compile/device/live write test.
+- Supplier Payment Request: cashier-only screen posts to `/api/worker/payment-requests`, validates payee and positive amount, supports USD/ZWG and Cash/Bank/Swipe/EcoCash, and clearly states that submission is a request only—not authorisation or payment. Server assigns the cashier's branch. Source-level checks passed; no compile/device/live transaction test.
+
+Still outstanding: customer/supplier profile mutations and supplier payment request status/authorisation in the admin voucher screen; credit receipt settlement; branch management tools; voucher authorise/reject; purchase-order receiving; push device-token registration; accounting final-report and trial-balance actions; complete parity verification of existing screens and their offline/sync behavior. Do not call the full app complete until these are implemented and tested.
