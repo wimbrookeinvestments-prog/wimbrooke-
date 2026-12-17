@@ -192,3 +192,54 @@ The screenshot comparison is an explicit correction to earlier broad progress de
 - Supplier Payment Request: cashier-only screen posts to `/api/worker/payment-requests`, validates payee and positive amount, supports USD/ZWG and Cash/Bank/Swipe/EcoCash, and clearly states that submission is a request only—not authorisation or payment. Server assigns the cashier's branch. Source-level checks passed; no compile/device/live transaction test.
 
 Still outstanding: customer/supplier profile mutations and supplier payment request status/authorisation in the admin voucher screen; credit receipt settlement; branch management tools; voucher authorise/reject; purchase-order receiving; push device-token registration; accounting final-report and trial-balance actions; complete parity verification of existing screens and their offline/sync behavior. Do not call the full app complete until these are implemented and tested.
+
+
+## Consolidated Cloudflare-to-native remaining work audit — 2026-12-17
+
+This audit compares the deployed Worker source retrieved read-only from Cloudflare with the current native `MainActivity.kt` on `native-apk-live-production-fresh`. It is a static source comparison, not a live transaction test. The user’s supplied Administrator sidebar screenshot is the reference for the visible workspace menu.
+
+### Confirmed Cloudflare features/actions not yet connected in native source
+
+1. **Fixed Asset Register** — Cloudflare workspace contains `state.assets` and asset-register UI/actions (add/edit/delete/clear). No native asset-register screen, route or matching UI/action was found.
+2. **Branch Management** — Cloudflare has the separate Branch & Admin Tools area and Branch Management modal for adding and deleting branches, including checks that prevent deleting branches with linked transactions. Native has branch selection but no equivalent branch-management screen/actions.
+3. **Credit receipt settlement** — Worker `POST /api/admin/credit-receipts/:id/payment` is administrator-only; records Cash/EcoCash/Bank-Swipe/Direct Deposit payment with request ID, updates outstanding balance/history and creates a draft accounting journal. No native call or settlement UI was found.
+4. **Purchase order receiving** — Worker `POST /api/admin/orders/:id/receive` supports admin/manager and validates branch, manager assigned-branch scope, paid/partially received status and received quantity. Native order/voucher screen exists, but no direct receive endpoint/action was found.
+5. **Payment voucher authorise/reject** — Worker `POST /api/admin/vouchers/:id/authorize` (admin-only) and reject route (admin/manager role per handler) update payment and audit state. Native order/voucher screen exists, but no direct voucher action calls were found.
+6. **Supplier payment authorisation queue** — Cloudflare procurement UI includes a Payment Authorisations queue with pending/paid status, method selection and authorise action. Native has cashier request submission, but no corresponding administrator queue/status/authorisation UI or voucher endpoint calls.
+7. **Saved accounting final reports** — Worker GET/POST/DELETE `/api/admin/accounting/final-reports` supports saved financial statement snapshots and deletion. Native accounting reports are present, but no calls to these final-report endpoints were found.
+8. **Trial Balance deletion controls** — Worker DELETE `/api/admin/accounting/trial-balance` deletes complete posted journals by account/currency/branch or all in scope. Native has accounting reports but no corresponding endpoint calls or destructive confirmation workflow.
+9. **Push notification device registration** — Worker POST/DELETE `/api/notifications/device-token` registers/removes device tokens. Native in-app notification loading/read is present, but no device-token registration lifecycle was found.
+10. **Setup/first administrator flow** — Worker `/api/setup/status` and `/api/setup/admin` exist. No native first-time setup flow/API calls were found; verify whether the deployed Wimbrooke installation exposes this to users before deciding whether it belongs in the APK.
+
+### Present in native screens, but not yet proven at full Cloudflare parity
+
+- **Customer and Supplier Database:** native screen exists and loads cached POS-state records. The full Cloudflare profile workflows (create/edit/delete, contacts, balances and supplier-related actions) need comparison; do not treat read-only listing as complete.
+- **Ledgers & Accounts / Accounting & Finance:** native accounting bootstrap, accounts, journals and reports calls exist. The separate full fixed-asset register, saved financial statement snapshots, trial-balance controls and all production ledger actions still need coverage.
+- **Orders & Vouchers:** native screen exists and shared state is available, but the receiving, voucher authorise/reject, and payment-authorisation queue actions listed above are missing direct native endpoint calls.
+- **Quotations & Invoices / Documents:** native document list/create/edit/convert/delete paths exist; branch document settings are now connected. Compare all production document fields, numbering, PDF output, permissions and branch defaults before sign-off.
+- **Notifications:** in-app feed/read actions exist; push device token registration/removal is missing.
+- **Admin sidebar tools:** native auto-print preference and printer/test-print UI exist, but compare live Auto-Print behaviour and thermal calibration/receipt-width controls one-to-one. Branch manager tool is missing.
+- **POS & Catalogue:** native POS screen and shared state calls exist; verify every catalogue edit, stock mutation, virtual balance, debtor/creditor, customer, and payment workflow against the live web workspace.
+
+### Already connected in native source (source-level only)
+
+- Authentication/session: login, current user, logout.
+- POS state/revision and shared state retrieval.
+- Cashier sales and receipt edit/void/reprint paths.
+- Branch transfers; cashier and admin stock requests.
+- Documents; staff and activity; exchange rate.
+- Accounting bootstrap, accounts, journals and reports.
+- Notifications feed/read; payroll; report exports.
+- Payment Verification (new native screen), Branch Document Settings (new native screen), and Cashier Supplier Payment Request (new native screen).
+
+### Priority order for the remaining native work
+
+1. Fixed Asset Register and Branch Management (visible live workspace functionality).
+2. Administrator Supplier Payment Authorisations queue plus voucher authorise/reject.
+3. Credit receipt settlement.
+4. Purchase order receiving.
+5. Saved final accounting reports and Trial Balance controls.
+6. Push notification registration/removal.
+7. Full customer/supplier, POS/catalogue, document and role-permission parity audit; finish receipt/PDF design comparisons and offline sync safety checks.
+
+No Cloudflare Worker code, production data, accounts, routes or deployments were changed. No APK/CI build or live business transaction was run. This audit does not claim compile or device-test success.
