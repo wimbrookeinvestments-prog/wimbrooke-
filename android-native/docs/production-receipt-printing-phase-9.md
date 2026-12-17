@@ -42,13 +42,19 @@ Bluetooth discovery polls the device list while scanning; it stops after a bound
 
 ## Native implementation checklist
 
-- [ ] Recreate the exact receipt content and formatting in native UI/PDF output.
+- [x] Implement native receipt PDF generation and use that same PDF as the source for Android system printing and rasterized ESC/POS thermal output. Exact visual parity remains pending side-by-side rendered checks.
 - [ ] Load per-branch receipt settings and preserve 58/80/110mm and A4 widths.
-- [ ] Implement built-in printer capability detection and text/image output.
-- [ ] Implement Bluetooth permission, discovery, device list, connect/disconnect and text/image printing.
-- [ ] Preserve system/USB print fallback and honest printer error states.
+- [ ] Built-in printer capability detection/output is not implemented; the native APK uses Bluetooth Classic SPP and USB/OTG transports.
+- [x] Implement Android 12+ Bluetooth permission request and paired-device list, connect/disconnect, and ESC/POS receipt raster printing. Discovery is intentionally limited to devices already paired in Android Settings; no active scan is implemented.
+- [x] Implement USB host device listing, permission request, bulk OUT connection and ESC/POS receipt raster printing.
+- [x] Preserve Android system print-service fallback and honest connection/transfer error states.
 - [ ] Keep receipt reprint server-authorized and online-only.
 - [ ] Clearly label any future offline provisional receipt; never allocate an official receipt number locally.
 - [ ] Verify printer output on actual supported Android devices before claiming it works.
 
 No printer was connected or tested. No production endpoint was called. No live system changes or APK build were made.
+
+
+## Source recheck — 2026-12-17
+
+`NativePrinterSupport.kt` and `MainActivity.kt` were re-read. The native code now includes Bluetooth Classic SPP connections to paired devices, USB host bulk-output transport, ESC/POS test print, thermal printing of the generated receipt PDF via monochrome raster commands, Android PrintManager output, and auto-print after a receipt is accepted when enabled. The auto-print path reports data transfer, not confirmed paper output. No printer was connected, no print was physically verified, and no Gradle build/device test was run. The original production built-in printer bridge is not part of this native transport implementation.
