@@ -1165,6 +1165,10 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   } catch(_:Exception){null} ?: return Result.success()
   val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()} ?: return Result.failure()
   val expectedBranch=inputData.getString("branch")?.takeIf{it.isNotBlank()} ?: return Result.failure()
+  val authenticatedStaff=try { getCurrentUser(token) } catch(e:Exception) {
+   return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()
+  }
+  if(authenticatedStaff.role!="worker" || authenticatedStaff.id!=expectedUserId || !authenticatedStaff.branch.equals(expectedBranch,true)) return Result.retry()
   val staff=readCachedStaffUser(applicationContext) ?: return Result.retry()
   if(staff.role!="worker" || staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true)) return Result.retry()
   val queued=readOfflineCashierQueue(applicationContext,staff)
