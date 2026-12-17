@@ -2739,14 +2739,14 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
    val basic=e.optDouble("basicSalary",0.0)
    val bonus=e.optDouble("bonus",0.0)
    val cashIn=e.optDouble("cashIn",0.0)
-   val overtime=(e.optDouble("overtime15",0.0)*1.5*6.50)+(e.optDouble("overtime20",0.0)*2.0*9.00)
+   val overtime=(e.optDouble("ot15Hours",0.0)*6.50)+(e.optDouble("ot20Hours",0.0)*9.00)
    val gross=basic+overtime
    val earnings=gross+bonus+cashIn
-   val deductions=e.optDouble("PAYE",0.0)+e.optDouble("NSSA",0.0)+e.optDouble("medicalAid",0.0)+e.optDouble("funeralPolicy",0.0)
+   val deductions=e.optDouble("paye",0.0)+e.optDouble("nssa",0.0)+e.optDouble("medicalAid",0.0)+e.optDouble("funeralPolicy",0.0)
    val net=earnings-deductions
    Column(Modifier.fillMaxWidth().padding(vertical=10.dp)){
     Text(e.optString("fullName",e.optString("name","Employee")),color=Color.White,fontWeight=FontWeight.SemiBold)
-    Text(e.optString("employeeNo",e.optString("employeeNumber"))+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
+    Text(e.optString("empNo")+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
     Text("Basic "+basic+" · Overtime "+overtime+" · Bonus "+bonus+" · Allowance "+cashIn,color=Color(0xFFB8C2D4),fontSize=12.sp)
     Text("Deductions "+deductions+" · Calculated net "+net,color=Color(0xFFB8C2D4),fontSize=12.sp)
     Text("Calculated figures only — not a payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp)
