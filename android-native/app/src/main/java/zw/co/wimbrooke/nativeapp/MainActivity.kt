@@ -3776,7 +3776,8 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
  if(pending!=null) {
   val sale=rows.firstOrNull{it.optString("id")==pending.first}
   val legs=sale?.optJSONArray("payments")
-  val leg=legs?.optJSONObject((0 until (legs?.length()?:0)).firstOrNull{legs.optJSONObject(it)?.optInt("paymentIndex",it)==pending.second}?:-1)
+  val legIndex=if(legs==null) -1 else (0 until legs.length()).firstOrNull{legs.optJSONObject(it)?.optInt("paymentIndex",it)==pending.second}?:-1
+  val leg=if(legIndex>=0) legs?.optJSONObject(legIndex) else null
   AlertDialog(onDismissRequest={if(busyKey.isBlank())confirming=null},title={Text("Confirm payment verification?")},text={Text("Verify only "+(leg?.optString("mode")?:"selected payment")+" for receipt "+pending.first+"? The production server will update the matching virtual balance and accounting entry.")},confirmButton={TextButton(onClick={verify(pending.first,pending.second)},enabled=busyKey.isBlank()){Text("CONFIRM")}},dismissButton={TextButton(onClick={confirming=null},enabled=busyKey.isBlank()){Text("CANCEL")}})
  }
 }
