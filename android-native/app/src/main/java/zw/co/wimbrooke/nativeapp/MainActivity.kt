@@ -188,6 +188,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="admin" -> NativeAdminStockRequestsScreen(token!!,posSnapshot!!.branch,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Accounting & Finance" && user!!.role=="admin" -> NativeAccountingFinanceReportsScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule in listOf("Customer Database","Supplier Database") && user!!.role=="admin" -> NativeCustomerSupplierDatabaseScreen(token!!,posSnapshot!!.branch,activeModule!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
@@ -2976,6 +2977,99 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
   }
   if(visible.isEmpty()&&!loading)Text("No requests in this filter.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
   Text("Read-only view. Approval, rejection, fulfilment, deletion and stock movement are not performed here.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+}
+
+
+@Composable
+private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=LocalContext.current;val scope=rememberCoroutineScope()
+ val today=remember{java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())}
+ var from by remember{mutableStateOf(today.take(4)+"-01-01")}
+ var to by remember{mutableStateOf(today)}
+ var branch by remember{mutableStateOf("ALL")}
+ var report by remember{mutableStateOf(JSONObject())}
+ var details by remember{mutableStateOf<List<JSONObject>>(emptyList())}
+ var busy by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()
+ fun restore():Boolean=try{
+  val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+  val root=JSONObject(raw);report=root.optJSONObject("report")?:JSONObject()
+  val a=root.optJSONArray("details")?:org.json.JSONArray()
+  details=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+  savedAt=root.optLong("savedAt");offline=true;true
+ }catch(_:Exception){false}
+ fun load(){
+  if(from.length()!=10||to.length()!=10||from>to){message="Enter a valid date range (YYYY-MM-DD).";return}
+  if(!hasValidatedNetwork(context)){if(!restore())message="No saved financial report for this scope yet." else message="Showing saved report. It may be out of date.";return}
+  busy=true;message=""
+  val url=BuildConfig.API_BASE_URL+"api/admin/accounting/reports?branch="+java.net.URLEncoder.encode(branch,"UTF-8")+"&from="+from+"&to="+to
+  val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  scope.launch{
+   try{
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    report=root
+    val a=root.optJSONArray("details")?:org.json.JSONArray()
+    details=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+    val stamp=System.currentTimeMillis();savedAt=stamp;offline=false
+    val arr=org.json.JSONArray();details.forEach{arr.put(it)}
+    offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("report",root).put("details",arr).put("savedAt",stamp).put("from",from).put("to",to).toString()).apply()
+    message="Financial report refreshed from the server."
+   }catch(e:Exception){if(restore())message="Refresh failed. Showing the last saved report." else message=e.message?:"Could not load financial report."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){load()}
+ val currencies=report.optJSONArray("currencies")?:org.json.JSONArray()
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("ACCOUNTING & FINANCE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Profit & loss, balance sheet and financial activity",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(offline)Text("OFFLINE · SAVED REPORT · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Text("REPORTING BRANCH",color=Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  var branchExpanded by remember{mutableStateOf(false)}
+  Box{
+   OutlinedButton(onClick={branchExpanded=true},modifier=Modifier.fillMaxWidth()){Text(if(branch=="ALL")"All branches — consolidated" else branch)}
+   DropdownMenu(expanded=branchExpanded,onDismissRequest={branchExpanded=false}){
+    (listOf("ALL")+branches).distinct().forEach{b->DropdownMenuItem(text={Text(if(b=="ALL")"All branches — consolidated" else b)},onClick={branch=b;branchExpanded=false})}
+   }
+  }
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){
+   OutlinedTextField(value=from,onValueChange={from=it},label={Text("From (YYYY-MM-DD)")},singleLine=true,modifier=Modifier.weight(1f))
+   OutlinedTextField(value=to,onValueChange={to=it},label={Text("To (YYYY-MM-DD)")},singleLine=true,modifier=Modifier.weight(1f))
+  }
+  Button(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"LOADING…" else "APPLY DATE RANGE / REFRESH")}
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(offline&&savedAt>0)Text("Saved: "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFFFFC66D),fontSize=11.sp)
+  if(currencies.length()==0)Text("No financial summary is available for this saved report.",color=Color(0xFF9EABC2),modifier=Modifier.padding(top=12.dp))
+  for(i in 0 until currencies.length()){
+   val g=currencies.optJSONObject(i)?:continue;val currency=g.optString("currency","USD")
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+    Column(Modifier.padding(14.dp)){
+     Text(currency+" FINANCIAL SUMMARY",color=Color.White,fontWeight=FontWeight.Bold)
+     val labels=listOf("Income" to "income","Expenses" to "expenses","Net Profit / Loss" to "netProfit","Cash & Bank Movement" to "cashMovement","Assets" to "assets","Liabilities" to "liabilities","Equity incl. Current Profit" to "equityIncludingCurrentProfit")
+     labels.forEach{(label,key)->Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(label,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(currency+" "+String.format(java.util.Locale.US,"%,.2f",g.optDouble(key)),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold)}}
+     val lines=g.optJSONArray("lines")?:org.json.JSONArray()
+     if(lines.length()>0){Divider(color=Color(0xFF344054),modifier=Modifier.padding(vertical=8.dp));Text("ACCOUNT BALANCES",color=Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold)}
+     for(j in 0 until lines.length()){val line=lines.optJSONObject(j)?:continue;Row(Modifier.fillMaxWidth().padding(vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(line.optString("code")+" · "+line.optString("name"),color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.weight(1f));Text(String.format(java.util.Locale.US,"%,.2f",line.optDouble("balance")),color=Color.White,fontSize=11.sp)}}
+    }
+   }
+  }
+  Text("DETAILED FINANCIAL ACTIVITY · "+details.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  details.take(200).forEach{d->
+   Surface(color=Card,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)){
+    Column(Modifier.padding(10.dp)){
+     Text(d.optString("date")+" · "+d.optString("entryNo"),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+     Text(d.optString("description"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text(d.optString("branch")+" · "+d.optString("currency")+" · "+d.optString("accountCode")+" "+d.optString("accountName"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     Text(d.optString("type")+" · "+d.optString("memo")+" · "+d.optString("amount"),color=Color(0xFFB8C2D4),fontSize=10.sp)
+    }
+   }
+  }
+  if(details.size>200)Text("Showing first 200 detail rows.",color=Color(0xFF9EABC2),fontSize=10.sp)
  }
 }
 
