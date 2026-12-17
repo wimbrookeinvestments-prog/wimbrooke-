@@ -238,6 +238,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Fixed Assets & Depreciation" && user!!.role=="admin" -> NativeFixedAssetsScreen(token!!,{activeModule="Ledgers & Accounts"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Bluetooth Devices" && user!!.role in listOf("admin","worker") -> NativePrinterScreen({activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Receipt & Printer Settings" && user!!.role in listOf("admin","worker") -> NativeReceiptSettingsScreen(user!!,posSnapshot!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,!hasValidatedNetwork(appContext),{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
@@ -711,8 +712,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
- Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+ Column(Modifier.fillMaxSize().background(Ink),horizontalAlignment=Alignment.CenterHorizontally) {
+  Column(Modifier.fillMaxWidth().widthIn(max=720.dp).padding(horizontal=16.dp)) {
+  Row(Modifier.fillMaxWidth().heightIn(min=64.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
     Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
     Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
@@ -721,6 +723,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    TextButton(onClick=onNotifications){Text("🔔")}
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
   }
+  }
+  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
@@ -739,44 +743,6 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    }
-  }
-  Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-   Column(Modifier.weight(1f)) {
-    Text("AUTO-PRINT RECEIPTS",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
-    Text("Automatically send each new receipt to the connected Bluetooth/USB printer.",color=Color(0xFF9EABC2),fontSize=10.sp)
-   }
-   Switch(checked=autoPrintEnabled,onCheckedChange={enabled->autoPrintEnabled=enabled;saveAutoPrintEnabled(context,user.id,enabled)})
-  }
-  if(user.role=="admin"){
-   Text("RECEIPT PAPER WIDTH · "+(if(paperWidth=="A4")"A4" else paperWidth+"mm"),color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
-   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
-    listOf("58","80","110","A4").forEach{width->
-     FilterChip(selected=paperWidth==width,onClick={
-      if(!hasValidatedNetwork(context))statusMessage="Reconnect before changing official receipt paper settings."
-      else scope.launch{
-       paperWidthBusy=true
-       try{
-        val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(snapshot.branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
-        val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
-        val live=root.optJSONObject("state")?:throw IOException("The branch state is unavailable.")
-        val baseline=JSONObject(live.toString())
-        val settings=live.optJSONObject("receiptSettings")?:JSONObject()
-        val branchSettings=settings.optJSONObject(snapshot.branch)?:JSONObject()
-        branchSettings.put("paperWidth",width);settings.put(snapshot.branch,branchSettings);live.put("receiptSettings",settings)
-        val body=JSONObject().put("state",live).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
-        val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
-        withContext(Dispatchers.IO){request(put){JSONObject(it)}}
-        paperWidth=width;statusMessage="Receipt paper width saved for "+snapshot.branch+"."
-        onSaleAccepted()
-       }catch(e:ApiHttpException){statusMessage=if(e.statusCode==409)"Branch settings changed on another device. Refresh and try again." else e.message?:"Could not save receipt paper width."}
-       catch(e:Exception){statusMessage=e.message?:"Could not save receipt paper width."}
-       finally{paperWidthBusy=false}
-      }
-     },enabled=!paperWidthBusy&&hasValidatedNetwork(context),label={Text(if(width=="A4")"A4" else width+"mm",fontSize=10.sp)})
-    }
-   }
-   OutlinedButton(onClick={showCalibrationConfirm=true},enabled=!calibrationBusy&&NativePrinterSession.connectedName()!=null,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(calibrationBusy)"PRINTING TEST…" else "PRINT CALIBRATION RECEIPT")}
-   Text("Prints a sample receipt using the selected paper width. It does not create a sale or change any balance.",color=Color(0xFF9EABC2),fontSize=10.sp)
   }
   if(offlineQueue.isNotEmpty()) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
@@ -1006,6 +972,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      statusMessage?.let{Text(it,color=Color(0xFFB8C8FF),fontSize=10.sp)}
     }
    }
+  }
   }
  }
 }
@@ -4582,14 +4549,73 @@ private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()
  }
 }
 
+
+@Composable
+private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var autoPrint by remember(user.id){mutableStateOf(readAutoPrintEnabled(context,user.id))}
+ var paperWidth by remember(snapshot.branch,snapshot.receiptSettings.paperWidth){mutableStateOf(if(snapshot.receiptSettings.paperWidth in listOf("58","80","110","A4"))snapshot.receiptSettings.paperWidth else "80")}
+ var busy by remember{mutableStateOf(false)}
+ var calibration by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Text("RECEIPT & PRINTER SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("These settings apply to receipts for "+snapshot.branch+".",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+   Column(Modifier.weight(1f)) {
+    Text("AUTO-PRINT RECEIPTS",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
+    Text("Automatically send each new receipt to the connected Bluetooth/USB printer.",color=Color(0xFF9EABC2),fontSize=11.sp)
+   }
+   Switch(checked=autoPrint,onCheckedChange={enabled->autoPrint=enabled;saveAutoPrintEnabled(context,user.id,enabled)})
+  }
+  if(user.role=="admin") {
+   Text("RECEIPT PAPER WIDTH · "+(if(paperWidth=="A4")"A4" else paperWidth+"mm"),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+    listOf("58","80","110","A4").forEach { width ->
+     FilterChip(selected=paperWidth==width,onClick={
+      if(!hasValidatedNetwork(context))message="Reconnect before changing official receipt paper settings."
+      else scope.launch {
+       busy=true
+       try {
+        val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(snapshot.branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+        val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+        val live=root.optJSONObject("state")?:throw IOException("The branch state is unavailable.")
+        val baseline=JSONObject(live.toString())
+        val settings=live.optJSONObject("receiptSettings")?:JSONObject()
+        val branchSettings=settings.optJSONObject(snapshot.branch)?:JSONObject()
+        branchSettings.put("paperWidth",width);settings.put(snapshot.branch,branchSettings);live.put("receiptSettings",settings)
+        val body=JSONObject().put("state",live).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+        val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+        withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+        paperWidth=width;message="Receipt paper width saved for "+snapshot.branch+"."
+       } catch(e:Exception) { message=e.message?:"Could not save receipt paper width." }
+       finally { busy=false }
+      }
+     },enabled=!busy&&hasValidatedNetwork(context),label={Text(if(width=="A4")"A4" else width+"mm",fontSize=10.sp)})
+    }
+   }
+   OutlinedButton(onClick={calibration=true},enabled=!busy&&NativePrinterSession.connectedName()!=null,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text("PRINT CALIBRATION RECEIPT")}
+   Text("Prints a sample receipt using the selected paper width. It does not create a sale or change any balance.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C8FF),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+ }
+ if(calibration) AlertDialog(onDismissRequest={calibration=false},title={Text("Printer calibration test")},text={Text("Print one sample receipt using "+(if(paperWidth=="A4")"A4" else paperWidth+"mm")+" paper? No sale or financial record will be created.")},confirmButton={TextButton(onClick={
+  calibration=false
+  val test=NativeReceipt("TEST-PRINT-001",java.time.Instant.now().toString(),"Printer Calibration Test",snapshot.branch,"USD",10.0,"TEST PRINT",user.fullName,listOf(NativeReceiptLine("WP Thermal Alignment Check","1","each",10.0,10.0)),listOf(NativeReceiptPayment("CASH",10.0)),subtotal=10.0)
+  scope.launch{busy=true;try{printCashierReceiptToConnectedPrinter(context,test);message="Calibration receipt data sent to the connected printer."}catch(e:Exception){message=e.message?:"Could not print the calibration receipt."}finally{busy=false}}
+ }){Text("PRINT TEST")}},dismissButton={TextButton(onClick={calibration=false}){Text("CANCEL")}})
+}
+
 @Composable
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
-  "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
+  "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Receipt & Printer Settings","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
-  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
