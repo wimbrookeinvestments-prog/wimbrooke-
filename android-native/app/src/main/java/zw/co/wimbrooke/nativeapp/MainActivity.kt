@@ -2482,19 +2482,37 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
  var tab by remember{mutableStateOf("STAFF")}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
+ var showingOfflineCache by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
+ fun cachedRows(key:String):List<JSONObject> = try {
+  val a=org.json.JSONArray(offlineCachePrefs(context).getString(key,"[]")?:"[]")
+  (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+ }catch(_:Exception){emptyList()}
+ fun loadCache(){
+  staff=cachedRows("admin-staff-cache")
+  activities=cachedRows("admin-activity-cache")
+  showingOfflineCache=true
+  message=if(staff.isEmpty()&&activities.isEmpty()) "OFFLINE: no saved staff or audit records are available on this device yet." else "OFFLINE · Showing encrypted saved records. These may be out of date; no changes can be made here."
+ }
  fun refresh(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: staff and audit activity must be loaded from the live server.";return}
+  if(!hasValidatedNetwork(context)){loadCache();return}
   scope.launch {
    busy=true;message=""
    try {
     val staffReq=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff").header("Authorization","Bearer "+token).get().build()
     val activityReq=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/activity").header("Authorization","Bearer "+token).get().build()
     val results=withContext(Dispatchers.IO){listOf(request(staffReq){JSONObject(it)},request(activityReq){JSONObject(it)})}
-    fun rows(data:JSONObject,key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
+    fun rows(data:JSONObject,key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}}
     staff=rows(results[0],"staff");activities=rows(results[1],"activities")
+    offlineCachePrefs(context).edit()
+     .putString("admin-staff-cache",org.json.JSONArray(staff).toString())
+     .putString("admin-activity-cache",org.json.JSONArray(activities).toString()).apply()
+    showingOfflineCache=false
     message="Loaded "+staff.size+" staff accounts and "+activities.size+" recent audit events."
-   }catch(e:Exception){message=e.message?:"Could not load staff activity."}
+   }catch(e:Exception){
+    loadCache()
+    if(staff.isEmpty()&&activities.isEmpty())message=e.message?:"Could not load staff activity."
+   }
    finally{busy=false}
   }
  }
@@ -2503,6 +2521,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Administrator-only staff register and audit history.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(showingOfflineCache) Text("OFFLINE · SAVED DEVICE COPY",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
    OutlinedButton(onClick={tab="STAFF"}){Text("STAFF ("+staff.size+")")}
    OutlinedButton(onClick={tab="ACTIVITY"}){Text("ACTIVITY ("+activities.size+")")}
