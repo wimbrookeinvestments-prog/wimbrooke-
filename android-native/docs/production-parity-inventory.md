@@ -323,3 +323,16 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Push integration dependency check:** Confirmed that neither the GitLab native branch nor the connected GitHub APK repository contains `google-services.json`; the Android Gradle file also has no Firebase Messaging or Google Services plugin and the manifest has no Android 13 notification permission. True FCM registration cannot be completed without the matching Firebase Android app configuration. No placeholder credentials have been committed.
+
+
+## Firebase push source verification — 2026-12-17
+
+A fresh read-only check of the current development branch and Cloudflare Worker configuration confirms:
+
+- `android-native/app/google-services.json` is present and includes the exact Android application ID `zw.co.wimbrooke.investments.wp` in Firebase project `wimbrooke-403fd`.
+- The Android Google Services Gradle plugin and Firebase Messaging dependency are present; the manifest declares the messaging service and Android 13+ notification permission.
+- The sign-in/session restoration flow registers the FCM token after authentication; token refresh re-registers the refreshed token; sign-out attempts token unregistration before the API logout.
+- The Cloudflare Worker contains the authenticated `/api/notifications/device-token` route and Firebase HTTP v1 sending implementation.
+- A read-only Cloudflare secret-binding listing confirms that `FIREBASE_SERVICE_ACCOUNT_JSON` is bound to the Worker as a secret-text binding. The secret value was not retrieved or exposed, and this check does not prove that the credential is valid or that a real push was delivered.
+
+This is source/configuration verification only. No live push test, APK build, emulator/device test, production transaction, Worker edit or deployment was performed. Physical printer alignment and end-to-end online/offline sync still require later device validation. The native app is not yet release-certified.
