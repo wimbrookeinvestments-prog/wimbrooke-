@@ -182,6 +182,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
@@ -2401,6 +2402,65 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   }
   if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+ }
+}
+
+@Composable
+private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var staff by remember{mutableStateOf(listOf<JSONObject>())}
+ var activities by remember{mutableStateOf(listOf<JSONObject>())}
+ var tab by remember{mutableStateOf("STAFF")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: staff and audit activity must be loaded from the live server.";return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val staffReq=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff").header("Authorization","Bearer "+token).get().build()
+    val activityReq=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/activity").header("Authorization","Bearer "+token).get().build()
+    val results=withContext(Dispatchers.IO){listOf(request(staffReq){JSONObject(it)},request(activityReq){JSONObject(it)})}
+    fun rows(data:JSONObject,key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
+    staff=rows(results[0],"staff");activities=rows(results[1],"activities")
+    message="Loaded "+staff.size+" staff accounts and "+activities.size+" recent audit events."
+   }catch(e:Exception){message=e.message?:"Could not load staff activity."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only staff register and audit history.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
+   OutlinedButton(onClick={tab="STAFF"}){Text("STAFF ("+staff.size+")")}
+   OutlinedButton(onClick={tab="ACTIVITY"}){Text("ACTIVITY ("+activities.size+")")}
+   OutlinedButton(onClick={refresh},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(tab=="STAFF"){
+   staff.forEach{u->
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(u.optString("full_name",u.optString("username")),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text("@"+u.optString("username")+" · "+u.optString("role").uppercase()+" · "+u.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text((if(u.optInt("active")==1)"ACTIVE" else "INACTIVE")+" · "+u.optString("email"),color=if(u.optInt("active")==1)Color(0xFF77D6A0) else Color(0xFFFF9A9A),fontSize=11.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  } else {
+   activities.forEach{a->
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(a.optString("action").replace('_',' ').uppercase(),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(a.optString("full_name",a.optString("username"))+" · "+a.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(a.optString("record_type")+" · "+a.optString("record_id"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(a.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     if(a.optString("details").isNotBlank())Text(a.optString("details"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  }
  }
 }
 
