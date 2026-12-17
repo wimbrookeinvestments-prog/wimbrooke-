@@ -2546,7 +2546,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
    finally{busy=false}
   }
  }
- LaunchedEffect(Unit){refresh()}
+ LaunchedEffect(branch){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -2582,6 +2582,15 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
  }
 }
 
+private fun adminAccountingCacheKey(branch:String)="admin-accounting:"+branch.trim().lowercase()
+private fun saveAdminAccountingCache(context:android.content.Context,branch:String,data:JSONObject){
+ val saved=JSONObject(data.toString()).put("_savedAt",System.currentTimeMillis())
+ offlineCachePrefs(context).edit().putString(adminAccountingCacheKey(branch),saved.toString()).apply()
+}
+private fun readAdminAccountingCache(context:android.content.Context,branch:String):JSONObject?=try{
+ offlineCachePrefs(context).getString(adminAccountingCacheKey(branch),null)?.let{JSONObject(it)}
+}catch(_:Exception){null}
+
 @Composable
 private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
@@ -2592,6 +2601,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var accountCount by remember{mutableStateOf(0)}
  var postedCount by remember{mutableStateOf(0)}
  var draftCount by remember{mutableStateOf(0)}
+ var showingCachedAccounting by remember{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var newAccountCode by remember{mutableStateOf("")}
@@ -2606,20 +2616,36 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var journalLines by remember{mutableStateOf(listOf(JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""),JSONObject().put("accountId","").put("debit","").put("credit","").put("memo","")))}
  var savingJournal by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
+ fun applyAccountingData(data:JSONObject){
+  fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
+  accounts=rows("accounts");journals=rows("journals");trial=rows("trialBalance")
+  val summary=data.optJSONObject("summary")?:JSONObject()
+  accountCount=summary.optInt("accountCount",accounts.size);postedCount=summary.optInt("postedCount");draftCount=summary.optInt("draftCount")
+ }
+ fun loadAccountingCache(){
+  val saved=readAdminAccountingCache(context,branch)
+  if(saved==null){showingCachedAccounting=false;message="OFFLINE: no saved accounting overview for this branch scope yet.";return}
+  applyAccountingData(saved);showingCachedAccounting=true
+  val stamp=saved.optLong("_savedAt",0L)
+  message="OFFLINE · Showing saved accounting data from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+". Figures may be outdated. Draft creation remains unavailable offline."
+ }
  fun refresh() {
-  if(!hasValidatedNetwork(context)){message="OFFLINE: accounting records require a live server connection.";return}
+  if(!hasValidatedNetwork(context)){loadAccountingCache();return}
   scope.launch {
    busy=true;message=""
    try {
     val suffix="?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/bootstrap"+suffix).header("Authorization","Bearer "+token).get().build()
     val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
-    fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
-    accounts=rows("accounts");journals=rows("journals");trial=rows("trialBalance")
-    val summary=data.optJSONObject("summary")?:JSONObject()
-    accountCount=summary.optInt("accountCount",accounts.size);postedCount=summary.optInt("postedCount");draftCount=summary.optInt("draftCount")
-    message="Accounting data loaded from the production server."
-   } catch(e:Exception){message=e.message?:"Could not load accounting records."}
+    applyAccountingData(data)
+    saveAdminAccountingCache(context,branch,data)
+    showingCachedAccounting=false
+    message="Accounting data loaded from the production server and saved securely for offline viewing."
+   } catch(e:Exception){
+    val saved=readAdminAccountingCache(context,branch)
+    if(saved!=null){loadAccountingCache();message=(e.message?:"Could not refresh accounting records.")+" "+message}
+    else message=e.message?:"Could not load accounting records."
+   }
    finally{busy=false}
   }
  }
@@ -2628,11 +2654,12 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("LEDGERS & ACCOUNTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Read-only accounting overview · Administrator",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(showingCachedAccounting) Text("OFFLINE · SAVED DEVICE COPY · NOT LIVE SERVER FIGURES",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
   Spacer(Modifier.height(12.dp))
   Text("BRANCH SCOPE",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
    (listOf("ALL")+branches).distinct().forEach { name ->
-    OutlinedButton(onClick={branch=name;refresh()},enabled=!busy){Text(name)}
+    OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}
    }
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
