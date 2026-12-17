@@ -2518,6 +2518,13 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var showingOfflineCache by remember{mutableStateOf(false)}
+ var newUsername by remember{mutableStateOf("")}
+ var newFullName by remember{mutableStateOf("")}
+ var newEmail by remember{mutableStateOf("")}
+ var newPassword by remember{mutableStateOf("")}
+ var newBranch by remember{mutableStateOf("")}
+ var newRole by remember{mutableStateOf("worker")}
+ var creatingStaff by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun cachedRows(key:String):List<JSONObject> = try {
   val a=org.json.JSONArray(offlineCachePrefs(context).getString(key,"[]")?:"[]")
@@ -2564,6 +2571,40 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
   }
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(tab=="STAFF"){
+   Text("CREATE STAFF ACCOUNT",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+   Text("The server creates the account ID and securely stores the password. Account creation requires internet.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+   OutlinedTextField(value=newUsername,onValueChange={newUsername=it.lowercase().filter{c->c.isLetterOrDigit()||c=='.'||c=='_'||c=='-'}.take(32)},label={Text("Username")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newFullName,onValueChange={newFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newEmail,onValueChange={newEmail=it.take(160)},label={Text("Email (optional)")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newPassword,onValueChange={newPassword=it.take(4096)},label={Text("Temporary password")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newBranch,onValueChange={newBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   Text("ROLE",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+    listOf("worker","manager","accountant","admin").forEach{r->OutlinedButton(onClick={newRole=r},enabled=!creatingStaff){Text(if(newRole==r)"✓ "+r.uppercase() else r.uppercase())}}
+   }
+   OutlinedButton(onClick={
+    val username=newUsername.trim();val fullName=newFullName.trim();val branch=newBranch.trim();val password=newPassword
+    if(!username.matches(Regex("[a-z0-9._-]{3,32}")))message="Username must be 3–32 lowercase letters, numbers, dots, underscores or hyphens."
+    else if(fullName.length !in 2..100)message="Enter the staff member's full name."
+    else if(password.isEmpty())message="Enter a temporary password."
+    else if(branch.isBlank())message="Enter the staff member's assigned branch."
+    else if(!hasValidatedNetwork(context))message="OFFLINE: staff accounts can only be created by the production server."
+    else scope.launch {
+     creatingStaff=true;message=""
+     try {
+      val payload=JSONObject().put("username",username).put("fullName",fullName).put("password",password).put("role",newRole).put("branch",branch)
+      if(newEmail.trim().isNotBlank())payload.put("email",newEmail.trim())
+      val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+      withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      newUsername="";newFullName="";newEmail="";newPassword="";newBranch="";newRole="worker"
+      message="The production server created the staff account. Refreshing the staff register."
+      refresh()
+     }catch(e:ApiHttpException){message=if(e.statusCode==409)"That username or email is already in use. Choose different details." else e.message?:"The server rejected the staff account."}
+     catch(e:Exception){message=e.message?:"Could not confirm account creation. Refresh the staff register before trying again."}
+     finally{creatingStaff=false}
+    }
+   },enabled=!creatingStaff&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(creatingStaff)"CREATING ACCOUNT…" else "CREATE STAFF ACCOUNT")}
+   Divider(color=Color(0xFF334155),modifier=Modifier.padding(vertical=12.dp))
    staff.forEach{u->
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
      Text(u.optString("full_name",u.optString("username")),color=Color.White,fontWeight=FontWeight.SemiBold)
