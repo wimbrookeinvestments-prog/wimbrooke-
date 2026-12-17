@@ -1967,6 +1967,14 @@ private data class NativeReportPayment(val mode:String,val amount:Double)
 data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList())
 private data class NativeReportCompany(val name:String="Wimbrooke Investments (Pvt) Ltd",val address:String="Stand 420, Commercial Hub, Bulawayo",val phone:String="+263 29 220 4410",val tin:String="2000873930")
 private fun reportCompany(o:JSONObject?):NativeReportCompany = NativeReportCompany(o?.optString("name").orEmpty().ifBlank{"Wimbrooke Investments (Pvt) Ltd"},o?.optString("address").orEmpty().ifBlank{"Stand 420, Commercial Hub, Bulawayo"},o?.optString("phone").orEmpty().ifBlank{"+263 29 220 4410"},o?.optString("tin").orEmpty().ifBlank{"2000873930"})
+private fun nativeReportDay(value:String):String = try {
+ val v=value.trim()
+ val instant=if(v.matches(Regex("\\d{10,13}"))) {
+  val n=v.toLong();java.time.Instant.ofEpochMilli(if(v.length==10)n*1000L else n)
+ } else try { java.time.Instant.parse(v) } catch(_:Exception) { java.time.OffsetDateTime.parse(v).toInstant() }
+ java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).apply{timeZone=java.util.TimeZone.getTimeZone("UTC")}.format(java.util.Date.from(instant))
+} catch(_:Exception) { "" }
+
 
 private fun reportCacheKey(user:StaffUser)="reports-state:"+user.id+":"+user.branch.trim().lowercase()
 private fun cacheReportState(context:android.content.Context,user:StaffUser,raw:String) {
@@ -2091,7 +2099,7 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   y+=18f
  }
  fun money(v:Double,currency:String)=if(currency=="ZiG")"ZiG "+String.format(java.util.Locale.US,"%,.2f",v) else "$"+String.format(java.util.Locale.US,"%,.2f",v)
- fun day(v:String):String=try{if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}.*")))v.take(10) else java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(v.toLong()))}catch(_:Exception){"—"}
+ fun day(v:String):String=nativeReportDay(v).ifBlank{"—"}
  try {
   val sorted=sales.sortedBy{it.date}
   val usd=sorted.filter{it.currency!="ZiG"};val zig=sorted.filter{it.currency=="ZiG"}
@@ -2184,13 +2192,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val invalidRange=from.isNotBlank()&&to.isNotBlank()&&from>to
  val filtered=rows.filter { sale ->
   if(sale.voided||invalidRange) false else {
-   val day=try {
-    val value=sale.date.trim()
-    when {
-     value.matches(Regex("\\d{4}-\\d{2}-\\d{2}.*")) -> value.take(10)
-     else -> java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(value.toLong()))
-    }
-   } catch(_:Exception) { "" }
+   val day=nativeReportDay(sale.date)
    day.isNotBlank()&&(from.isBlank()||day>=from)&&(to.isBlank()||day<=to)
   }
  }
@@ -2234,7 +2236,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedButton(enabled=filtered.isNotEmpty()&&!loading,onClick={
-    val daily=filtered.groupBy{it.date.take(10)}.toSortedMap()
+    val daily=filtered.groupBy{nativeReportDay(it.date)}.filterKeys{it.isNotBlank()}.toSortedMap()
     val salesRows=mutableListOf<List<Any?>>()
     salesRows.add(listOf("Receipt_No","Date","Branch","Customer","Status","Currency","Exchange_Rate","Total","Payments"))
     filtered.forEach{sale->salesRows.add(listOf(sale.id,sale.date,sale.branch,sale.customer,sale.status,sale.currency,sale.exchangeRate,sale.total,sale.payments.joinToString("; "){it.mode+": "+it.amount}))}
