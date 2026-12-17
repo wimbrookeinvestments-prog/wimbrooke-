@@ -8,7 +8,7 @@ Branch: `native-apk-live-production-fresh`
 - Displays already-paired Bluetooth devices; Android Bluetooth settings handles pairing.
 - USB Host device listing and permission request, then selects a bulk OUT endpoint and opens the USB interface.
 - ESC/POS test output with explicit “data sent” wording; it does not claim physical paper output was confirmed.
-- Optional Bluetooth and USB Host manifest features, Android 12+ Nearby Devices permissions, and legacy Bluetooth/location permissions capped at API 30.
+- Optional Bluetooth and USB Host manifest features. Android 12+ uses the Nearby Devices connect permission for paired-printer access; legacy Bluetooth permissions are capped at API 30. No Bluetooth discovery or location permission is needed because the screen lists already-paired devices only.
 - Existing Android system print/PDF flow remains unchanged.
 
 ## Compatibility limits
