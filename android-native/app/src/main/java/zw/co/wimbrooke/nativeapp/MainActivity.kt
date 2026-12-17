@@ -404,68 +404,54 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  style(bodySize,false,android.graphics.Color.GRAY);c.drawText(receiptSettings.footer.ifBlank{"Thank you for your business."}.take(nameLimit+20),left,y+4f,paint)
  finishPage();val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
 }
-private suspend fun printCashierReceiptToConnectedPrinter(context:android.content.Context,receipt:NativeReceipt) {
- val settings=readCachedReceiptSettings(context,receipt.branch)
- val paperMm=receiptPaperWidthMm(settings)
- val pixelWidth=when(paperMm){58->384;110->832;210->1200;else->576}
- val margin=if(pixelWidth<=384)12f else 20f
- val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.BLACK;textSize=if(pixelWidth<=384)20f else 25f;typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.NORMAL)}
- val bold=Paint(paint).apply{typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD)}
- val lineHeight=paint.textSize*1.45f
- val lines=mutableListOf<Pair<String,Boolean>>()
- fun add(value:String,b:Boolean=false){ if(value.isNotBlank()) lines.add(value to b) }
- fun wrap(value:String,maxChars:Int,b:Boolean=false) {
-  var rest=value
-  while(rest.length>maxChars){var cut=rest.lastIndexOf(' ',maxChars);if(cut<maxChars/2)cut=maxChars;add(rest.substring(0,cut).trim(),b);rest=rest.substring(cut).trim()}
-  if(rest.isNotBlank())add(rest,b)
+private suspend fun printCashierReceiptToConnectedPrinter(context:android.content.Context,receipt:NativeReceipt) =
+ kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+  val pdfBytes=createCashierReceiptPdf(context,receipt)
+  val settings=readCachedReceiptSettings(context,receipt.branch)
+  val paperMm=receiptPaperWidthMm(settings)
+  val targetWidth=when(paperMm){58->384;110->832;210->1200;else->576}
+  val temp=java.io.File.createTempFile("wimbrooke-receipt-", ".pdf", context.cacheDir)
+  try {
+   temp.writeBytes(pdfBytes)
+   val descriptor=android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+   try {
+    val renderer=android.graphics.pdf.PdfRenderer(descriptor)
+    try {
+     for(pageIndex in 0 until renderer.pageCount) {
+      val page=renderer.openPage(pageIndex)
+      try {
+       val width=targetWidth
+       val height=((width.toDouble()*page.height.toDouble()/page.width.toDouble()).toInt()).coerceAtLeast(1)
+       val bitmap=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888)
+       try {
+        bitmap.eraseColor(android.graphics.Color.WHITE)
+        page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+        val widthBytes=(width+7)/8
+        val raster=ByteArray(widthBytes*height)
+        for(y in 0 until height) for(x in 0 until width) {
+         val color=bitmap.getPixel(x,y)
+         val lum=(android.graphics.Color.red(color)*299+android.graphics.Color.green(color)*587+android.graphics.Color.blue(color)*114)/1000
+         if(lum<170) {
+          val index=y*widthBytes+x/8
+          raster[index]=(raster[index].toInt() or (0x80 ushr (x%8))).toByte()
+         }
+        }
+        val output=java.io.ByteArrayOutputStream(raster.size+16)
+        output.write(byteArrayOf(0x1B,0x40))
+        output.write(byteArrayOf(0x1D,0x76,0x30,0x00,
+         (widthBytes and 0xFF).toByte(),((widthBytes shr 8) and 0xFF).toByte(),
+         (height and 0xFF).toByte(),((height shr 8) and 0xFF).toByte()))
+        output.write(raster)
+        output.write(byteArrayOf(0x0A,0x0A))
+        NativePrinterSession.send(output.toByteArray())
+       } finally { bitmap.recycle() }
+      } finally { page.close() }
+     }
+     NativePrinterSession.send(byteArrayOf(0x0A,0x0A,0x0A))
+    } finally { renderer.close() }
+   } finally { descriptor.close() }
+  } finally { temp.delete() }
  }
- val maxChars=when(paperMm){58->30;110->68;210->96;else->46}
- val logo=context.getDrawable(R.drawable.wimbrooke_logo)
- val logoHeight=if(logo!=null) (pixelWidth*0.40f).toInt() else 0
- add(settings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},true)
- wrap(settings.address,maxChars);wrap(listOf(settings.phone,settings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "),maxChars)
- if(settings.tin.isNotBlank())add("TIN: "+settings.tin)
- add(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL RECEIPT" else "CASH RECEIPT",true)
- add("RECEIPT: "+receipt.id);add("DATE: "+receipt.date);add("BRANCH: "+receipt.branch);add("CASHIER: "+receipt.cashier)
- wrap("CLIENT: "+receipt.customer,maxChars);if(receipt.customerPhone.isNotBlank())wrap("PHONE: "+receipt.customerPhone,maxChars);if(receipt.customerAddress.isNotBlank())wrap("ADDRESS: "+receipt.customerAddress,maxChars)
- add("-".repeat(maxChars))
- add("ITEM / QTY / PRICE / TOTAL",true)
- receipt.lines.forEach { item ->
-  wrap(item.name,maxChars,true)
-  add("${item.quantity} ${item.unit} x ${String.format(java.util.Locale.US,"%.2f",item.unitPrice)} = ${String.format(java.util.Locale.US,"%.2f",item.total)}")
- }
- add("-".repeat(maxChars));add("SUBTOTAL: ${receipt.currency} ${String.format(java.util.Locale.US,"%.2f",receipt.subtotal)}",true)
- receipt.payments.forEach{add("${it.mode}: ${receipt.currency} ${String.format(java.util.Locale.US,"%.2f",it.amount)}")}
- add("TOTAL: ${receipt.currency} ${String.format(java.util.Locale.US,"%.2f",receipt.total)}",true)
- add("STATUS: "+receipt.status,true)
- if(receipt.status.startsWith("PROVISIONAL")){add("NOT SERVER VERIFIED",true);add("PROVISIONAL - NOT A FINAL POSTED RECEIPT",true)}
- wrap(settings.footer.ifBlank{"Thank you for your business."},maxChars)
- val height=(logoHeight+32+lines.size*lineHeight+80).toInt().coerceAtLeast(256)
- val bitmap=android.graphics.Bitmap.createBitmap(pixelWidth,height,android.graphics.Bitmap.Config.ARGB_8888)
- val canvas=android.graphics.Canvas(bitmap);canvas.drawColor(android.graphics.Color.WHITE)
- var y=margin
- if(logo!=null){val w=(pixelWidth*0.46f).toInt();val h=(w*160f/240f).toInt();logo.setBounds((pixelWidth-w)/2,y.toInt(),(pixelWidth+w)/2,y.toInt()+h);logo.draw(canvas);y+=h+14}
- lines.forEachIndexed { index,pair ->
-  val p=if(pair.second)bold else paint
-  if(pair.first.startsWith("---")||pair.first.startsWith("----")){canvas.drawLine(margin,y,pixelWidth-margin,y,p);y+=lineHeight}
-  else {canvas.drawText(pair.first.take(maxChars+8),margin,y,p);y+=lineHeight}
- }
- val usedHeight=(y+24).toInt().coerceAtMost(height)
- val cropped=android.graphics.Bitmap.createBitmap(bitmap,0,0,pixelWidth,usedHeight)
- val bytes=java.io.ByteArrayOutputStream()
- bytes.write(byteArrayOf(0x1B,0x40,0x1B,0x61,0x00))
- val widthBytes=(pixelWidth+7)/8
- val rowData=ByteArray(widthBytes*usedHeight)
- for(yy in 0 until usedHeight) for(xx in 0 until pixelWidth) {
-  val color=cropped.getPixel(xx,yy)
-  val luminance=(android.graphics.Color.red(color)*299+android.graphics.Color.green(color)*587+android.graphics.Color.blue(color)*114)/1000
-  if(luminance<160){val offset=yy*widthBytes+xx/8;rowData[offset]=(rowData[offset].toInt() or (0x80 ushr (xx%8))).toByte()}
- }
- bytes.write(byteArrayOf(0x1D,0x76,0x30,0x00,(widthBytes and 0xFF).toByte(),((widthBytes shr 8) and 0xFF).toByte(),(usedHeight and 0xFF).toByte(),((usedHeight shr 8) and 0xFF).toByte()))
- bytes.write(rowData);bytes.write(byteArrayOf(0x0A,0x0A,0x0A))
- NativePrinterSession.send(bytes.toByteArray())
- bitmap.recycle();cropped.recycle()
-}
 
 private fun printCashierReceipt(context:android.content.Context,receipt:NativeReceipt) {
  val manager=context.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
