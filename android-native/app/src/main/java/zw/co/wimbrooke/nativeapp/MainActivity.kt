@@ -154,7 +154,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     message=e.message ?: "Could not restore the saved workspace. Connect and try again."
    }
   }
-  val remainingSplashMs=(1000L-(SystemClock.elapsedRealtime()-startupStartedAt)).coerceAtLeast(0L)
+  val remainingSplashMs=(4000L-(SystemClock.elapsedRealtime()-startupStartedAt)).coerceAtLeast(0L)
   if(remainingSplashMs>0L) delay(remainingSplashMs)
   loading=false
   onStartupReady()
