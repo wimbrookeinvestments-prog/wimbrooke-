@@ -373,6 +373,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val context=LocalContext.current
  var pendingSaleJson by remember { mutableStateOf(readPendingCashierSale(context,user)) }
  var offlineQueue by remember { mutableStateOf(readOfflineCashierQueue(context,user)) }
+ var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
@@ -398,6 +399,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    onlineAvailable=hasValidatedNetwork(context)
    val savedQueue=readOfflineCashierQueue(context,user)
    if(savedQueue!=offlineQueue) offlineQueue=savedQueue
+   val savedRejections=readOfflineCashierRejections(context,user)
+   if(savedRejections!=rejectedOfflineSales) rejectedOfflineSales=savedRejections
    kotlinx.coroutines.delay(5000)
   }
  }
@@ -427,6 +430,19 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
      Text("These are provisional local records. They are not yet official server receipts.",color=Color.White,fontSize=12.sp)
+    }
+   }
+  }
+  if(rejectedOfflineSales.isNotEmpty()) {
+   Surface(color=Color(0xFF3B1D22),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFFFB4AB),fontWeight=FontWeight.Bold)
+     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=Color.White,fontSize=12.sp)
+     rejectedOfflineSales.forEach { (id,reason) ->
+      Divider(color=Color(0xFF70434A),modifier=Modifier.padding(vertical=6.dp))
+      Text(id,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+      Text(reason,color=Color(0xFFFFDAD6),fontSize=11.sp)
+     }
     }
    }
   }
@@ -744,6 +760,15 @@ private fun readOfflineCashierQueue(context:android.content.Context,user:StaffUs
 private fun writeOfflineCashierQueue(context:android.content.Context,user:StaffUser,rows:List<String>) {
  offlineCashierQueuePrefs(context).edit().putString(offlineCashierQueueKey(user),org.json.JSONArray(rows).toString()).apply()
 }
+private fun offlineCashierRejectedKey(user:StaffUser)="rejected:"+user.id+":"+user.branch
+private fun readOfflineCashierRejections(context:android.content.Context,user:StaffUser):Map<String,String> = try {
+ val raw=offlineCashierQueuePrefs(context).getString(offlineCashierRejectedKey(user),"{}")?:"{}"
+ val obj=JSONObject(raw);buildMap { val keys=obj.keys();while(keys.hasNext()){val key=keys.next();put(key,obj.optString(key))} }
+} catch(_:Exception){emptyMap()}
+private fun saveOfflineCashierRejection(context:android.content.Context,user:StaffUser,requestId:String,reason:String) {
+ val prefs=offlineCashierQueuePrefs(context);val obj=try{JSONObject(prefs.getString(offlineCashierRejectedKey(user),"{}")?:"{}")}catch(_:Exception){JSONObject()}
+ obj.put(requestId,reason.take(300));prefs.edit().putString(offlineCashierRejectedKey(user),obj.toString()).apply()
+}
 private fun enqueueOfflineCashierSync(context:android.content.Context,user:StaffUser) {
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
  val work=OneTimeWorkRequestBuilder<OfflineCashierSyncWorker>()
@@ -821,13 +846,13 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   val remaining=queued.toMutableList()
   for(payload in queued) {
    val requestId=try{JSONObject(payload).optString("clientRequestId")}catch(_:Exception){""}
-   if(requestId.isBlank()) return Result.failure()
+   if(requestId.isBlank()) { saveOfflineCashierRejection(applicationContext,staff,"UNKNOWN-REQUEST-ID","Saved sale has no request ID. It was kept on this device and was not submitted.");return Result.failure() }
    try {
     submitNativeCashierSale(token,payload,requestId)
     remaining.remove(payload)
     writeOfflineCashierQueue(applicationContext,staff,remaining)
    } catch(e:Exception) {
-    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) return Result.failure()
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved and will not be retried automatically.");return Result.failure() }
     return Result.retry()
    }
   }
