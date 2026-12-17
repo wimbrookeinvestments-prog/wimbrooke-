@@ -146,6 +146,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null},selectedStockItem)
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
@@ -1230,6 +1231,57 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Button(onClick={val validDate=Regex("^\\d{4}-\\d{2}-\\d{2}$");if(customer.trim().isEmpty()||!validDate.matches(issueDate)||!validDate.matches(dueDate)||itemName.trim().isEmpty()||q<=0.0||!q.isFinite()||price<0.0||!price.isFinite()||discountValue<0.0||!discountValue.isFinite())message="Check the customer, dates, description, quantity, price and discount."else{val draft=NativeDocumentDraft("local-document-"+java.util.UUID.randomUUID(),type,customer.trim(),issueDate,dueDate,currency,itemName.trim(),q,unit.trim().ifBlank{"each"},price,discountValue.coerceAtMost(subtotal),"LOCAL DRAFT");drafts=drafts+draft;writeDocumentDrafts(context,user,drafts);showForm=false;message="Saved securely on this device. No official document number has been assigned."}},modifier=Modifier.fillMaxWidth()){Text("SAVE LOCAL DRAFT")}
    Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
   }
+ }
+}
+
+
+private data class NativeManagedStockRequest(val id:String,val itemName:String,val quantity:Double,val unit:String,val branch:String,val requestedBy:String,val createdAt:String,val priority:String,val reason:String,val status:String,val managementNote:String)
+private fun stockRequestCache(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_manager_stock_requests",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun stockRequestCacheKey(user:StaffUser)="requests:${user.id}:${user.branch}"
+private suspend fun loadManagedStockRequests(context:android.content.Context,user:StaffUser,token:String):Pair<List<NativeManagedStockRequest>,Boolean> = withContext(Dispatchers.IO) {
+ val prefs=stockRequestCache(context)
+ try {
+  val branch=java.net.URLEncoder.encode(user.branch,"UTF-8")
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests?branch="+branch).header("Authorization","Bearer "+token).get().build()
+  val rows=request(req){raw->val a=JSONObject(raw).optJSONArray("requests")?:org.json.JSONArray();(0 until a.length()).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;NativeManagedStockRequest(o.optString("id"),o.optString("item_name"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("branch",user.branch),o.optString("requested_by_name"),o.optString("created_at"),o.optString("priority","NORMAL"),o.optString("reason"),o.optString("status","PENDING"),o.optString("management_note"))}}
+  val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("item_name",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("branch",x.branch).put("requested_by_name",x.requestedBy).put("created_at",x.createdAt).put("priority",x.priority).put("reason",x.reason).put("status",x.status).put("management_note",x.managementNote))}
+  prefs.edit().putString(stockRequestCacheKey(user),a.toString()).apply();rows to false
+ }catch(e:Exception){
+  val raw=prefs.getString(stockRequestCacheKey(user),null)?:throw e;val a=org.json.JSONArray(raw)
+  val rows=(0 until a.length()).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;NativeManagedStockRequest(o.optString("id"),o.optString("item_name"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("branch",user.branch),o.optString("requested_by_name"),o.optString("created_at"),o.optString("priority","NORMAL"),o.optString("reason"),o.optString("status","PENDING"),o.optString("management_note"))}
+  rows to true
+ }
+}
+private suspend fun updateManagedStockRequest(token:String,id:String,quantity:Double,note:String,status:String?)=withContext(Dispatchers.IO){
+ val body=JSONObject().put("quantity",quantity).put("managementNote",note.take(500));if(status!=null)body.put("status",status)
+ val encoded=java.net.URLEncoder.encode(id,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+encoded).header("Authorization","Bearer "+token).patch(body.toString().toRequestBody(jsonType)).build()
+ request(req){raw->JSONObject(raw)}
+}
+@Composable
+private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:()->Unit){
+ val context=LocalContext.current;val scope= rememberCoroutineScope()
+ var rows by remember{mutableStateOf<List<NativeManagedStockRequest>>(emptyList())};var quantities by remember{mutableStateOf<Map<String,String>>(emptyMap())};var notes by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var busy by remember{mutableStateOf(false)};var offline by remember{mutableStateOf(false)};var message by remember{mutableStateOf("Requests are restricted to your assigned branch.")}
+ fun refresh(){scope.launch{busy=true;try{val result=loadManagedStockRequests(context,user,token);rows=result.first;offline=result.second;quantities=rows.associate{it.id to it.quantity.toString()};notes=rows.associate{it.id to it.managementNote};message=if(offline)"Showing the last saved branch requests. Changes are unavailable offline."else"Branch stock requests updated."}catch(e:Exception){message=e.message?:"Could not load branch stock requests."}finally{busy=false}}}
+ LaunchedEffect(token,user.branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=if(offline)Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH REQUESTS")}
+  if(rows.isEmpty())Text("No stock requests found for this branch.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){Column(Modifier.padding(13.dp)){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(item.itemName,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(item.status.replace('_',' '),color=Color(0xFFB8C8FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
+   Text("Requested: "+item.quantity+" "+item.unit+" · "+item.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text("By: "+item.requestedBy+" · "+item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
+   if(item.reason.isNotBlank())Text("Reason: "+item.reason,color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
+   OutlinedTextField(quantities[item.id]?:item.quantity.toString(),{v->quantities=quantities+(item.id to v)},Modifier.fillMaxWidth(),label={Text("Approved quantity")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!offline&&!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"))
+   OutlinedTextField(notes[item.id]?:item.managementNote,{v->notes=notes+(item.id to v.take(500))},Modifier.fillMaxWidth(),label={Text("Management note")},minLines=2,enabled=!offline&&!busy&&item.status.uppercase() in listOf("PENDING","APPROVED","REJECTED"))
+   Button(onClick={val qty=(quantities[item.id]?:item.quantity.toString()).toDoubleOrNull();if(qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0)message="Enter a valid requested quantity."else scope.launch{busy=true;try{updateManagedStockRequest(token,item.id,qty,notes[item.id]?:item.managementNote,null);message="Request quantity and note saved.";refresh()}catch(e:Exception){message=e.message?:"Could not update request."}finally{busy=false}}},enabled=!offline&&!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"),modifier=Modifier.fillMaxWidth()){Text("SAVE QUANTITY & NOTE")}
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->Button(onClick={scope.launch{busy=true;try{val qty=(quantities[item.id]?:item.quantity.toString()).toDoubleOrNull()?:item.quantity;updateManagedStockRequest(token,item.id,qty,notes[item.id]?:item.managementNote,status);message="Request marked "+status+".";refresh()}catch(e:Exception){message=e.message?:"Could not update request status."}finally{busy=false}}},enabled=!offline&&!busy&&item.status.uppercase()!="SUPPLIED",modifier=Modifier.weight(1f)){Text(status.take(4),fontSize=9.sp)}}}
+  }}}
+  Text("Approving a request records its management status only. It does not receive stock or make a payment.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
 }
 
