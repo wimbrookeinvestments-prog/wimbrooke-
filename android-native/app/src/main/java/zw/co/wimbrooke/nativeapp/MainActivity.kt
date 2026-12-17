@@ -2146,7 +2146,7 @@ private fun createNativeBusinessDocumentPdf(context:android.content.Context,doc:
    paint.color=blue;canvas!!.drawRect(left,91f,right,94f,paint);y=124f
    val heading=if(doc.type.equals("QUOTE",true)||doc.type.equals("QUOTATION",true))"QUOTATION" else "INVOICE"
    style(20f,true,blue);canvas!!.drawText(heading,left,y,paint);y+=26f
-   style(10f,true);canvas!!.drawText("DOCUMENT NO.",left,y,paint);style(11f,true,blue);canvas!!.drawText(doc.number,right,y,paint,Paint.Align.RIGHT);y+=22f
+   style(10f,true);canvas!!.drawText("DOCUMENT NO.",left,y,paint);style(11f,true,blue);style(11f,true,blue,Paint.Align.RIGHT);canvas!!.drawText(doc.number,right,y,paint);y+=22f
    style(9f,false,muted);canvas!!.drawText("STATUS: "+doc.status.replace('_',' '),left,y,paint);y+=24f
    paint.color=pale;canvas!!.drawRoundRect(left,y-13f,right,y+62f,7f,7f,paint)
    style(8f,true,muted);canvas!!.drawText("BILL TO",left+12f,y+3f,paint)
