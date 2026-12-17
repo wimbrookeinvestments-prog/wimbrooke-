@@ -182,6 +182,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(user!!,token!!,{activeModule=null},selectedStockItem)
+  user!=null && token!=null && activeModule in listOf("Reports","Reports & Analytics") && user!!.role in listOf("manager","accountant") -> NativeReportsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
     busy=true
@@ -1955,6 +1956,124 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
     Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
    }
   }
+ }
+}
+
+
+private data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean)
+
+private fun reportCacheKey(user:StaffUser)="reports-state:"+user.id+":"+user.branch.trim().lowercase()
+private fun cacheReportState(context:android.content.Context,user:StaffUser,raw:String) {
+ offlineCachePrefs(context).edit().putString(reportCacheKey(user),raw).putLong(reportCacheKey(user)+":savedAt",System.currentTimeMillis()).apply()
+}
+private fun readCachedReportState(context:android.content.Context,user:StaffUser):Pair<String,Long>? = try {
+ val p=offlineCachePrefs(context);val raw=p.getString(reportCacheKey(user),null) ?: return null
+ raw to p.getLong(reportCacheKey(user)+":savedAt",0L)
+} catch(_:Exception){null}
+
+private suspend fun loadNativeReportSales(context:android.content.Context,token:String,user:StaffUser):List<NativeReportSale> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/state")
+  .header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val root=JSONObject(raw).optJSONObject("state") ?: throw IOException("The production report data is unavailable.")
+  val sales=root.optJSONArray("sales") ?: org.json.JSONArray()
+  val result=(0 until sales.length()).mapNotNull { i ->
+   val o=sales.optJSONObject(i) ?: return@mapNotNull null
+   val branch=o.optString("branch")
+   if(branch!=user.branch) return@mapNotNull null
+   val status=o.optString("status","").uppercase()
+   val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
+   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total",0.0),status,voided)
+  }
+  cacheReportState(context,user,raw)
+  result
+ }
+}
+
+
+@Composable
+private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope= rememberCoroutineScope()
+ var rows by remember { mutableStateOf<List<NativeReportSale>>(emptyList()) }
+ var from by remember { mutableStateOf("") }
+ var to by remember { mutableStateOf("") }
+ var loading by remember { mutableStateOf(false) }
+ var error by remember { mutableStateOf("") }
+ var offline by remember { mutableStateOf(false) }
+ var savedAt by remember { mutableLongStateOf(0L) }
+ LaunchedEffect(user.id,user.branch) {
+  readCachedReportState(context,user)?.let { cached ->
+   savedAt=cached.second
+   try {
+    val root=JSONObject(cached.first).optJSONObject("state") ?: JSONObject()
+    val a=root.optJSONArray("sales") ?: org.json.JSONArray()
+    rows=(0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o ->
+     val b=o.optString("branch")
+     if(b!=user.branch) null else {
+      val status=o.optString("status","").uppercase()
+      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED")
+     }
+    } }
+    offline=true
+   } catch(_:Exception) {}
+  }
+  loading=true
+  try {
+   rows=loadNativeReportSales(context,token,user)
+   offline=false;error=""
+   savedAt=System.currentTimeMillis()
+  } catch(e:Exception) {
+   error=if(rows.isEmpty()) (e.message ?: "Could not load report data.") else "Could not refresh. Showing the last saved report snapshot."
+   offline=true
+  } finally { loading=false }
+ }
+ val filtered=rows.filter { sale ->
+  if(sale.voided) false else {
+   val day=sale.date.take(10)
+   (from.isBlank() || day>=from) && (to.isBlank() || day<=to)
+  }
+ }
+ val usd=filtered.filter{it.currency!="ZiG"}.sumOf{it.total}
+ val zig=filtered.filter{it.currency=="ZiG"}.sumOf{it.total}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Text("REPORTS & ANALYTICS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(12.dp))
+  Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.padding(14.dp)) {
+    Text(if(offline) "SAVED REPORT SNAPSHOT" else "SERVER REPORT DATA",color=if(offline) Color(0xFFFFC66D) else Color(0xFF8BD5A5),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    if(savedAt>0L) Text("Last saved: "+java.text.SimpleDateFormat("dd MMM yyyy, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFF9EABC2),fontSize=11.sp)
+    if(loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+    if(error.isNotBlank()) Text(error,color=Color(0xFFFFC66D),fontSize=12.sp)
+   }
+  }
+  Spacer(Modifier.height(12.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedTextField(from,{from=it},label={Text("From (YYYY-MM-DD)")},modifier=Modifier.weight(1f),singleLine=true)
+   OutlinedTextField(to,{to=it},label={Text("To (YYYY-MM-DD)")},modifier=Modifier.weight(1f),singleLine=true)
+  }
+  Spacer(Modifier.height(10.dp))
+  Text("Completed sales",color=Color.White,fontWeight=FontWeight.SemiBold)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
+  }
+  Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  filtered.sortedByDescending{it.date}.forEach { sale ->
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(sale.customer,color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
+     }
+     Text(sale.date+"  •  "+sale.status,color=Color(0xFF9EABC2),fontSize=11.sp)
+    }
+   }
+  }
+  if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
  }
 }
 
