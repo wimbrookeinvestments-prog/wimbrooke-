@@ -7,7 +7,7 @@ It is not a replacement backend. It must continue using the existing live sign-i
 
 ## Current implementation
 - Responsive Android WebView pointed at the existing Wimbrooke URL.
-- Launcher and splash drawable updated to reproduce the uploaded WP logo artwork.
+- Launcher icon and splash use a proportion-matched Android vector recreation of the supplied WP logo. The original uploaded JPG is not embedded as a raster resource.
 - Secure local session and PBKDF2 offline-credential storage.
 - Branch-scoped local outbox and API-response cache methods used by the current web app.
 - PDF download/open bridge.
