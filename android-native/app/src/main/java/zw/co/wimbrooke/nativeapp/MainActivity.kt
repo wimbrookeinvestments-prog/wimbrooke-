@@ -183,7 +183,10 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
    if(!item.optBoolean("active",true)) return@mapNotNull null
    CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0))
   }
-  val items=allActive.filter { it.type=="STOCK" && it.price>=0.0 }
+  val items=allActive.filter { candidate -> (0 until array.length()).any { idx ->
+   val source=array.optJSONObject(idx)
+   source!=null && source.optString("id")==candidate.id && source.optBoolean("saleable",true) && !source.optBoolean("internalUse",false)
+  } }
   val transferItems=allActive.filter { it.type=="STOCK" || it.type.uppercase() in listOf("NON-STOCK","NONSTOCK","NON_STOCK","INTERNAL") ||
    (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==it.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) } }
   PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",50.0) ?: 50.0),transferItems)
