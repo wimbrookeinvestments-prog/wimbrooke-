@@ -2892,19 +2892,6 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
    savedAt=root.optLong("savedAt",0L);offline=true;true
   }catch(_:Exception){false}
  }
- fun updateRequest(id:String,payload:JSONObject) {
-  if(offline||!hasValidatedNetwork(context)){message="Reconnect to update an official stock request.";return}
-  scope.launch {
-   busyRequest=id;message=""
-   try {
-    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).patch(payload.toString().toRequestBody(jsonType)).build()
-    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
-    message="Request "+id+" updated by the server."
-    refresh()
-   }catch(e:Exception){message=e.message?:"Could not update request."}
-   finally{busyRequest=""}
-  }
- }
  fun refresh() {
   if(!hasValidatedNetwork(context)){if(!restore())message="No saved stock requests for this branch yet." else message="Showing saved requests. Statuses may have changed.";return}
   loading=true;message=""
@@ -2921,6 +2908,19 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
     message="Loaded "+next.size+" stock requests."
    }catch(e:Exception){if(restore())message="Refresh failed. Showing the last saved list." else message=e.message?:"Could not load stock requests."}
    finally{loading=false}
+  }
+ }
+ fun updateRequest(id:String,payload:JSONObject) {
+  if(offline||!hasValidatedNetwork(context)){message="Reconnect to update an official stock request.";return}
+  scope.launch {
+   busyRequest=id;message=""
+   try {
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).patch(payload.toString().toRequestBody(jsonType)).build()
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message="Request "+id+" updated by the server."
+    refresh()
+   }catch(e:Exception){message=e.message?:"Could not update request."}
+   finally{busyRequest=""}
   }
  }
  LaunchedEffect(branch){refresh()}
