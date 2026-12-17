@@ -2617,6 +2617,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
  var invoiceReference by remember{mutableStateOf("")}
  var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
  var clearTarget by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
  fun applyProjection(state:JSONObject){
   val orderRows=state.optJSONArray("orders")?:org.json.JSONArray()
   val voucherRows=state.optJSONArray("vouchers")?:org.json.JSONArray()
@@ -2667,7 +2668,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    state.put("orders",rows).put("vouchers",vouchers)
   }
  }
- val scope=rememberCoroutineScope()
+
  var pendingVoucherPdf by remember{mutableStateOf<ByteArray?>(null)}
  val voucherPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
   val bytes=pendingVoucherPdf
