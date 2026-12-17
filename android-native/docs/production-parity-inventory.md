@@ -465,3 +465,10 @@ Cloudflare account metadata confirms that the `wimbrooke-enterprise-api` Worker 
 ## Cashier history pending-tender labels — 2026-12-17
 
 Cashier sales history now annotates non-cash, non-credit payment legs with `VERIFY PENDING` when the server marks the sale as pending payment verification (either the explicit boolean or either recognized status wording). The same annotation is shown for locally queued provisional sales awaiting electronic verification. Cash and credit tender labels remain unchanged. This is a source-level presentation fix committed to the native development branch and read back; it has not yet been compiled or tested on a device.
+
+
+## Android backup and encrypted local state audit — 2026-12-17
+
+The manifest currently has `android:allowBackup="true"`. A source inventory found encrypted SharedPreferences stores for session credentials, offline workspace data, printer preferences, offline cashier queue, pending cashier sales, cashier sales history cache, notification cache, offline transfers, transfer cache, cashier stock requests, documents, and manager stock-request cache. These stores use AndroidX `EncryptedSharedPreferences` backed by a `MasterKey` in Android Keystore.
+
+No `dataExtractionRules` or `fullBackupContent` resource is currently present in the native app source tree. Because Android Keystore key material is not portable with an ordinary app-data restore, restoring encrypted preference files without the original key can make restored values unreadable. However, broadly disabling backup or excluding every encrypted preference would also mean locally queued sales, requests, and cached records do not migrate to a replacement device. No backup policy or manifest change was made in this audit; this requires an explicit product decision about device migration versus protecting encrypted local state from invalid restore. The source inventory is not a device-level backup/restore test.
