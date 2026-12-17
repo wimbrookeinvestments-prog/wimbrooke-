@@ -860,6 +860,34 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
  }
 }
 
+private fun enqueueOfflineManagerStockRequestSync(context:android.content.Context,user:StaffUser) {
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val work=OneTimeWorkRequestBuilder<OfflineManagerStockRequestSyncWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-manager-stock-requests-"+user.id+"-"+user.branch,ExistingWorkPolicy.KEEP,work)
+}
+class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
+ override suspend fun doWork():Result {
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
+  if(staff.role!="manager"||staff.branch.isBlank())return Result.success()
+  var remaining=pendingStockRequestUpdates(applicationContext,staff)
+  if(remaining.isEmpty())return Result.success()
+  for(action in remaining.toList()) {
+   try {
+    updateManagedStockRequest(token,action.id,action.quantity,action.note,action.status)
+    remaining=remaining.filterNot{it.id==action.id}
+    savePendingStockRequestUpdates(applicationContext,staff,remaining)
+   } catch(e:Exception) {
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429))return Result.failure()
+    return Result.retry()
+   }
+  }
+  return if(remaining.isEmpty())Result.success() else Result.retry()
+ }
+}
+
+
 private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).get().build()
  request(req) { raw ->
@@ -1780,8 +1808,9 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
    if(!hasValidatedNetwork(context)){
     val action=PendingStockRequestUpdate(item.id,qty,note,status)
     pending=(pending.filterNot{it.id==item.id}+action);savePendingStockRequestUpdates(context,user,pending)
+    enqueueOfflineManagerStockRequestSync(context,user)
     rows=rows.map{if(it.id==item.id)it.copy(quantity=qty,managementNote=note,status=status?:it.status)else it}
-    message="Saved on this device. This change is not yet confirmed by the server."
+    message="Saved on this device. This change is not yet confirmed by the server. It will sync automatically when internet is available."
    }else{
     updateManagedStockRequest(token,item.id,qty,note,status)
     message=if(status==null)"Request quantity and note saved by the server." else "Request marked "+status+" by the server."
