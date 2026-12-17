@@ -2912,7 +2912,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    if(user.role=="admin"){
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)){
      Button(onClick={showNewOrder=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("+ CREATE PURCHASE ORDER")}
-     OutlinedButton(onClick={clearTarget="ORDERS"},enabled=!busy&&orders.isNotEmpty()&&hasValidatedNetwork(context)){Text("CLEAR REGISTER")}
+     OutlinedButton(onClick={clearTarget="ORDERS"},enabled=!busy&&orders.any{it.optString("status").equals("PENDING_APPROVAL",true)}&&hasValidatedNetwork(context)){Text("CLEAR PENDING")}
     }
    }
    orders.forEach{o->
@@ -2940,7 +2940,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    }
   } else {
    if(user.role=="admin"&&tab=="VOUCHERS"){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){OutlinedButton(onClick={clearTarget="VOUCHERS"},enabled=!busy&&vouchers.isNotEmpty()&&hasValidatedNetwork(context)){Text("CLEAR VOUCHER REGISTER")}}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){OutlinedButton(onClick={clearTarget="VOUCHERS"},enabled=!busy&&vouchers.any{it.optString("status").equals("PENDING_AUTHORIZATION",true)}&&hasValidatedNetwork(context)){Text("CLEAR PENDING")}}
    }
    val visibleVouchers=if(tab=="AUTHORISATIONS")vouchers.filter{it.optString("status").uppercase() in listOf("PENDING_AUTHORIZATION","PAID")} else vouchers
    visibleVouchers.forEach{v->
@@ -3027,9 +3027,13 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
  }
  if(clearTarget.isNotBlank()){
   val kind=clearTarget
-  val count=if(kind=="ORDERS")orders.size else vouchers.size
-  AlertDialog(onDismissRequest={if(!busy)clearTarget=""},title={Text(if(kind=="ORDERS")"Clear purchase order register?" else "Clear payment voucher register?")},text={Text(if(kind=="ORDERS")"Clear all "+count+" purchase orders from "+branch+"? Pending, approved, paid and received orders will be removed from this register. Payment vouchers and account balances will not be changed." else "Clear all "+count+" vouchers from "+branch+"? Pending, paid and rejected voucher records will be removed from this register. Account balances and posted transactions will not be changed.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
-   mutateProjection(if(kind=="ORDERS")"Purchase order register cleared. Financial balances were not changed." else "Payment voucher register cleared. Account balances were not changed."){state->state.put(if(kind=="ORDERS")"orders" else "vouchers",org.json.JSONArray())}
+  val count=if(kind=="ORDERS")orders.count{it.optString("status").equals("PENDING_APPROVAL",true)} else vouchers.count{it.optString("status").equals("PENDING_AUTHORIZATION",true)}
+  AlertDialog(onDismissRequest={if(!busy)clearTarget=""},title={Text(if(kind=="ORDERS")"Clear pending purchase orders?" else "Clear pending payment vouchers?")},text={Text(if(kind=="ORDERS")"Remove only the "+count+" purchase orders still awaiting approval from "+branch+"? Approved, paid and received order history will be retained." else "Remove only the "+count+" vouchers still awaiting authorisation from "+branch+"? Paid and rejected voucher history will be retained. No account balance will change.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   mutateProjection(if(kind=="ORDERS")"Pending purchase orders cleared. Approved and received history was retained." else "Pending payment vouchers cleared. Paid and rejected history was retained."){state->
+    val key=if(kind=="ORDERS")"orders" else "vouchers";val old=state.optJSONArray(key)?:org.json.JSONArray();val kept=org.json.JSONArray()
+    for(i in 0 until old.length()){val row=old.optJSONObject(i)?:continue;val pending=if(kind=="ORDERS")row.optString("status").equals("PENDING_APPROVAL",true) else row.optString("status").equals("PENDING_AUTHORIZATION",true);if(!pending)kept.put(row)}
+    state.put(key,kept)
+   }
    clearTarget=""
   }){Text("CLEAR REGISTER")}},dismissButton={TextButton(onClick={clearTarget=""},enabled=!busy){Text("CANCEL")}})
  }
