@@ -180,7 +180,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
-  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null},selectedStockItem)
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(user!!,token!!,{activeModule=null},selectedStockItem)
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
     busy=true
@@ -1400,6 +1400,20 @@ private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
 }
 
 private data class StockRequestRow(val id:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val status:String)
+private data class OfflineCashierStockRequest(val localId:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val reason:String)
+private fun cashierStockRequestPrefs(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_cashier_stock_requests",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun cashierStockRequestKey(user:StaffUser)="queue:"+user.id+":"+user.branch
+private fun readOfflineCashierStockRequests(context:android.content.Context,user:StaffUser):List<OfflineCashierStockRequest> = try {
+ val a=org.json.JSONArray(cashierStockRequestPrefs(context).getString(cashierStockRequestKey(user),"[]")?:"[]")
+ (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->OfflineCashierStockRequest(o.optString("localId"),o.optString("itemName"),o.optDouble("quantity"),o.optString("unit"),o.optString("priority"),o.optString("reason"))}}
+}catch(_:Exception){emptyList()}
+private fun writeOfflineCashierStockRequests(context:android.content.Context,user:StaffUser,rows:List<OfflineCashierStockRequest>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("localId",x.localId).put("itemName",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("priority",x.priority).put("reason",x.reason))}
+ cashierStockRequestPrefs(context).edit().putString(cashierStockRequestKey(user),a.toString()).apply()
+}
 
 private suspend fun loadCashierStockRequests(token:String):List<StockRequestRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/stock-requests").header("Authorization","Bearer "+token).get().build()
@@ -1445,50 +1459,53 @@ private fun NativeLowStockScreen(snapshot:PosSnapshot,onBack:()->Unit,onRequest:
 }
 
 @Composable
-private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit,initialItemName:String="") {
- val scope= rememberCoroutineScope()
+private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:()->Unit,initialItemName:String="") {
+ val scope= rememberCoroutineScope();val context=LocalContext.current
  var rows by remember { mutableStateOf<List<StockRequestRow>>(emptyList()) }
- var itemName by remember { mutableStateOf(initialItemName) }
- var quantity by remember { mutableStateOf("1") }
- var unit by remember { mutableStateOf("each") }
- var priority by remember { mutableStateOf("NORMAL") }
- var reason by remember { mutableStateOf("") }
- var busy by remember { mutableStateOf(false) }
+ var offlineDrafts by remember{mutableStateOf(readOfflineCashierStockRequests(context,user))}
+ var itemName by remember { mutableStateOf(initialItemName) };var quantity by remember { mutableStateOf("1") };var unit by remember { mutableStateOf("each") };var priority by remember { mutableStateOf("NORMAL") };var reason by remember { mutableStateOf("") }
+ var busy by remember { mutableStateOf(false) };var offline by remember{mutableStateOf(!hasValidatedNetwork(context))}
  var message by remember { mutableStateOf("Your requests are linked to your assigned branch.") }
- fun refresh() { scope.launch { busy=true; try { rows=loadCashierStockRequests(token); message="Requests updated." } catch(e:Exception) { message=e.message ?: "Could not load requests." } finally { busy=false } } }
- LaunchedEffect(token) { refresh() }
- Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
-  Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-  Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
-  Spacer(Modifier.height(14.dp))
+ fun refresh() { scope.launch { busy=true;offline=!hasValidatedNetwork(context);try {if(!offline){rows=loadCashierStockRequests(token);message="Official requests updated. Offline drafts remain separate until submitted."}else message="Offline: showing saved drafts. New requests can be saved on this device."} catch(e:Exception) {message=e.message?:"Could not load requests."}finally{offlineDrafts=readOfflineCashierStockRequests(context,user);busy=false} } }
+ fun saveDraft(name:String,qty:Double,u:String,p:String,why:String){
+  val draft=OfflineCashierStockRequest(java.util.UUID.randomUUID().toString(),name.trim(),qty,u.trim().ifBlank{"each"},p,why.trim())
+  offlineDrafts=offlineDrafts+draft;writeOfflineCashierStockRequests(context,user,offlineDrafts);message="Request saved securely on this device. It has NOT been sent to management."
+ }
+ fun submitDraft(draft:OfflineCashierStockRequest){
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before submitting this saved request.";return}
+  scope.launch{busy=true;try{createCashierStockRequest(token,draft.itemName,draft.quantity,draft.unit,draft.priority,draft.reason);offlineDrafts=offlineDrafts.filterNot{it.localId==draft.localId};writeOfflineCashierStockRequests(context,user,offlineDrafts);rows=loadCashierStockRequests(token);message="Request submitted and confirmed by the server."}catch(e:Exception){message=(e.message?:"Submission outcome is uncertain.")+" The saved draft was kept; check the official request list before trying again."}finally{busy=false}}
+ }
+ LaunchedEffect(token,user.id,user.branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=11.sp)
+  Text(message,color=if(offline)Color(0xFFFFD180)else Color(0xFF9EABC2),fontSize=12.sp)
   OutlinedTextField(itemName,{itemName=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Item name")})
-  Spacer(Modifier.height(8.dp))
-  OutlinedTextField(quantity,{quantity=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-  Spacer(Modifier.height(8.dp))
-  OutlinedTextField(unit,{unit=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Unit (e.g. each, box, kg)")})
-  Spacer(Modifier.height(8.dp))
-  Text("Priority",color=Color(0xFFB8C2D4),fontSize=12.sp)
-  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("NORMAL","HIGH","URGENT").forEach { p -> FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)}) } }
+  Spacer(Modifier.height(8.dp));OutlinedTextField(quantity,{quantity=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+  Spacer(Modifier.height(8.dp));OutlinedTextField(unit,{unit=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Unit (e.g. each, box, kg)")})
+  Text("Priority",color=Color(0xFFB8C2D4),fontSize=12.sp);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("NORMAL","HIGH","URGENT").forEach{p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)})}}
   OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Reason (optional)")},minLines=2)
-  Spacer(Modifier.height(10.dp))
   Button(onClick={
    val qty=quantity.toDoubleOrNull()
-   if(itemName.trim().length<2 || qty==null || !qty.isFinite() || qty<=0.0 || qty>1000000.0) message="Enter an item name and a valid quantity."
-   else scope.launch { busy=true; try { createCashierStockRequest(token,itemName,qty,unit,priority,reason); itemName="";quantity="1";reason="";rows=loadCashierStockRequests(token);message="Stock request submitted. Awaiting management action." } catch(e:Exception) { message=e.message ?: "Request could not be submitted." } finally { busy=false } }
-  },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SUBMIT STOCK REQUEST")}
-  Spacer(Modifier.height(18.dp))
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Text("MY REQUESTS",color=Color.White,fontWeight=FontWeight.Bold); TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")} }
-  if(rows.isEmpty()) Text("No stock requests found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  rows.forEach { requestRow ->
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
-    Column(Modifier.padding(13.dp)) {
-     Text(requestRow.itemName,color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(requestRow.quantity.toString()+" "+requestRow.unit+" · "+requestRow.priority,color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text(requestRow.status.replace('_',' '),color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-    }
-   }
+   if(itemName.trim().length<2||qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0)message="Enter an item name and a valid quantity."
+   else if(!hasValidatedNetwork(context)){saveDraft(itemName,qty,unit,priority,reason);itemName="";quantity="1";reason=""}
+   else scope.launch{busy=true;try{createCashierStockRequest(token,itemName,qty,unit,priority,reason);itemName="";quantity="1";reason="";rows=loadCashierStockRequests(token);message="Stock request submitted and confirmed by the server."}catch(e:Exception){message=(e.message?:"Submission outcome is uncertain.")+" Save a local draft or check the official list before retrying."}finally{busy=false}}
+  },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE REQUEST OFFLINE" else "SUBMIT STOCK REQUEST")}
+  Spacer(Modifier.height(16.dp))
+  if(offlineDrafts.isNotEmpty()){
+   Text("SAVED ON THIS DEVICE — NOT SUBMITTED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
+   offlineDrafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(12.dp)){
+    Text(draft.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(draft.quantity.toString()+" "+draft.unit+" · "+draft.priority,color=Color(0xFFB8C2D4),fontSize=12.sp)
+    if(draft.reason.isNotBlank())Text(draft.reason,color=Color(0xFF9EABC2),fontSize=11.sp)
+    Button(onClick={submitDraft(draft)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("SUBMIT THIS SAVED REQUEST")}
+   }}}
   }
+  Spacer(Modifier.height(14.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("MY OFFICIAL REQUESTS",color=Color.White,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
+  if(rows.isEmpty())Text(if(offline)"Official request history is unavailable offline unless previously loaded." else "No official requests found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach{requestRow->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
+   Text(requestRow.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(requestRow.quantity.toString()+" "+requestRow.unit+" · "+requestRow.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(requestRow.status.replace('_',' '),color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  }}}
  }
 }
 
