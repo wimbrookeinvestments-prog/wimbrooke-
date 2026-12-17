@@ -1238,7 +1238,7 @@ class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,pa
     return Result.retry()
    }
   }
-  return if(remaining.isEmpty())Result.success() else Result.retry()
+  return if(pendingStockRequestUpdates(applicationContext,staff).isEmpty())Result.success() else Result.retry()
  }
 }
 
@@ -2082,7 +2082,7 @@ class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params
     cacheDocumentRegister(applicationContext,staff,register)
    }catch(_:Exception){return Result.retry()}
   }
-  return Result.success()
+  return if(readPendingDocumentActions(applicationContext,staff).isEmpty())Result.success() else Result.retry()
  }
 }
 private suspend fun convertNativeBusinessQuote(token:String,id:String):NativeBusinessDocument = withContext(Dispatchers.IO) {
@@ -4602,7 +4602,7 @@ private fun savePayrollPending(context:android.content.Context,branch:String,pen
 private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String,userId:String){
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
  val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setInputData(androidx.work.workDataOf("branch" to branch,"userId" to userId)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
- WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+userId+"-"+branch.trim().lowercase(),ExistingWorkPolicy.KEEP,work)
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+userId+"-"+branch.trim().lowercase(),ExistingWorkPolicy.REPLACE,work)
 }
 class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
  override suspend fun doWork():Result{
@@ -4750,7 +4750,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
    val month=java.time.YearMonth.parse(period)
    proposed.put("period",month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+month.year)
    val queue=readPayrollPending(context,branch)
-   val existing=(0 until queue.length()).firstOrNull{queue.optJSONObject(it)?.optString("employeeId")==id}
+   val existing=(0 until queue.length()).firstOrNull{queue.optJSONObject(it)?.let{draft->draft.optString("employeeId")==id && draft.optString("ownerId")==userId}==true}
    val draft=JSONObject().put("employeeId",id).put("ownerId",userId).put("baseline",original).put("proposed",proposed).put("status","PENDING_SYNC").put("createdAt",System.currentTimeMillis())
    if(existing!=null)queue.put(existing,draft) else queue.put(draft)
    savePayrollPending(context,branch,queue);pendingCount=queue.length();enqueuePayrollDraftSync(context,branch,userId);selectedId=null
