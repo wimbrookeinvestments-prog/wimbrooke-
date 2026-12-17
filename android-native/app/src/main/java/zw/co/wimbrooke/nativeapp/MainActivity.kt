@@ -142,7 +142,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   })
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
-  user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
@@ -877,7 +877,7 @@ private fun hasValidatedNetwork(context:android.content.Context):Boolean {
 
 
 @Composable
-private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:PosSnapshot,onBack:()->Unit) {
+private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:PosSnapshot,onBack:()->Unit,onRefreshBranch:(String)->Unit) {
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
  var transfers by remember { mutableStateOf<List<NativeTransfer>>(emptyList()) }
@@ -953,7 +953,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
       else if(draft.isEmpty()) message="Add at least one item."
       else scope.launch { busy=true;try {
        createNativeTransfer(token,fromBranch,toBranch,draft.map { it.first.id to it.second })
-       draft=emptyList();transfers=loadNativeTransfers(token,context,user);message="Transfer sent. It is awaiting receiving-branch confirmation."
+       draft=emptyList();transfers=loadNativeTransfers(token,context,user);onRefreshBranch(fromBranch);message="Transfer sent. It is awaiting receiving-branch confirmation."
       } catch(e:Exception){message=e.message ?: "Could not send transfer."} finally{busy=false} }
      },enabled=!busy&&hasValidatedNetwork(context)&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
      Text("Stock is reserved by the production system when the transfer is accepted. No offline stock movement is created.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
@@ -989,12 +989,12 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
         TextButton(onClick={rejecting=null;reason=""}){Text("CANCEL")}
         Button(onClick={
          if(reason.isBlank()) message="Enter a rejection reason."
-         else scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"reject",reason.trim());rejecting=null;reason="";transfers=loadNativeTransfers(token,context,user);message="Transfer rejected; production has processed the stock reversal." } catch(e:Exception){message=e.message ?: "Could not reject transfer."} finally{busy=false} }
+         else scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"reject",reason.trim());rejecting=null;reason="";transfers=loadNativeTransfers(token,context,user);onRefreshBranch(transfer.fromBranch);message="Transfer rejected; production has processed the stock reversal." } catch(e:Exception){message=e.message ?: "Could not reject transfer."} finally{busy=false} }
         },enabled=!busy){Text("CONFIRM REJECTION")}
        }
       } else {
        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=10.dp)) {
-        Button(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"receive");transfers=loadNativeTransfers(token,context,user);message="Transfer receipt confirmed by production." } catch(e:Exception){message=e.message ?: "Could not confirm transfer."} finally{busy=false} }},enabled=!busy,modifier=Modifier.weight(1f)){Text("CONFIRM RECEIVED")}
+        Button(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"receive");transfers=loadNativeTransfers(token,context,user);onRefreshBranch(transfer.toBranch);message="Transfer receipt confirmed by production." } catch(e:Exception){message=e.message ?: "Could not confirm transfer."} finally{busy=false} }},enabled=!busy,modifier=Modifier.weight(1f)){Text("CONFIRM RECEIVED")}
         OutlinedButton(onClick={rejecting=transfer.id;reason=""},enabled=!busy){Text("REJECT")}
        }
       }
