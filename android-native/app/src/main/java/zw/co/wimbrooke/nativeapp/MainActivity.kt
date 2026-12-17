@@ -2637,7 +2637,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=Color.White,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
     Text("ACCOUNT",color=Color(0xFF9EABC2),fontSize=10.sp)
     Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())){
-     accounts.filter{it.optBoolean("is_active")}.forEach{a->
+     accounts.filter{it.opt("is_active")?.toString() in listOf("true","1")}.forEach{a->
       val id=a.optString("id")
       TextButton(onClick={journalLines=journalLines.mapIndexed{n,v->if(n==idx)JSONObject(v.toString()).put("accountId",id) else v}},enabled=!savingJournal){
        Text((if(line.optString("accountId")==id)"✓ " else "")+a.optString("code")+" · "+a.optString("name"),color=Color.White)
@@ -2683,10 +2683,10 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
      finally{savingJournal=false}
     }
    }
-  },enabled=!savingJournal&&accounts.any{it.optBoolean("is_active")},modifier=Modifier.fillMaxWidth()){Text(if(savingJournal)"SAVING JOURNAL DRAFT…" else "SAVE JOURNAL DRAFT")}
+  },enabled=!savingJournal&&accounts.any{it.opt("is_active")?.toString() in listOf("true","1")},modifier=Modifier.fillMaxWidth()){Text(if(savingJournal)"SAVING JOURNAL DRAFT…" else "SAVE JOURNAL DRAFT")}
 
   if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.optBoolean("is_active"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
+  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
   Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
   trial.forEach{t->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White);Text("Debit "+t.optDouble("debit")+"   Credit "+t.optDouble("credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
   Text("RECENT JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
