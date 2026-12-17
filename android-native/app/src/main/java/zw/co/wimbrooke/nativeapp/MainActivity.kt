@@ -509,6 +509,11 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val bodySize=when(paperMm){58->6.2f;80->7.4f;110->8.2f;else->9f}
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  val left=margin;val right=width-margin
+ val provisional=receipt.status.startsWith("PROVISIONAL")
+ val paymentVerificationPending=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)
+ val receiptTitle=when{provisional->"PROVISIONAL RECEIPT";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->"CASH RECEIPT"}
+ val receiptStatusLabel=when{provisional&&paymentVerificationPending->"PROVISIONAL · VERIFY PAYMENT";provisional->"PROVISIONAL · NOT VERIFIED";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->receipt.status}
+ val warningStatus=provisional||paymentVerificationPending
  var pageNumber=0
  lateinit var page:PdfDocument.Page
  lateinit var c:android.graphics.Canvas
@@ -526,14 +531,14 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
    companyLine(receiptSettings.address)
    companyLine(listOf(receiptSettings.phone,receiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "))
    companyLine(if(receiptSettings.tin.isNotBlank())"TIN: "+receiptSettings.tin else "")
-   style(bodySize+1f,true,android.graphics.Color.rgb(0,34,120));c.drawText(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL RECEIPT" else "CASH RECEIPT",left,y,paint);y+=bodySize+8f
+   style(bodySize+1f,true,android.graphics.Color.rgb(0,34,120));c.drawText(receiptTitle,left,y,paint);y+=bodySize+8f
    fun headerLine(label:String,value:String){style(bodySize,true);c.drawText(label,left,y,paint);style(bodySize);c.drawText(value.take(nameLimit+12),left+if(paperMm==58)38f else 54f,y,paint);y+=bodySize+5f}
    headerLine("RECEIPT:",receipt.id);headerLine("DATE:",receipt.date);headerLine("BRANCH:",receipt.branch);headerLine("CASHIER:",receipt.cashier)
    headerLine("CLIENT:",receipt.customer)
    if(receipt.customerPhone.isNotBlank())headerLine("PHONE:",receipt.customerPhone)
    if(receipt.customerAddress.isNotBlank())headerLine("ADDRESS:",receipt.customerAddress)
   } else {
-   style(bodySize+1f,true,android.graphics.Color.rgb(0,34,120));c.drawText("CASH RECEIPT — CONTINUED",left,y,paint);y+=bodySize+8f
+   style(bodySize+1f,true,android.graphics.Color.rgb(0,34,120));c.drawText(receiptTitle+" — CONTINUED",left,y,paint);y+=bodySize+8f
    style(bodySize);c.drawText("RECEIPT #: "+receipt.id,left,y,paint);y+=bodySize+7f
   }
   paint.color=android.graphics.Color.rgb(0,34,120);paint.strokeWidth=1f;c.drawLine(left,y,right,y,paint);y+=bodySize+5f
@@ -558,7 +563,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   style(bodySize,true,if(receipt.balanceDue>0.005)android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40))
   c.drawText("BALANCE DUE: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.balanceDue),left,y,paint);y+=bodySize+7f
  }
- style(bodySize,true,if(receipt.status.startsWith("PROVISIONAL"))android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40));c.drawText("STATUS: "+receipt.status.take(nameLimit+15),left,y,paint);y+=bodySize+6f
+ style(bodySize,true,if(warningStatus)android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40));c.drawText("STATUS: "+receiptStatusLabel.take(nameLimit+15),left,y,paint);y+=bodySize+6f
  if(receipt.status.startsWith("PROVISIONAL")){style(bodySize,true,android.graphics.Color.rgb(170,75,20));c.drawText("NOT SERVER VERIFIED",left,y,paint);y+=bodySize+6f}
  style(bodySize,false,android.graphics.Color.GRAY);c.drawText(receiptSettings.footer.ifBlank{"Thank you for your business."}.take(nameLimit+20),left,y+4f,paint)
  finishPage();val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
