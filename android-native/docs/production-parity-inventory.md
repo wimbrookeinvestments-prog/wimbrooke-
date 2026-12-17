@@ -154,3 +154,24 @@ These permissions are Worker-confirmed for the inspected handlers. Other routes 
 3. Reconcile order receiving and voucher authorisation against the server's status, branch, wallet and stock rules.
 4. Add document settings and accounting final-report/trial-balance actions with their administrator-only gates and online-only destructive behavior.
 5. Recheck every role menu and screen action against the Worker before declaring parity.
+
+
+## Screenshot-to-native navigation comparison — 2026-12-17
+
+The user supplied two screenshots of the live Administrator Workspace sidebar. The deployed Worker sidebar markup confirms these workspace entries: POS & Catalogue; Ledgers & Accounts; Currency & Exchange Rate; Quotations & Invoices; Accounting & Finance; Payment Verification; Orders & Vouchers; Payroll; Staff & Activity; Stock Requests; Branch Transfers; Reports & Analytics; Customer Database; Supplier Database; Bluetooth Devices. It also has a separate Branch & Admin Tools area containing branch selection, Manage branches, Auto-Print and receipt-width/calibration controls.
+
+Comparison with the current native source:
+
+- Payment Verification — absent. No native menu item, screen route or direct API call was found.
+- Branch & Admin Tools — incomplete. The native administrator flow has branch selection in sign-in/workspace preparation, and printer settings exist in POS/printer screens, but the live sidebar's separate Manage branches control and matching tool layout are not present as a corresponding native module.
+- Customer Database and Supplier Database — menu labels exist in the native admin module list, but no matching activeModule screen route was found in the app navigation dispatch. Treat as unconnected, not completed.
+- Several listed native modules are not fully wired. The NativeWorkspaceScreen fallback explicitly displays a generic “Connected workspace” message saying that the section is still being connected to its verified production API workflow. Therefore a menu entry alone is not evidence of feature parity.
+- Supplier payment requests — no native menu item, screen route or direct Worker API call was found. Worker endpoint is cashier-only and creates a pending supplier payment request.
+- Credit receipt settlement — no native screen route or direct Worker API call was found. Worker endpoint is administrator-only.
+- Document branch settings — no native settings screen/route or direct Worker API call was found. Worker endpoint is administrator-only.
+- Push notification device-token registration — no native registration call was found. Existing in-app notification listing/read support does not prove push registration.
+- Accounting final-report save/delete and trial-balance deletion — dedicated native action calls were not found in the current static scan. These are administrator-only and must remain online-only.
+
+Existing native routes do include screen implementations for several other modules (POS, cashier history, documents, notifications, payroll, orders/vouchers, staff/activity, stock requests, accounting, exchange rate, reports, branch transfers and printer), but each action still needs its own API/permission/offline verification. Do not label the entire feature set complete based only on the route name.
+
+The screenshot comparison is an explicit correction to earlier broad progress descriptions: native menu coverage and production feature completion are different measures.
