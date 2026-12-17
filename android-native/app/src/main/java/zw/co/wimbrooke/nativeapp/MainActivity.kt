@@ -4878,7 +4878,15 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
    finally { busyKey="" }
   }
  }
- LaunchedEffect(user.id,user.branch){refresh();if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user.id)}
+ LaunchedEffect(user.id,user.branch){
+  refresh()
+  if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user.id)
+  while(true){
+   kotlinx.coroutines.delay(5000)
+   queued=readPaymentVerificationQueue(context,user.id)
+   if(hasValidatedNetwork(context)&&!loading)refresh()
+  }
+ }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK")}
   Text("PAYMENT VERIFICATION",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
