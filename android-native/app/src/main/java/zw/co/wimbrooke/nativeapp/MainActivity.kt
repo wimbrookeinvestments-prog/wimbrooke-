@@ -117,7 +117,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   val pushPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
    val activeToken=token
    if(granted && activeToken!=null) scope.launch {
-    runCatching { registerCurrentWimbrookeFcmToken(appContext,activeToken) }
+    runCatching { registerCurrentWimbrookeFcmToken(activeToken) }
    }
   }
   LaunchedEffect(user?.id,token) {
@@ -126,7 +126,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      pushPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     } else {
      val activeToken=token!!
-     scope.launch { runCatching { registerCurrentWimbrookeFcmToken(appContext,activeToken) } }
+     scope.launch { runCatching { registerCurrentWimbrookeFcmToken(activeToken) } }
     }
    }
   }
@@ -453,7 +453,7 @@ private suspend fun getCurrentUser(token:String):StaffUser=withContext(Dispatche
  }
 }
 private suspend fun logout(context:android.content.Context,token:String)=withContext(Dispatchers.IO) {
- try { unregisterCurrentWimbrookeFcmToken(context,token) } catch(_:Exception) { }
+ try { unregisterCurrentWimbrookeFcmToken(token) } catch(_:Exception) { }
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/auth/logout").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
  request(req){Unit}
 }
