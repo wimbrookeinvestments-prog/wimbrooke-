@@ -896,6 +896,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
         val queuedPayments=payloadObject.optJSONArray("payments")?:org.json.JSONArray()
         val hasElectronicPayment=(0 until queuedPayments.length()).any{index->queuedPayments.optJSONObject(index)?.optString("mode","")?.uppercase() !in listOf("CASH","CREDIT")}
         if(hasElectronicPayment)payloadObject.put("offlinePendingVerification",true)
+        if(currency=="ZiG")payloadObject.put("offlineExchangeRate",rate)
         payloadObject.put("localCreatedAt",java.time.OffsetDateTime.now().toString())
         val saved=payloadObject.toString()
         offlineQueue=offlineQueue+saved
@@ -1115,7 +1116,7 @@ private fun enqueueOfflineCashierSync(context:android.content.Context,user:Staff
 }
 private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:String,exchangeRate:Double):NativeReceipt {
  val o=JSONObject(payload);val lines=o.optJSONArray("lines")?:org.json.JSONArray()
- val currency=o.optString("currency","USD");val factor=if(currency=="ZiG")exchangeRate else 1.0
+ val currency=o.optString("currency","USD");val savedRate=o.optDouble("offlineExchangeRate",exchangeRate).takeIf{it.isFinite()&&it>0.0}?:exchangeRate;val factor=if(currency=="ZiG")savedRate else 1.0
  val receiptLines=(0 until lines.length()).mapNotNull{i->lines.optJSONObject(i)?.let{line->
   val qty=line.optDouble("qty",1.0);val unitPrice=line.optDouble("unitPrice")*factor
   NativeReceiptLine(line.optString("name","Item"),qty.toString(),line.optString("uom","each"),unitPrice,Math.round(unitPrice*qty*100.0)/100.0)
@@ -1125,7 +1126,7 @@ private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:Strin
  val total=payments.sumOf{it.amount}
  val pendingElectronic=o.optBoolean("offlinePendingVerification")||payments.any{it.mode.uppercase() !in listOf("CASH","CREDIT")}
  val provisionalStatus=if(pendingElectronic)"PROVISIONAL — PAYMENT VERIFICATION PENDING · NOT SERVER VERIFIED" else "PROVISIONAL — NOT SERVER VERIFIED"
- return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),o.optString("localCreatedAt").ifBlank{java.time.OffsetDateTime.now().toString()},o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,provisionalStatus,user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},exchangeRate)
+ return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),o.optString("localCreatedAt").ifBlank{java.time.OffsetDateTime.now().toString()},o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,provisionalStatus,user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},savedRate)
 }
 
 private fun offlineCashierRows(context:android.content.Context,user:StaffUser):List<CashierSaleRow> {
