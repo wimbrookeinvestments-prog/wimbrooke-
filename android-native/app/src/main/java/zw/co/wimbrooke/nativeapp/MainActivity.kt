@@ -345,7 +345,11 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
   if(staff.id!=expectedUserId || staff.role!=expectedRole || !staff.branch.equals(inputData.getString("branch").orEmpty(),true))return androidx.work.ListenableWorker.Result.retry()
   val pending=readPaymentVerificationQueue(applicationContext,staff.id).toMutableList()
   if(pending.isEmpty())return androidx.work.ListenableWorker.Result.success()
-  val remaining=mutableListOf<JSONObject>()
+  fun samePayment(a:JSONObject,b:JSONObject)=a.optString("saleId")==b.optString("saleId") && a.optInt("paymentIndex",-1)==b.optInt("paymentIndex",-1)
+  fun removeCompleted(item:JSONObject){
+   val latest=readPaymentVerificationQueue(applicationContext,staff.id)
+   writePaymentVerificationQueue(applicationContext,staff.id,latest.filterNot{samePayment(it,item)})
+  }
   for(item in pending){
    try{
     val branch=if(staff.role=="manager")staff.branch else "ALL"
@@ -356,10 +360,11 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
     val index=item.optInt("paymentIndex",-1)
     val legs=sale?.optJSONArray("payments")
     val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==index}
-    if(!stillPending)continue
+    if(!stillPending){removeCompleted(item);continue}
     val body=JSONObject().put("paymentIndex",index).put("reference",item.optString("reference")).toString().toRequestBody(jsonType)
     val post=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications/"+java.net.URLEncoder.encode(item.optString("saleId"),"UTF-8")+"/verify").header("Authorization","Bearer "+token).post(body).build()
     withContext(kotlinx.coroutines.Dispatchers.IO){request(post){JSONObject(it)}}
+    removeCompleted(item)
    }catch(e:ApiHttpException){
     if(e.statusCode==409){
      try{
@@ -370,16 +375,19 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
       val sale=(0 until sales.length()).mapNotNull{sales.optJSONObject(it)}.firstOrNull{it.optString("id")==item.optString("saleId")}
       val legs=sale?.optJSONArray("payments")
       val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==item.optInt("paymentIndex",-1)}
-      if(stillPending)remaining.add(item)
+      if(!stillPending)removeCompleted(item)
      }catch(_:Exception){remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()}
     }else if(e.statusCode in listOf(400,403,404)){
-     item.put("lastError",e.message?: "Server rejected the queued verification.");remaining.add(item)
-    }else{remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()}
+     item.put("lastError",e.message?: "Server rejected the queued verification.")
+     val latest=readPaymentVerificationQueue(applicationContext,staff.id)
+     val current=latest.firstOrNull{samePayment(it,item)}
+     current?.put("lastError",item.optString("lastError"))
+     writePaymentVerificationQueue(applicationContext,staff.id,latest)
+    }else{return androidx.work.ListenableWorker.Result.retry()}
    }catch(_:Exception){
-    remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()
+    return androidx.work.ListenableWorker.Result.retry()
    }
   }
-  writePaymentVerificationQueue(applicationContext,staff.id,remaining)
   return androidx.work.ListenableWorker.Result.success()
  }
 }
