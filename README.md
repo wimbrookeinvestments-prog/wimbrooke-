@@ -7,6 +7,7 @@ It is not a replacement backend. It must continue using the existing live sign-i
 
 ## Current implementation
 - Responsive Android WebView pointed at the existing Wimbrooke URL.
+- Main-frame load failures dismiss the splash and offer a retry instead of leaving the app stuck on the loading screen; external navigation is limited to HTTP/HTTPS links.
 - Launcher icon and splash use the supplied original WP logo image embedded as an Android raster resource.
 - Encrypted local session and PBKDF2 offline-credential storage; startup fails closed rather than falling back to plaintext if Android encrypted storage cannot initialize.
 - Branch-scoped local outbox and API-response cache methods used by the current web app.
