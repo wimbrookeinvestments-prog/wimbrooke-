@@ -510,7 +510,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  val left=margin;val right=width-margin
  val provisional=receipt.status.startsWith("PROVISIONAL")
- val paymentVerificationPending=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)
+ val paymentVerificationPending=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)||receipt.status.contains("PAYMENT VERIFICATION PENDING",true)
  val receiptTitle=when{provisional->"PROVISIONAL RECEIPT";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->"CASH RECEIPT"}
  val receiptStatusLabel=when{provisional&&paymentVerificationPending->"PROVISIONAL · VERIFY PAYMENT";provisional->"PROVISIONAL · NOT VERIFIED";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->receipt.status}
  val warningStatus=provisional||paymentVerificationPending
