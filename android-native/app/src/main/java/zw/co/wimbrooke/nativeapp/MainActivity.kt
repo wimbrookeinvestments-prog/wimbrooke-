@@ -2033,8 +2033,8 @@ private fun xlsxXmlSafe(value:String):String {
  while(index<value.length) {
   val ch=value[index]
   when {
-   ch=='\\t'||ch=='\\n'||ch=='\\r'||ch in '\\u0020'..'\\uD7FF'||ch in '\\uE000'..'\\uFFFD' -> out.append(ch)
-   ch in '\\uD800'..'\\uDBFF' && index+1<value.length && value[index+1] in '\\uDC00'..'\\uDFFF' -> {
+   ch=='\t'||ch=='\n'||ch=='\r'||ch in '\u0020'..'\uD7FF'||ch in '\uE000'..'\uFFFD' -> out.append(ch)
+   ch in '\uD800'..'\uDBFF' && index+1<value.length && value[index+1] in '\uDC00'..'\uDFFF' -> {
     out.append(ch);out.append(value[index+1]);index++
    }
   }
