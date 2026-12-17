@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearToken:()->Unit) {
  val scope= rememberCoroutineScope()
+ val appContext=LocalContext.current
  var token by remember { mutableStateOf<String?>(null) }
  var user by remember { mutableStateOf<StaffUser?>(null) }
  var loading by remember { mutableStateOf(true) }
@@ -90,22 +91,33 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var selectedStockItem by remember { mutableStateOf("") }
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
+  cacheStaffUser(appContext,staff)
   if(staff.role=="admin") {
-   val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
-   branches=available.branches
+   if(hasValidatedNetwork(appContext)) {
+    try {
+     val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
+     branches=available.branches
+     cachePosSnapshot(appContext,available)
+    } catch(e:Exception) { branches=readCachedBranches(appContext);branchError="OFFLINE: using saved branch data." }
+   } else { branches=readCachedBranches(appContext);branchError="OFFLINE MODE — choose a previously saved branch." }
    selectedBranch=null
-   branchError=null
   } else {
    val assignedBranch=staff.branch.trim()
    if(assignedBranch.isBlank()) throw IOException("Your staff account has no assigned branch. Ask an administrator to assign your branch before signing in.")
    selectedBranch=assignedBranch
-   posSnapshot=withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}
+   posSnapshot=if(hasValidatedNetwork(appContext)) {
+    try { withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}.also{cachePosSnapshot(appContext,it)} }
+    catch(e:Exception) { readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.") }
+   } else readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.")
   }
  }
  LaunchedEffect(Unit) {
   val saved=withContext(Dispatchers.IO){loadToken()}
   if(saved!=null) try {
-   val restored=withContext(Dispatchers.IO){getCurrentUser(saved)}
+   val restored=if(hasValidatedNetwork(appContext)) {
+    try { withContext(Dispatchers.IO){getCurrentUser(saved)}.also{cacheStaffUser(appContext,it)} }
+    catch(e:Exception) { readCachedStaffUser(appContext) ?: throw e }
+   } else readCachedStaffUser(appContext) ?: throw IOException("No saved sign-in profile is available offline. Connect once and sign in.")
    token=saved; user=restored
    prepareWorkspace(saved,restored)
   } catch(e:Exception) {
@@ -122,7 +134,10 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     scope.launch {
      busy=true
      try {
-      posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)}
+      posSnapshot=if(hasValidatedNetwork(appContext)) {
+       try { withContext(Dispatchers.IO){getPosState(token!!,branch)}.also{cachePosSnapshot(appContext,it)} }
+       catch(e:Exception) { readCachedPosSnapshot(appContext,branch) ?: throw IOException("This branch has no saved offline data yet.") }
+      } else readCachedPosSnapshot(appContext,branch) ?: throw IOException("This branch has no saved offline data yet. Connect once to download it.")
       selectedBranch=branch
      } catch(e:Exception) { branchError=e.message ?: "Could not load this branch." }
      finally { busy=false }
@@ -134,7 +149,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)} } catch(_:Exception) {} } },{activeModule="Notifications"},{ 
+  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule="Notifications"},{ 
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -200,6 +215,34 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
   }
   PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems)
  }
+}
+
+private fun offlineCachePrefs(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_offline_workspace",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun cacheStaffUser(context:android.content.Context,user:StaffUser) {
+ offlineCachePrefs(context).edit().putString("staff-profile",JSONObject().put("id",user.id).put("username",user.username).put("email",user.email).put("fullName",user.fullName).put("role",user.role).put("title",user.title).put("branch",user.branch).toString()).apply()
+}
+private fun readCachedStaffUser(context:android.content.Context):StaffUser? = try {
+ offlineCachePrefs(context).getString("staff-profile",null)?.let{parseUser(JSONObject(it))}
+} catch(_:Exception){null}
+private fun posCacheKey(branch:String)="pos-state:"+branch.trim().lowercase()
+private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapshot) {
+ val items=org.json.JSONArray();snapshot.items.forEach{items.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
+ val transfer=org.json.JSONArray();snapshot.transferItems.forEach{transfer.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
+ val branches=org.json.JSONArray();snapshot.branches.forEach{branches.put(it)}
+ offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).toString()).apply()
+}
+private fun readCachedPosSnapshot(context:android.content.Context,branch:String):PosSnapshot? = try {
+ val o=offlineCachePrefs(context).getString(posCacheKey(branch),null)?.let{JSONObject(it)}?:return null
+ fun parse(a:org.json.JSONArray?)=(0 until (a?.length()?:0)).mapNotNull{i->a?.optJSONObject(i)?.let{x->CatalogueItem(x.optString("id"),x.optString("name"),x.optString("type"),x.optString("uom"),x.optDouble("price"),x.optDouble("stock"),x.optDouble("minStock",5.0))}}
+ val b=o.optJSONArray("branches")?:org.json.JSONArray()
+ PosSnapshot(o.optString("branch",branch),(0 until b.length()).map{b.optString(it)},parse(o.optJSONArray("items")),o.optDouble("exchangeRate"),parse(o.optJSONArray("transferItems")))
+} catch(_:Exception){null}
+private fun readCachedBranches(context:android.content.Context):List<String> {
+ val prefs=offlineCachePrefs(context);val names=prefs.all.keys.filter{it.startsWith("pos-state:")}.mapNotNull{key->try{JSONObject(prefs.getString(key,null)?:return@mapNotNull null).optString("branch").takeIf{it.isNotBlank()}}catch(_:Exception){null}}
+ return names.distinct()
 }
 
 private fun parseUser(o:JSONObject)=StaffUser(
