@@ -4452,7 +4452,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(a.optString("name"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("NBV $"+String.format(java.util.Locale.US,"%.2f",nbv),color=Accent,fontWeight=FontWeight.Bold)}
      Text(a.optString("method")+" · "+a.optDouble("rate",20.0)+"% · Cost $"+String.format(java.util.Locale.US,"%.2f",assetCost),color=Color(0xFFB8C2D4),fontSize=11.sp)
      Text("Accumulated depreciation: $"+String.format(java.util.Locale.US,"%.2f",depreciation)+" · Residual: $"+String.format(java.util.Locale.US,"%.2f",residual),color=Color(0xFF9EABC2),fontSize=11.sp)
-     TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy){Text("DELETE ASSET",color=Color(0xFFFF8A80))}
+     TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE ASSET",color=Color(0xFFFF8A80))}
     }
    }
   }
@@ -5010,6 +5010,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
 
 @Composable
 private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
  var settings by remember{mutableStateOf<Map<String,String>>(emptyMap())}
@@ -5070,7 +5071,7 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
   branches.forEach{b->FilterChip(selected=branch==b,onClick={branch=b},label={Text(b)},modifier=Modifier.padding(end=5.dp))}
   fields.forEach{(key,label)->
    val value=if(key in fields.take(3).map{it.first}) settings[key].orEmpty() else bank[key].orEmpty()
-   OutlinedTextField(value=value,onValueChange={v->if(key in fields.take(3).map{it.first})settings=settings+(key to v) else bank=bank+(key to v)},label={Text(label)},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=if(key=="address")2 else 1)
+   OutlinedTextField(value=value,onValueChange={v->if(key in fields.take(3).map{it.first})settings=settings+(key to v) else bank=bank+(key to v)},label={Text(label)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=if(key=="address")2 else 1)
   }
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Button(onClick={save()},enabled=!busy&&branch.isNotBlank()&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
