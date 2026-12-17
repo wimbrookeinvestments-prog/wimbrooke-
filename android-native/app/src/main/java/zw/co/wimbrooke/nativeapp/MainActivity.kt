@@ -5084,6 +5084,7 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
 
 @Composable
 private fun NativeSupplierPaymentRequestScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var payee by remember{mutableStateOf("")}
  var reference by remember{mutableStateOf("")}
@@ -5092,34 +5093,83 @@ private fun NativeSupplierPaymentRequestScreen(user:StaffUser,token:String,onBac
  var currency by remember{mutableStateOf("USD")}
  var mode by remember{mutableStateOf("CASH")}
  var busy by remember{mutableStateOf(false)}
- var message by remember{mutableStateOf("Requests are submitted to management for authorisation. They do not make a payment or reduce a balance.") }
+ var message by remember{mutableStateOf("Requests go to management for authorisation. They do not make a payment or reduce a balance.") }
+ val draftKey="supplier-payment-request-drafts:"+user.id+":"+user.branch.trim().lowercase()
+ fun readDrafts():List<JSONObject> = try {
+  val a=org.json.JSONArray(offlineCachePrefs(context).getString(draftKey,"[]")?:"[]")
+  (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+ }catch(_:Exception){emptyList()}
+ fun saveDrafts(rows:List<JSONObject>){
+  val a=org.json.JSONArray();rows.forEach{a.put(JSONObject(it.toString()))}
+  offlineCachePrefs(context).edit().putString(draftKey,a.toString()).apply()
+ }
+ var drafts by remember(user.id,user.branch){mutableStateOf(readDrafts())}
+ fun clearForm(){payee="";reference="";note="";amount=""}
+ fun sendRequest(payload:JSONObject,localId:String?){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: save this request on the device first. It has not been sent.";return}
+  busy=true;message="Submitting request securely…"
+  scope.launch{try{
+   val apiPayload=JSONObject().put("payee",payload.optString("payee")).put("reference",payload.optString("reference")).put("note",payload.optString("note")).put("amount",payload.optDouble("amount")).put("currency",payload.optString("currency")).put("mode",payload.optString("mode"))
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/worker/payment-requests").header("Authorization","Bearer "+token).post(apiPayload.toString().toRequestBody(jsonType)).build()
+   val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val voucher=result.optJSONObject("voucher")
+   if(localId!=null){drafts=drafts.filterNot{it.optString("localId")==localId};saveDrafts(drafts)}
+   message="Request "+voucher?.optString("id").orEmpty()+" submitted to management for authorisation. No payment has been made."
+   if(localId==null)clearForm()
+  }catch(e:Exception){
+   if(localId==null){
+    val uncertain=JSONObject(payload.toString()).put("localId",java.util.UUID.randomUUID().toString()).put("branch",user.branch).put("createdAt",java.time.OffsetDateTime.now().toString()).put("status","CHECK_REQUIRED")
+    drafts=drafts+uncertain;saveDrafts(drafts);clearForm()
+   }else{
+    drafts=drafts.map{if(it.optString("localId")==localId)JSONObject(it.toString()).put("status","CHECK_REQUIRED") else it};saveDrafts(drafts)
+   }
+   message=(e.message?:"The submission outcome is uncertain.")+" The draft was retained. Check the official payment-authorisation queue before trying again; do not submit it twice."
+  }finally{busy=false}}
+ }
  fun submit(){
   val value=amount.toDoubleOrNull()
   if(payee.trim().isBlank()||value==null||!value.isFinite()||value<=0){message="Enter a supplier name and a valid positive amount.";return}
   val payload=JSONObject().put("payee",payee.trim()).put("reference",reference.trim()).put("note",note.trim()).put("amount",value).put("currency",currency).put("mode",mode)
-  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/worker/payment-requests").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
-  busy=true
-  scope.launch{try{
-   val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
-   val voucher=result.optJSONObject("voucher")
-   message="Request "+voucher?.optString("id").orEmpty()+" submitted to management for authorisation. No payment has been made."
-   payee="";reference="";note="";amount=""
-  }catch(e:Exception){message=e.message?:"Could not submit supplier payment request."}finally{busy=false}}
+  if(!hasValidatedNetwork(context)){
+   val saved=JSONObject(payload.toString()).put("localId",java.util.UUID.randomUUID().toString()).put("branch",user.branch).put("createdAt",java.time.OffsetDateTime.now().toString()).put("status","PENDING_LOCAL")
+   drafts=drafts+saved;saveDrafts(drafts);clearForm()
+   message="Saved securely on this device. NOT SUBMITTED — no voucher or payment has been created."
+  }else sendRequest(payload,null)
+ }
+ fun submitSaved(draft:JSONObject){
+  if(draft.optString("status")=="CHECK_REQUIRED"){message="Check the official payment-authorisation queue first. This request may already have reached the server.";return}
+  sendRequest(draft,draft.optString("localId"))
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
   TextButton(onClick=onBack){Text("‹ BACK TO CASHIER WORKSPACE")}
   Text("SUPPLIER PAYMENT REQUEST",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("Submit a request for management approval. Cashiers cannot authorise or pay their own requests.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
-  OutlinedTextField(value=payee,onValueChange={payee=it},label={Text("Supplier / payee")},modifier=Modifier.fillMaxWidth())
-  OutlinedTextField(value=reference,onValueChange={reference=it},label={Text("Purchase order / reference (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp))
-  OutlinedTextField(value=amount,onValueChange={amount=it},label={Text("Amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().padding(top=8.dp))
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){listOf("USD","ZWG").forEach{FilterChip(selected=currency==it,onClick={currency=it},label={Text(it)})}}
+  OutlinedTextField(value=payee,onValueChange={payee=it},label={Text("Supplier / payee")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+  OutlinedTextField(value=reference,onValueChange={reference=it},label={Text("Purchase order / reference (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy)
+  OutlinedTextField(value=amount,onValueChange={amount=it},label={Text("Amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){listOf("USD","ZWG").forEach{FilterChip(selected=currency==it,onClick={currency=it},enabled=!busy,label={Text(it)})}}
   Text("PAYMENT METHOD",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
-  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("CASH","BANK / SWIPE","ECOCASH").forEach{FilterChip(selected=mode==it,onClick={mode=it},label={Text(it,fontSize=10.sp)})}}
-  OutlinedTextField(value=note,onValueChange={note=it},label={Text("Reason / note (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=2)
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("CASH","BANK / SWIPE","ECOCASH").forEach{FilterChip(selected=mode==it,onClick={mode=it},enabled=!busy,label={Text(it,fontSize=10.sp)})}}
+  OutlinedTextField(value=note,onValueChange={note=it},label={Text("Reason / note (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=2,enabled=!busy)
   Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
-  Button(onClick={submit},enabled=!busy&&payee.isNotBlank()&&amount.toDoubleOrNull()?.let{it.isFinite()&&it>0}==true,modifier=Modifier.fillMaxWidth()){Text(if(busy)"SUBMITTING…" else "SUBMIT FOR AUTHORISATION")}
+  Button(onClick={submit},enabled=!busy&&payee.isNotBlank()&&amount.toDoubleOrNull()?.let{it.isFinite()&&it>0}==true,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else if(!hasValidatedNetwork(context))"SAVE REQUEST OFFLINE" else "SUBMIT FOR AUTHORISATION")}
+  if(drafts.isNotEmpty()){
+   Text("SAVED REQUEST DRAFTS · "+drafts.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+   Text("Local drafts are not official vouchers. Requests marked CHECK REQUIRED must be checked in the official queue before any retry.",color=Color(0xFFFFD180),fontSize=11.sp,modifier=Modifier.padding(vertical=6.dp))
+   drafts.forEach{draft->
+    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+     Column(Modifier.padding(12.dp)){
+      Text(draft.optString("payee"),color=Color.White,fontWeight=FontWeight.Bold)
+      Text(draft.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",draft.optDouble("amount"))+" · "+draft.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+      Text(draft.optString("branch")+" · "+draft.optString("createdAt")+" · "+draft.optString("status"),color=Color(0xFFFFD180),fontSize=10.sp)
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       Button(onClick={submitSaved(draft)},enabled=!busy&&hasValidatedNetwork(context)&&draft.optString("status")!="CHECK_REQUIRED",modifier=Modifier.weight(1f)){Text("SUBMIT SAVED REQUEST")}
+       TextButton(onClick={drafts=drafts.filterNot{it.optString("localId")==draft.optString("localId")};saveDrafts(drafts);message="Local draft removed. No server record was changed."},enabled=!busy){Text("DELETE")}
+      }
+     }
+    }
+   }
+  }
  }
 }
-
