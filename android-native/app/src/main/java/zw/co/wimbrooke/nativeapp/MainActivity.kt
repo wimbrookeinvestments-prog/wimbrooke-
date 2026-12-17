@@ -532,6 +532,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
  var receiptNumberEdit by remember { mutableStateOf("") }
  var autoPrintEnabled by remember(user.id) { mutableStateOf(readAutoPrintEnabled(context,user.id)) }
+ var paperWidth by remember(snapshot.branch,snapshot.receiptSettings.paperWidth){mutableStateOf(if(snapshot.receiptSettings.paperWidth in listOf("58","80","110","A4"))snapshot.receiptSettings.paperWidth else "80")}
+ var paperWidthBusy by remember{mutableStateOf(false)}
  var pendingReceiptPdf by remember { mutableStateOf<ByteArray?>(null) }
  val receiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingReceiptPdf;pendingReceiptPdf=null
@@ -588,6 +590,35 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     Text("Automatically send each new receipt to the connected Bluetooth/USB printer.",color=Color(0xFF9EABC2),fontSize=10.sp)
    }
    Switch(checked=autoPrintEnabled,onCheckedChange={enabled->autoPrintEnabled=enabled;saveAutoPrintEnabled(context,user.id,enabled)})
+  }
+  if(user.role=="admin"){
+   Text("RECEIPT PAPER WIDTH · "+(if(paperWidth=="A4")"A4" else paperWidth+"mm"),color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+    listOf("58","80","110","A4").forEach{width->
+     FilterChip(selected=paperWidth==width,onClick={
+      if(!hasValidatedNetwork(context))statusMessage="Reconnect before changing official receipt paper settings."
+      else scope.launch{
+       paperWidthBusy=true
+       try{
+        val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(snapshot.branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+        val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+        val live=root.optJSONObject("state")?:throw IOException("The branch state is unavailable.")
+        val baseline=JSONObject(live.toString())
+        val settings=live.optJSONObject("receiptSettings")?:JSONObject()
+        val branchSettings=settings.optJSONObject(snapshot.branch)?:JSONObject()
+        branchSettings.put("paperWidth",width);settings.put(snapshot.branch,branchSettings);live.put("receiptSettings",settings)
+        val body=JSONObject().put("state",live).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+        val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+        withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+        paperWidth=width;statusMessage="Receipt paper width saved for "+snapshot.branch+"."
+        onSaleAccepted()
+       }catch(e:ApiHttpException){statusMessage=if(e.statusCode==409)"Branch settings changed on another device. Refresh and try again." else e.message?:"Could not save receipt paper width."}
+       catch(e:Exception){statusMessage=e.message?:"Could not save receipt paper width."}
+       finally{paperWidthBusy=false}
+      }
+     },enabled=!paperWidthBusy&&hasValidatedNetwork(context),label={Text(if(width=="A4")"A4" else width+"mm",fontSize=10.sp)})
+    }
+   }
   }
   if(offlineQueue.isNotEmpty()) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
