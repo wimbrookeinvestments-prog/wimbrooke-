@@ -74,7 +74,7 @@ internal object NativePrinterSession {
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) throw SecurityException("Allow Nearby devices permission before connecting.")
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("This Android device has no Bluetooth adapter.")
-        if (adapter.isDiscovering) adapter.cancelDiscovery()
+        // This screen connects only to already-paired devices; avoid discovery APIs so BLUETOOTH_SCAN is not required.
         disconnect()
         val socket = device.createRfcommSocketToServiceRecord(sppUuid)
         try {
