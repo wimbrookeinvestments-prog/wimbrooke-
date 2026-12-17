@@ -4914,7 +4914,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
   val ref=references[key(id,index)].orEmpty().ifBlank{queued.firstOrNull{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}?.optString("reference").orEmpty()}.trim()
   if(ref.length<3){message="Enter a transaction reference of at least 3 characters.";return}
   if(!hasValidatedNetwork(context)){
-   enqueuePaymentVerification(context,user,id,index,ref);queued=readPaymentVerificationQueue(context,user.id);references=references+(key(id,index) to ref);schedulePaymentVerificationSync(context,user.id);confirming=null
+   enqueuePaymentVerification(context,user,id,index,ref);queued=readPaymentVerificationQueue(context,user.id);references=references+(key(id,index) to ref);schedulePaymentVerificationSync(context,user);confirming=null
    message="SAVED OFFLINE: this payment reference is queued. It is NOT verified and no balance has changed. Wimbrooke will submit it securely when internet returns."
    return
   }
@@ -4935,7 +4935,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
  }
  LaunchedEffect(user.id,user.branch){
   refresh()
-  if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user.id)
+  if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user)
   while(true){
    kotlinx.coroutines.delay(5000)
    queued=readPaymentVerificationQueue(context,user.id)
