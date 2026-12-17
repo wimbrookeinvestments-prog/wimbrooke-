@@ -11,7 +11,8 @@ It is not a replacement backend. It must continue using the existing live sign-i
 - Encrypted local session and PBKDF2 offline-credential storage; startup fails closed rather than falling back to plaintext if Android encrypted storage cannot initialize.
 - Branch-scoped local outbox and API-response cache methods used by the current web app.
 - PDF download/open bridge.
-- Bluetooth permission, paired-device discovery, connection and HTML-to-bitmap receipt raster output bridge.
+- Bluetooth permission results are returned to the hosted web app; paired-device discovery and printer connection are bridged.
+- Thermal receipts are rendered from the hosted receipt HTML and rasterized to standard 384-dot (58mm), 576-dot (80mm), or 832-dot (110mm) widths before ESC/POS output.
 - Separate manual-only GitHub Actions workflow; pushes do not start APK builds.
 
 ## Important before release
