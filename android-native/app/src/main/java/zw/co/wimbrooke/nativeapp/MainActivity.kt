@@ -357,8 +357,7 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
  val adapter=object:android.print.PrintDocumentAdapter() {
   override fun onLayout(oldAttributes:android.print.PrintAttributes?,newAttributes:android.print.PrintAttributes?,cancellationSignal:android.os.CancellationSignal,callback:LayoutResultCallback,extras:android.os.Bundle?) {
    if(cancellationSignal.isCanceled){callback.onLayoutCancelled();return}
-   val pageCount=runCatching{android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(java.io.File.createTempFile("wimbrooke-receipt",".pdf",context.cacheDir).apply{writeBytes(bytes)},java.io.File.READ_ONLY)).pageCount}.getOrDefault(1)
-   callback.onLayoutFinished(android.print.PrintDocumentInfo.Builder("Wimbrooke-Receipt-"+receipt.id+".pdf").setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(pageCount).build(),true)
+   callback.onLayoutFinished(android.print.PrintDocumentInfo.Builder("Wimbrooke-Receipt-"+receipt.id+".pdf").setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(android.print.PrintDocumentInfo.PAGE_COUNT_UNKNOWN).build(),true)
   }
   override fun onWrite(pages:Array<out android.print.PageRange>,destination:android.os.ParcelFileDescriptor,cancellationSignal:android.os.CancellationSignal,callback:WriteResultCallback) {
    try { java.io.FileOutputStream(destination.fileDescriptor).use{it.write(bytes)};callback.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES)) }
