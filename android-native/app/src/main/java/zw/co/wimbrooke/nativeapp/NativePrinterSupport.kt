@@ -1,14 +1,11 @@
 package zw.co.wimbrooke.nativeapp
 
 import android.Manifest
-import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -164,7 +161,6 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
     var connected by remember { mutableStateOf(NativePrinterSession.connectedName()) }
     var message by remember { mutableStateOf("Choose a paired Bluetooth printer or connect a USB/OTG printer.") }
     var busy by remember { mutableStateOf(false) }
-    var pendingUsb by remember { mutableStateOf<UsbDevice?>(null) }
     var hasBtPermission by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 31 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
@@ -272,7 +268,6 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
                                     finally { busy = false }
                                 }
                             } else {
-                                pendingUsb = device
                                 val action = context.packageName + ".USB_PRINTER_PERMISSION"
                                 val permissionIntent = PendingIntent.getBroadcast(
                                     context, device.deviceId,
