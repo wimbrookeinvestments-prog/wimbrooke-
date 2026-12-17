@@ -554,7 +554,7 @@ private suspend fun submitNativeCashierSale(token:String,requestPayload:String,r
   }
   val payJson=sale.optJSONArray("payments") ?: org.json.JSONArray()
   val receiptPayments=(0 until payJson.length()).mapNotNull { i -> payJson.optJSONObject(i)?.let { NativeReceiptPayment(it.optString("mode"),it.optDouble("amount")) } }
-  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",exchangeRate))
+  NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",1.0))
  }
 }
 
