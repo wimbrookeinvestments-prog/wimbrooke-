@@ -460,3 +460,8 @@ The cashier receipt model now excludes electronic tender marked `PENDING PAYMENT
 ## Firebase Worker secret binding read-back — 2026-12-17
 
 Cloudflare account metadata confirms that the `wimbrooke-enterprise-api` Worker has a secret binding named `FIREBASE_SERVICE_ACCOUNT_JSON` of type `secret_text`. The secret value was not retrieved or exposed. Binding presence alone does not prove that the JSON is valid, that its service account has Firebase Cloud Messaging permissions, or that real device delivery succeeds. A controlled authenticated push test remains outstanding.
+
+
+## Cashier history pending-tender labels — 2026-12-17
+
+Cashier sales history now annotates non-cash, non-credit payment legs with `VERIFY PENDING` when the server marks the sale as pending payment verification (either the explicit boolean or either recognized status wording). The same annotation is shown for locally queued provisional sales awaiting electronic verification. Cash and credit tender labels remain unchanged. This is a source-level presentation fix committed to the native development branch and read back; it has not yet been compiled or tested on a device.
