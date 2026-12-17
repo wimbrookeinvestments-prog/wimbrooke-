@@ -461,7 +461,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
         val saved=payloadObject.toString()
         offlineQueue=offlineQueue+saved
         writeOfflineCashierQueue(context,user,offlineQueue)
-        acceptedReceipt=offlineReceiptFromPayload(saved,user,snapshot.branch)
+        acceptedReceipt=offlineReceiptFromPayload(saved,user,snapshot.branch,rate)
         statusMessage="Sale saved locally as provisional. It is not an official server receipt."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
@@ -663,16 +663,17 @@ private fun readOfflineCashierQueue(context:android.content.Context,user:StaffUs
 private fun writeOfflineCashierQueue(context:android.content.Context,user:StaffUser,rows:List<String>) {
  offlineCashierQueuePrefs(context).edit().putString(offlineCashierQueueKey(user),org.json.JSONArray(rows).toString()).apply()
 }
-private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:String):NativeReceipt {
+private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:String,exchangeRate:Double):NativeReceipt {
  val o=JSONObject(payload);val lines=o.optJSONArray("lines")?:org.json.JSONArray()
+ val currency=o.optString("currency","USD");val factor=if(currency=="ZiG")exchangeRate else 1.0
  val receiptLines=(0 until lines.length()).mapNotNull{i->lines.optJSONObject(i)?.let{line->
-  val id=line.optString("id");val qty=line.optDouble("qty",1.0)
-  NativeReceiptLine(line.optString("name","Item"),qty.toString(),line.optString("uom","each"),line.optDouble("unitPrice"),line.optDouble("total"))
+  val qty=line.optDouble("qty",1.0);val unitPrice=line.optDouble("unitPrice")*factor
+  NativeReceiptLine(line.optString("name","Item"),qty.toString(),line.optString("uom","each"),unitPrice,Math.round(unitPrice*qty*100.0)/100.0)
  }}
  val legs=o.optJSONArray("payments")?:org.json.JSONArray()
  val payments=(0 until legs.length()).mapNotNull{i->legs.optJSONObject(i)?.let{NativeReceiptPayment(it.optString("mode"),it.optDouble("amount"))}}
  val total=payments.sumOf{it.amount}
- return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),java.time.OffsetDateTime.now().toString(),o.optString("customerName").ifBlank{"Walk-in Customer"},branch,o.optString("currency","USD"),total,"PROVISIONAL — NOT SERVER VERIFIED",user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},1.0)
+ return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),java.time.OffsetDateTime.now().toString(),o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,"PROVISIONAL — NOT SERVER VERIFIED",user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},exchangeRate)
 }
 
 private fun pendingCashierSalePrefs(context:android.content.Context):android.content.SharedPreferences {
