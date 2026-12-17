@@ -2620,6 +2620,30 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    finally{busy=false}
   }
  }
+ fun updateVoucherMode(voucher:JSONObject,mode:String){
+  if(user.role!="admin"){message="Only an administrator can select the payment method.";return}
+  if(!hasValidatedNetwork(context)){message="Connect before changing a payment voucher.";return}
+  if(mode !in listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT"))return
+  scope.launch{busy=true;try{
+   val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+   val get=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val state=root.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+   val baseline=JSONObject(state.toString())
+   val map=state.optJSONObject("branchVouchers")?:JSONObject()
+   val rows=map.optJSONArray(branch)?:org.json.JSONArray()
+   var found=false
+   for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==voucher.optString("id")&&row.optString("status")=="PENDING_AUTHORIZATION"){row.put("mode",mode);found=true}}
+   if(!found)throw IOException("This voucher is no longer pending. Refresh the authorisation queue.")
+   val payload=JSONObject().put("state",state).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+   val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   message="Payment method updated to "+mode+". The payment has not yet been authorised."
+   refresh()
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Voucher data changed on another device. Refresh before changing the payment method." else e.message?:"Could not update the payment method."}
+  catch(e:Exception){message=e.message?:"Could not update the payment method."}
+  finally{busy=false}}
+ }
  fun postAction(path:String,payload:JSONObject,success:String){
   if(!hasValidatedNetwork(context)){message="Connect to the internet before making this financial or stock change.";return}
   scope.launch{
@@ -2644,7 +2668,8 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
   }
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
    OutlinedButton(onClick={tab="ORDERS"}){Text("ORDERS ("+orders.size+")")}
-   OutlinedButton(onClick={tab="VOUCHERS"}){Text("VOUCHERS ("+vouchers.size+")")}
+   OutlinedButton(onClick={tab="AUTHORISATIONS"}){Text("PAYMENT AUTHORISATIONS ("+vouchers.count{it.optString("status")=="PENDING_AUTHORIZATION"}+")")}
+   OutlinedButton(onClick={tab="VOUCHERS"}){Text("ALL VOUCHERS ("+vouchers.size+")")}
    OutlinedButton(onClick={refresh},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
   }
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
@@ -2664,7 +2689,8 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
     Divider(color=Color(0xFF334155))
    }
   } else {
-   vouchers.forEach{v->
+   val visibleVouchers=if(tab=="AUTHORISATIONS")vouchers.filter{it.optString("status").uppercase() in listOf("PENDING_AUTHORIZATION","PAID")} else vouchers
+   visibleVouchers.forEach{v->
     val status=v.optString("status").uppercase()
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
      Text(v.optString("payee","Payment voucher"),color=Color.White,fontWeight=FontWeight.SemiBold)
@@ -2673,6 +2699,15 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
      Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
      if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
      if(status=="PENDING_AUTHORIZATION"&&user.role=="admin"){
+      var modeExpanded by remember(v.optString("id")){mutableStateOf(false)}
+      OutlinedButton(onClick={modeExpanded=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){
+       Text("PAYMENT METHOD · "+v.optString("mode","CASH"))
+      }
+      DropdownMenu(expanded=modeExpanded,onDismissRequest={modeExpanded=false}){
+       listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT").forEach{mode->
+        DropdownMenuItem(text={Text(mode)},onClick={modeExpanded=false;updateVoucherMode(v,mode)})
+       }
+      }
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=6.dp)){
        Button(onClick={voucherTarget=v;voucherAction="AUTHORIZE"},enabled=!busy&&hasValidatedNetwork(context)){Text("AUTHORISE")}
        OutlinedButton(onClick={voucherTarget=v;voucherAction="REJECT";rejectionReason=""},enabled=!busy&&hasValidatedNetwork(context)){Text("REJECT")}
