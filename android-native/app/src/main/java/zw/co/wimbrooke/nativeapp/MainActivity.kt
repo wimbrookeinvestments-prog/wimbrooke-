@@ -63,7 +63,8 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
 data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double,val minStock:Double=5.0)
-data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList())
+data class NativeReceiptSettings(val name:String="",val address:String="",val phone:String="",val cell:String="",val tin:String="",val paperWidth:String="80",val footer:String="")
+data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList(),val receiptSettings:NativeReceiptSettings=NativeReceiptSettings())
 
 class MainActivity : ComponentActivity() {
  private val prefs by lazy {
@@ -234,7 +235,10 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
    kind !in listOf("SERVICE","SERVICES") && (kind=="STOCK" || kind in listOf("NON-STOCK","NONSTOCK","NON_STOCK","INTERNAL") ||
     (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==candidate.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) })
   }
-  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems)
+  val activeBranch=state.optString("activeBranch",branch.orEmpty())
+  val settingsObject=state.optJSONObject("receiptSettings")?.optJSONObject(activeBranch) ?: JSONObject()
+  val receiptSettings=NativeReceiptSettings(settingsObject.optString("name"),settingsObject.optString("address"),settingsObject.optString("phone"),settingsObject.optString("cell"),settingsObject.optString("tin"),settingsObject.optString("paperWidth","80").ifBlank{"80"},settingsObject.optString("footer"))
+  PosSnapshot(activeBranch,branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems,receiptSettings)
  }
 }
 
@@ -253,7 +257,9 @@ private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapsho
  val items=org.json.JSONArray();snapshot.items.forEach{items.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
  val transfer=org.json.JSONArray();snapshot.transferItems.forEach{transfer.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
  val branches=org.json.JSONArray();snapshot.branches.forEach{branches.put(it)}
- offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).toString()).putString("branch-list",branches.toString()).apply()
+ val rs=snapshot.receiptSettings
+ val receiptSettings=JSONObject().put("name",rs.name).put("address",rs.address).put("phone",rs.phone).put("cell",rs.cell).put("tin",rs.tin).put("paperWidth",rs.paperWidth).put("footer",rs.footer)
+ offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).put("receiptSettings",receiptSettings).toString()).putString("branch-list",branches.toString()).apply()
 }
 private fun readCachedPosSnapshot(context:android.content.Context,branch:String):PosSnapshot? = try {
  val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null)
@@ -261,7 +267,9 @@ private fun readCachedPosSnapshot(context:android.content.Context,branch:String)
   val o=JSONObject(raw)
   fun parse(a:org.json.JSONArray?)=(0 until (a?.length()?:0)).mapNotNull{i->a?.optJSONObject(i)?.let{x->CatalogueItem(x.optString("id"),x.optString("name"),x.optString("type"),x.optString("uom"),x.optDouble("price"),x.optDouble("stock"),x.optDouble("minStock",5.0))}}
   val b=o.optJSONArray("branches")?:org.json.JSONArray()
-  PosSnapshot(o.optString("branch",branch),(0 until b.length()).map{b.optString(it)},parse(o.optJSONArray("items")),o.optDouble("exchangeRate"),parse(o.optJSONArray("transferItems")))
+  val r=o.optJSONObject("receiptSettings") ?: JSONObject()
+  val settings=NativeReceiptSettings(r.optString("name"),r.optString("address"),r.optString("phone"),r.optString("cell"),r.optString("tin"),r.optString("paperWidth","80").ifBlank{"80"},r.optString("footer"))
+  PosSnapshot(o.optString("branch",branch),(0 until b.length()).map{b.optString(it)},parse(o.optJSONArray("items")),o.optDouble("exchangeRate"),parse(o.optJSONArray("transferItems")),settings)
  }
 } catch(_:Exception){null}
 private fun readCachedBranches(context:android.content.Context):List<String> = try {
