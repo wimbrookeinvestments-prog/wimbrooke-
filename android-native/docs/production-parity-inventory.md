@@ -175,3 +175,11 @@ Comparison with the current native source:
 Existing native routes do include screen implementations for several other modules (POS, cashier history, documents, notifications, payroll, orders/vouchers, staff/activity, stock requests, accounting, exchange rate, reports, branch transfers and printer), but each action still needs its own API/permission/offline verification. Do not label the entire feature set complete based only on the route name.
 
 The screenshot comparison is an explicit correction to earlier broad progress descriptions: native menu coverage and production feature completion are different measures.
+
+
+## Native feature implementation update — 2026-12-17
+
+- Added a native Payment Verification screen and connected it to the deployed Worker GET and POST routes. Administrator sees all branches; Manager requests are limited to the assigned branch by the Worker and the native request. The screen displays pending receipts and individual electronic payment legs, requires a transaction reference, and asks for confirmation before posting the verification. It supports only the Worker-approved modes; the server remains responsible for journal validation, wallet updates, audit logging and duplicate/already-verified protection.
+- Added Payment Verification to the Administrator and Manager native workspace navigation and connected its screen route.
+- Customer Database and Supplier Database were rechecked: a native read-only screen and route do exist. It loads and caches records from POS state, but does not yet provide profile create/edit/delete or supplier payment request actions. Earlier screenshot comparison wording that said the screens were absent is superseded; their mutation/workflow parity remains incomplete.
+- Payment Verification is source-committed only. No compile, APK build, device test, or live API transaction was run. It must be compile-checked before release.
