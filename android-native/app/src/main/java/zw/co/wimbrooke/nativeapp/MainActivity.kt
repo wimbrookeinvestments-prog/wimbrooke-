@@ -3548,6 +3548,28 @@ private fun createFinalAccountingReportPdf(context:android.content.Context,repor
 @Composable
 private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=LocalContext.current;val scope=rememberCoroutineScope()
+ var pendingFinalPdf by remember{mutableStateOf<ByteArray?>(null)}
+ val finalPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
+  val bytes=pendingFinalPdf
+  if(uri!=null&&bytes!=null){
+   try{context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected PDF destination.");message="Final accounting PDF saved successfully."}
+   catch(e:Exception){message=e.message?:"Could not save the final accounting PDF."}
+  }else if(uri==null)message="PDF export cancelled. The locked report remains saved."
+  pendingFinalPdf=null
+ }
+ fun exportFinalReport(id:String,reference:String){
+  if(!hasValidatedNetwork(context)){message="Connect to the internet to download the saved locked report.";return}
+  scope.launch{busy=true;try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val payload=root.optJSONObject("payload")?:throw IOException("The server did not return the saved report snapshot.")
+   val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,payload)}
+   pendingFinalPdf=bytes
+   val safe=reference.replace(Regex("[^A-Za-z0-9_-]"),"_").ifBlank{"Wimbrooke-Final-Report"}
+   finalPdfLauncher.launch(safe+".pdf")
+   message="Saved report retrieved. Choose where to save its PDF."
+  }catch(e:Exception){message=e.message?:"Could not download the saved final report."}finally{busy=false}}
+ }
  val today=remember{java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())}
  var from by remember{mutableStateOf(today.take(4)+"-01-01")}
  var to by remember{mutableStateOf(today)}
@@ -3658,7 +3680,10 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
      Text(saved.optString("report_ref"),color=Color.White,fontWeight=FontWeight.Bold)
      Text((if(saved.optString("branch")=="ALL")"All branches — consolidated" else saved.optString("branch"))+" · "+saved.optString("date_from")+" to "+saved.optString("date_to"),color=Color(0xFFB8C2D4),fontSize=11.sp)
      Text("Finalised by "+saved.optString("created_by_name")+" · "+saved.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
-     TextButton(onClick={deleteFinalTarget=saved.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE SAVED SNAPSHOT",color=Color(0xFFFF8A80))}
+     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+      OutlinedButton(onClick={exportFinalReport(saved.optString("id"),saved.optString("report_ref"))},enabled=!busy&&hasValidatedNetwork(context)){Text(if(busy)"PLEASE WAIT…" else "DOWNLOAD PDF")}
+      TextButton(onClick={deleteFinalTarget=saved.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+     }
     }
    }
   }
@@ -3670,8 +3695,14 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
     val payload=JSONObject().put("branch",branch).put("from",from).put("to",to)
     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
     val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
-    message="Final report saved: "+result.optJSONObject("report")?.optString("reportRef").orEmpty()
+    val savedReport=result.optJSONObject("report")?:throw IOException("The server saved no report payload.")
+    val reportId=savedReport.optString("id")
+    val reportRef=savedReport.optString("reportRef")
+    val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,savedReport)}
+    pendingFinalPdf=bytes
+    message="Final report saved: "+reportRef
     finaliseConfirm=false;loadFinalReports()
+    finalPdfLauncher.launch(reportRef+".pdf")
    }catch(e:Exception){message=e.message?:"Could not finalise the financial report."}finally{busy=false}}
   }){Text("FINALISE REPORT")}},dismissButton={TextButton(onClick={finaliseConfirm=false},enabled=!busy){Text("CANCEL")}})
  }
