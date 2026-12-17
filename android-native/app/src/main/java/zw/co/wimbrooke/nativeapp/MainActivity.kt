@@ -376,7 +376,7 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
       val legs=sale?.optJSONArray("payments")
       val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==item.optInt("paymentIndex",-1)}
       if(!stillPending)removeCompleted(item)
-     }catch(_:Exception){remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()}
+     }catch(_:Exception){return androidx.work.ListenableWorker.Result.retry()}
     }else if(e.statusCode in listOf(400,403,404)){
      item.put("lastError",e.message?: "Server rejected the queued verification.")
      val latest=readPaymentVerificationQueue(applicationContext,staff.id)
