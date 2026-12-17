@@ -1071,7 +1071,7 @@ private fun buildCashierSalePayload(cart:List<Pair<CatalogueItem,Double>>,curren
  if(cart.isEmpty()) throw IOException("Add sale items before checkout.")
  if(payments.isEmpty() || payments.size>2) throw IOException("Select one or two payment methods.")
  val lines=org.json.JSONArray()
- cart.forEach { (item,qty) -> lines.put(JSONObject().put("id",item.id).put("qty",qty)) }
+ cart.forEach { (item,qty) -> lines.put(JSONObject().put("id",item.id).put("name",item.name).put("uom",item.uom).put("unitPrice",item.price).put("qty",qty)) }
  val legs=org.json.JSONArray()
  payments.forEach { (mode,amount) -> legs.put(JSONObject().put("mode",mode).put("amount",Math.round(amount*100.0)/100.0)) }
  return JSONObject().put("lines",lines).put("payments",legs).put("customerName",customerName.trim()).put("customerPhone",customerPhone.trim()).put("customerAddress",customerAddress.trim()).put("currency",currency).put("docType","CASH RECEIPT").put("clientRequestId",requestId).toString()
