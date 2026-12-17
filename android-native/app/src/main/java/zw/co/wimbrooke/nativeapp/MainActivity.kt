@@ -3477,6 +3477,74 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
 }
 
 
+private fun createFinalAccountingReportPdf(context:android.content.Context,report:JSONObject):ByteArray {
+ val width=595;val height=842;val margin=42f;val right=width-margin
+ val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ var pageNo=0;var y=0f;lateinit var page:PdfDocument.Page;lateinit var canvas:android.graphics.Canvas
+ val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238)
+ val muted=android.graphics.Color.rgb(95,105,125);val pale=android.graphics.Color.rgb(242,245,250)
+ fun style(size:Float,bold:Boolean=false,color:Int=ink){paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=Paint.Align.LEFT}
+ fun header(){
+  pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNo).create());canvas=page.canvas;y=46f
+  try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(42,12,70,40);logo.draw(canvas)}}catch(_:Exception){}
+  style(11f,true);canvas.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",82f,20f,paint)
+  style(7.5f,false,muted);canvas.drawText("FINANCE & ACCOUNTING  |  OFFICIAL REPORT",82f,32f,paint)
+  paint.color=blue;paint.strokeWidth=1.2f;canvas.drawLine(margin,48f,right,48f,paint)
+  style(7f,true,muted);canvas.drawText("CONFIDENTIAL  •  ADMINISTRATOR-FINALISED",margin,60f,paint)
+  paint.textAlign=Paint.Align.RIGHT;canvas.drawText("PAGE "+pageNo,right,60f,paint);paint.textAlign=Paint.Align.LEFT;y=88f
+ }
+ fun nextPage(){doc.finishPage(page);header()}
+ fun ensure(space:Float=20f){if(y+space>height-48f)nextPage()}
+ fun line(text:String,size:Float=8f,bold:Boolean=false,color:Int=ink,indent:Float=0f){
+  ensure(size+8f);style(size,bold,color);val maxChars=if(size<7f)118 else if(size<9f)105 else 82
+  var remaining=text
+  if(remaining.isBlank()){y+=5f;return}
+  while(remaining.isNotEmpty()){
+   ensure(size+8f);val take=minOf(maxChars,remaining.length);var end=take
+   if(take<remaining.length){val space=remaining.lastIndexOf(' ',take);if(space>take/2)end=space}
+   canvas.drawText(remaining.substring(0,end),margin+indent,y,paint);remaining=remaining.substring(end).trimStart();y+=size+5f
+  }
+ }
+ fun section(name:String){ensure(28f);paint.color=pale;canvas.drawRoundRect(margin,y-11f,right,y+3f,4f,4f,paint);line(name,8.5f,true);y+=3f}
+ fun row(leftText:String,rightText:String,bold:Boolean=false){ensure(18f);style(7.5f,bold);canvas.drawText(leftText.take(78),margin+3f,y,paint);paint.textAlign=Paint.Align.RIGHT;canvas.drawText(rightText.take(35),right-3f,y,paint);paint.textAlign=Paint.Align.LEFT;y+=13f}
+ fun money(v:Double,c:String)=c+" "+String.format(java.util.Locale.US,"%,.2f",v)
+ header()
+ line("FINANCIAL REPORT",18f,true);line("Scope: "+if(report.optString("branch")=="ALL")"All branches — consolidated" else report.optString("branch"),8.5f,false,muted)
+ line("Reporting period: "+report.optString("from")+" to "+report.optString("to"),8.5f,false,muted)
+ line("Report reference: "+report.optString("reportRef"),8.5f,false,muted)
+ line("Finalised: "+report.optString("createdAt")+"  |  By: "+report.optString("createdByName"),7.5f,false,muted)
+ ensure(24f);paint.color=android.graphics.Color.rgb(232,237,255);canvas.drawRoundRect(margin,y-10f,right,y+7f,5f,5f,paint);line("FINAL • LOCKED SNAPSHOT",8f,true,blue,8f);y+=5f
+ val groups=report.optJSONArray("currencies")?:org.json.JSONArray()
+ if(groups.length()==0){section("FINANCIAL SUMMARY");line("No posted financial balances were recorded.",8f)}
+ for(i in 0 until groups.length()){
+  val g=groups.optJSONObject(i)?:continue;val currency=g.optString("currency","USD")
+  section("FINANCIAL SUMMARY — "+currency)
+  row("Metric","Amount",true)
+  listOf("Income" to "income","Operating expenses" to "expenses","Net profit / (loss)" to "netProfit","Cash & bank movement" to "cashMovement","Total assets" to "assets","Total liabilities" to "liabilities","Equity incl. current profit" to "equityIncludingCurrentProfit").forEachIndexed{idx,pair->row(pair.first,money(g.optDouble(pair.second),currency),idx==2)}
+  section("BALANCE SHEET — AS AT "+report.optString("to")+" — "+currency)
+  val lines=g.optJSONArray("lines")?:org.json.JSONArray()
+  listOf("ASSET","LIABILITY","EQUITY").forEach{type->
+   var total=0.0;for(j in 0 until lines.length()){val x=lines.optJSONObject(j)?:continue;if(x.optString("type")==type)total+=x.optDouble("balance")}
+   row(type+" TOTAL",money(total,currency),true)
+   for(j in 0 until lines.length()){val x=lines.optJSONObject(j)?:continue;if(x.optString("type")==type)row(x.optString("code")+" · "+x.optString("name"),money(x.optDouble("balance"),currency))}
+  }
+  val check=g.optDouble("assets")-g.optDouble("liabilities")-g.optDouble("equityIncludingCurrentProfit")
+  row("Balance check (Assets − Liabilities − Equity)",money(check,currency),true)
+  section("ACCOUNT BALANCES — "+currency)
+  row("Code · Account · Type","Balance",true)
+  for(j in 0 until lines.length()){val x=lines.optJSONObject(j)?:continue;row(x.optString("code")+" · "+x.optString("name")+" · "+x.optString("type"),money(x.optDouble("balance"),currency))}
+ }
+ val tb=report.optJSONArray("trialBalance")?:org.json.JSONArray()
+ val currencies=linkedSetOf<String>();for(i in 0 until tb.length())currencies.add(tb.optJSONObject(i)?.optString("currency","USD")?:"USD")
+ for(currency in currencies){section("TRIAL BALANCE — "+currency);row("Code · Account","Debit / Credit",true);for(i in 0 until tb.length()){val x=tb.optJSONObject(i)?:continue;if(x.optString("currency")==currency)row(x.optString("code")+" · "+x.optString("name"),money(x.optDouble("debit"),currency)+" / "+money(x.optDouble("credit"),currency))}}
+ section("POSTED JOURNAL REGISTER")
+ row("Date · Entry · Branch · Currency","Debit / Credit",true)
+ val journals=report.optJSONArray("journals")?:org.json.JSONArray()
+ for(i in 0 until journals.length()){val x=journals.optJSONObject(i)?:continue;row(x.optString("entry_date")+" · "+x.optString("entry_no")+" · "+x.optString("branch")+" · "+x.optString("currency"),String.format(java.util.Locale.US,"%.2f / %.2f",x.optDouble("debit"),x.optDouble("credit")))}
+ line("This document represents the locked snapshot saved by Wimbrooke accounting. It does not recalculate or alter posted journals.",6.5f,false,muted)
+ doc.finishPage(page);val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+}
+
 @Composable
 private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=LocalContext.current;val scope=rememberCoroutineScope()
