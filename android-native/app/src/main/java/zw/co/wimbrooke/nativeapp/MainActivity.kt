@@ -4155,13 +4155,19 @@ private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()
  var reorderQty by remember{mutableStateOf("5")}
  var itemClass by remember{mutableStateOf("SALEABLE")}
  var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ val cacheKey="admin-catalogue:"+branch.trim().lowercase()
  fun applyProjection(root:JSONObject){
   state=root.optJSONObject("state")?:JSONObject();revision=root.optString("updatedAt")
   fun rows(key:String):List<JSONObject>{val a=state.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}}
   items=rows("items");sales=rows("sales");orders=rows("orders")
+  offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
  }
+ fun restoreCache():Boolean=try{
+  val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+  applyProjection(JSONObject(raw));true
+ }catch(_:Exception){false}
  fun refresh(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: catalogue changes require the live server. No edits can be made from cached data.";return}
+  if(!hasValidatedNetwork(context)){if(restoreCache())message="OFFLINE MODE · Showing the last saved catalogue for "+branch+". Catalogue changes require the live server." else message="OFFLINE: no saved catalogue is available for this branch yet.";return}
   scope.launch{busy=true;try{
    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
    applyProjection(withContext(Dispatchers.IO){request(req){JSONObject(it)}});message="Loaded "+items.size+" catalogue records for "+branch+"."
@@ -5013,6 +5019,19 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
  val fields=listOf("phone" to "Branch telephone","tin" to "TIN","address" to "Branch address","accountName" to "Bank account name","bankName" to "Bank name","usdBankName" to "USD bank name","zigBankName" to "ZiG bank name","usdAccount" to "USD account number","zwgAccount" to "ZiG account number","branchCode" to "Branch code")
  fun load(){
   if(branch.isBlank()){message="No active branch is available.";return}
+  val cacheKey="admin-document-settings:"+branch.trim().lowercase()
+  if(!hasValidatedNetwork(context)){
+   try{
+    val saved=offlineCachePrefs(context).getString(cacheKey,null)?:throw IOException("No saved document settings are available for this branch.")
+    val cached=JSONObject(saved)
+    val cachedSettings=cached.optJSONObject("settings")?:JSONObject()
+    val cachedBank=cached.optJSONObject("banking")?:JSONObject()
+    settings=fields.take(3).associate{it.first to cachedSettings.optString(it.first)}
+    bank=fields.drop(3).associate{it.first to cachedBank.optString(it.first)}
+    message="OFFLINE MODE · Showing the last saved official document and banking details for "+branch+". Changes require the live server."
+   }catch(e:Exception){message=e.message?:"No saved document settings are available offline."}
+   return
+  }
   busy=true
   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/document-settings").header("Authorization","Bearer "+token).get().build()
   scope.launch{try{
@@ -5023,10 +5042,14 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
    val br=(0 until b.length()).mapNotNull{b.optJSONObject(it)}.firstOrNull{it.optString("branch")==branch}?:JSONObject()
    settings=fields.take(3).associate{it.first to row.optString(it.first)}
    bank=mapOf("accountName" to br.optString("account_name"),"bankName" to br.optString("bank_name"),"usdBankName" to br.optString("usd_bank_name"),"zigBankName" to br.optString("zig_bank_name"),"usdAccount" to br.optString("usd_account"),"zwgAccount" to br.optString("zwg_account"),"branchCode" to br.optString("branch_code"))
+   val cachedSettings=JSONObject();settings.forEach{(k,v)->cachedSettings.put(k,v)}
+   val cachedBank=JSONObject();bank.forEach{(k,v)->cachedBank.put(k,v)}
+   offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("settings",cachedSettings).put("banking",cachedBank).put("savedAt",System.currentTimeMillis()).toString()).apply()
    message="Loaded official document and banking details for "+branch+"."
   }catch(e:Exception){message=e.message?:"Could not load document settings."}finally{busy=false}}
  }
  fun save(){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing official document or banking details.";return}
   if(branch.isBlank()){message="Choose a branch.";return}
   val payload=JSONObject().put("branch",branch)
   fields.forEach{(key,_)->payload.put(key,(settings[key]?:bank[key]).orEmpty().trim())}
@@ -5050,7 +5073,7 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
    OutlinedTextField(value=value,onValueChange={v->if(key in fields.take(3).map{it.first})settings=settings+(key to v) else bank=bank+(key to v)},label={Text(label)},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=if(key=="address")2 else 1)
   }
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  Button(onClick={save()},enabled=!busy&&branch.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
+  Button(onClick={save()},enabled=!busy&&branch.isNotBlank()&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
   OutlinedButton(onClick={load},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("RELOAD FROM SERVER")}
  }
 }
