@@ -7,14 +7,15 @@ It is not a replacement backend. It must continue using the existing live sign-i
 
 ## Current implementation
 - Responsive Android WebView pointed at the existing Wimbrooke URL.
+- Launcher and splash drawable updated to reproduce the uploaded WP logo artwork.
 - Secure local session and PBKDF2 offline-credential storage.
 - Branch-scoped local outbox and API-response cache methods used by the current web app.
 - PDF download/open bridge.
-- Bluetooth permission, paired-device, connection and basic receipt-output bridge.
+- Bluetooth permission, paired-device discovery, connection and HTML-to-bitmap receipt raster output bridge.
 - Separate manual-only GitHub Actions workflow; pushes do not start APK builds.
 
 ## Important before release
-The current launcher/splash drawable is a vector rendition of the WP mark. The uploaded original image still needs to be placed into the Android resources so the APK uses the exact source artwork. Bluetooth receipt output currently converts HTML to plain text; it is not yet a pixel-faithful rendering of the web receipt design. Device discovery, real printer compatibility, 58/80/110mm receipt fidelity, offline login/sync, and PDF behavior all require testing on Android devices before release.
+The uploaded logo is currently reproduced as an Android vector drawable; the original uploaded raster file is not embedded yet. The wrapper's bridge contracts still need a full compatibility audit against the live web-app JavaScript. Bluetooth printer compatibility, 58/80/110mm receipt fidelity, offline login/sync, and PDF behavior require compile and device testing before release. The wrapper splash/icon does not alter the sign-in page hosted by the existing web app.
 
 ## Build environment
 JDK 17, Android SDK platform 35 and Gradle 8.9. The workflow is manual-only and has not been run. No APK has been built yet.
