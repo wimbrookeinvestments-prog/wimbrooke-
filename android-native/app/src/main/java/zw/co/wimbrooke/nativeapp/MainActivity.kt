@@ -1199,6 +1199,13 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   for(payload in pending) {
    val requestId=try{JSONObject(payload).optString("clientRequestId")}catch(_:Exception){""}
    if(requestId.isBlank()) { saveOfflineCashierRejection(applicationContext,staff,"UNKNOWN-REQUEST-ID","Saved sale has no request ID. It was kept on this device and was not submitted.");return Result.failure() }
+   val queuedSale=try{JSONObject(payload)}catch(_:Exception){saveOfflineCashierRejection(applicationContext,staff,requestId,"Saved sale data could not be read. It was kept on this device for review.");return Result.failure()}
+   if(queuedSale.optString("currency","USD")=="ZiG") {
+    val savedRate=queuedSale.optDouble("offlineExchangeRate",0.0)
+    if(!savedRate.isFinite()||savedRate<=0.0){saveOfflineCashierRejection(applicationContext,staff,requestId,"The saved ZiG sale has no valid exchange-rate snapshot. It was kept on this device and needs review.");return Result.failure()}
+    val currentRate=try{getPosState(token,expectedBranch).exchangeRate}catch(_:Exception){return Result.retry()}
+    if(kotlin.math.abs(currentRate-savedRate)>0.000001){saveOfflineCashierRejection(applicationContext,staff,requestId,"The administrator exchange rate changed while this ZiG sale was offline (saved "+String.format(java.util.Locale.US,"%.4f",savedRate)+", current "+String.format(java.util.Locale.US,"%.4f",currentRate)+"). The sale was not submitted. Review the saved receipt and reconcile it before creating a replacement.");return Result.failure()}
+   }
    try {
     submitNativeCashierSale(token,payload,requestId)
     val latestQueue=readOfflineCashierQueue(applicationContext,staff)
