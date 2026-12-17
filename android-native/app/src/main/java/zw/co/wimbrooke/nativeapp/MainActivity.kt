@@ -4456,11 +4456,11 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
     }
    }
   }
-  if(assets.isNotEmpty())OutlinedButton(onClick={deleteTarget="__ALL__"},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CLEAR ASSET REGISTER")}
+  if(assets.isNotEmpty())OutlinedButton(onClick={deleteTarget="__ALL__"},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CLEAR ASSET REGISTER")}
  }
  if(deleteTarget.isNotBlank()){
   val all=deleteTarget=="__ALL__"
-  AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text(if(all)"Clear fixed asset register?" else "Delete fixed asset?")},text={Text(if(all)"Permanently clear all "+assets.size+" fixed asset records?" else "Permanently delete this fixed asset record?")},confirmButton={TextButton(enabled=!busy,onClick={
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text(if(all)"Clear fixed asset register?" else "Delete fixed asset?")},text={Text(if(all)"Permanently clear all "+assets.size+" fixed asset records?" else "Permanently delete this fixed asset record?")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
    val next=JSONObject(state.toString())
    if(all)next.put("assets",org.json.JSONArray()) else{
     val old=next.optJSONArray("assets")?:org.json.JSONArray();val filtered=org.json.JSONArray()
