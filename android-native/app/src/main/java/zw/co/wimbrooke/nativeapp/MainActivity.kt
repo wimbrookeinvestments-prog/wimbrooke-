@@ -721,7 +721,7 @@ private suspend fun submitNativeCashierSale(token:String,requestPayload:String,r
 }
 
 
-private class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
+class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
  override suspend fun doWork():Result {
   val token=try {
    val key=MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
