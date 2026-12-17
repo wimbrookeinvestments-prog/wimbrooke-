@@ -2,6 +2,7 @@ package zw.co.wimbrooke.nativeapp
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -75,6 +76,10 @@ data class PosSnapshot(val branch:String,val branches:List<String>,val items:Lis
 
 class MainActivity : ComponentActivity() {
  @Volatile private var startupReady = false
+ override fun onConfigurationChanged(newConfig: Configuration) {
+  super.onConfigurationChanged(newConfig)
+ }
+
  private val prefs by lazy {
   val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
   EncryptedSharedPreferences.create(this,"wimbrooke_session",key,
