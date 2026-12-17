@@ -1965,6 +1965,8 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
 
 private data class NativeReportPayment(val mode:String,val amount:Double)
 data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList())
+private data class NativeReportCompany(val name:String="Wimbrooke Investments (Pvt) Ltd",val address:String="Stand 420, Commercial Hub, Bulawayo",val phone:String="+263 29 220 4410",val tin:String="2000873930")
+private fun reportCompany(o:JSONObject?):NativeReportCompany = NativeReportCompany(o?.optString("name").orEmpty().ifBlank{"Wimbrooke Investments (Pvt) Ltd"},o?.optString("address").orEmpty().ifBlank{"Stand 420, Commercial Hub, Bulawayo"},o?.optString("phone").orEmpty().ifBlank{"+263 29 220 4410"},o?.optString("tin").orEmpty().ifBlank{"2000873930"})
 
 private fun reportCacheKey(user:StaffUser)="reports-state:"+user.id+":"+user.branch.trim().lowercase()
 private fun cacheReportState(context:android.content.Context,user:StaffUser,raw:String) {
@@ -1993,7 +1995,7 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
    val payments=(0 until paymentsJson.length()).mapNotNull { pIndex -> paymentsJson.optJSONObject(pIndex)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } }
    NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
   }
-  val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().put(user.branch)))
+  val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().put(user.branch)).put("company",root.optJSONObject("company") ?: JSONObject()))
   cacheReportState(context,user,branchOnly.toString())
   result
  }
@@ -2042,6 +2044,81 @@ private fun buildNativeXlsx(sheets:List<Pair<String,List<List<Any?>>>>):ByteArra
  return out.toByteArray()
 }
 
+
+private fun buildNativeReportPdf(context:android.content.Context,sales:List<NativeReportSale>,company:NativeReportCompany,from:String,to:String):ByteArray {
+ val doc=PdfDocument()
+ val pageW=595;val pageH=842
+ val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238)
+ val grey=android.graphics.Color.rgb(95,105,120);val line=android.graphics.Color.rgb(215,221,232)
+ val p=Paint(Paint.ANTI_ALIAS_FLAG)
+ var pageNo=0;var page:PdfDocument.Page?=null;var c:android.graphics.Canvas?=null;var y=0f
+ fun text(value:String,x:Float,yy:Float,size:Float=10f,color:Int=ink,bold:Boolean=false) {
+  p.color=color;p.textSize=size;p.typeface=if(bold) android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD) else android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
+  c?.drawText(value.take(110),x,yy,p)
+ }
+ fun newPage() {
+  pageNo++;val info=PdfDocument.PageInfo.Builder(pageW,pageH,pageNo).create();page=doc.startPage(info);c=page!!.canvas
+  p.color=ink;c!!.drawRect(0f,0f,pageW.toFloat(),140f,p);p.color=blue;c!!.drawRect(0f,136f,pageW.toFloat(),141f,p)
+  try {
+   val drawable=context.getDrawable(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo)
+   if(drawable!=null){val bmp=android.graphics.Bitmap.createBitmap(108,72,android.graphics.Bitmap.Config.ARGB_8888);val bc=android.graphics.Canvas(bmp);drawable.setBounds(0,0,108,72);drawable.draw(bc);c!!.drawBitmap(bmp,34f,24f,null);bmp.recycle()}
+  } catch(_:Exception) {}
+  text(company.name,158f,48f,18f,android.graphics.Color.WHITE,true)
+  text(company.address,158f,72f,10f,android.graphics.Color.WHITE)
+  text("Tel: "+company.phone+"  |  TIN: "+company.tin,158f,94f,9f,android.graphics.Color.WHITE)
+  y=172f
+ }
+ fun finishPage() {
+  if(page==null)return
+  p.color=blue;p.strokeWidth=1f;c!!.drawLine(34f,804f,561f,804f,p)
+  text("Wimbrooke Investments Pvt Ltd",34f,824f,9f,grey)
+  p.textAlign=Paint.Align.RIGHT;text("Page "+pageNo,561f,824f,9f,grey);p.textAlign=Paint.Align.LEFT
+  doc.finishPage(page!!);page=null;c=null
+ }
+ fun ensure(height:Float) { if(y+height>785f){finishPage();newPage()} }
+ fun heading(label:String) { ensure(34f);text(label,34f,y,13f,ink,true);y+=20f }
+ fun table(headers:List<String>,rows:List<List<String>>,widths:List<Float>) {
+  ensure(24f)
+  fun header(){var x=34f;headers.forEachIndexed{i,h->p.color=blue;c!!.drawRect(x,y,x+widths[i],22f+y,p);text(h,x+5f,y+15f,8f,android.graphics.Color.WHITE,true);x+=widths[i]};y+=22f}
+  header()
+  val data=if(rows.isEmpty()) listOf(headers.indices.map{if(it==0)"—" else if(it==headers.lastIndex)"No records found" else "—"}) else rows
+  data.forEachIndexed{idx,row->
+   val h=24f;ensure(h+3f);var x=34f
+   row.forEachIndexed{i,v->p.color=if(idx%2==0)android.graphics.Color.rgb(246,248,252) else android.graphics.Color.WHITE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.color=line;p.style=Paint.Style.STROKE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.style=Paint.Style.FILL;text(v,x+5f,y+15f,7.5f,ink);x+=widths[i]}
+   y+=h
+  }
+  y+=18f
+ }
+ fun money(v:Double,currency:String)=if(currency=="ZiG")"ZiG "+String.format(java.util.Locale.US,"%,.2f",v) else "$"+String.format(java.util.Locale.US,"%,.2f",v)
+ fun day(v:String):String=try{if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}.*")))v.take(10) else java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(v.toLong()))}catch(_:Exception){"—"}
+ try {
+  val sorted=sales.sortedBy{it.date}
+  val usd=sorted.filter{it.currency!="ZiG"};val zig=sorted.filter{it.currency=="ZiG"}
+  val usdTotal=usd.sumOf{it.total};val zigTotal=zig.sumOf{it.total}
+  val usdPaid=usd.sumOf{it.payments.sumOf{p->p.amount}};val zigPaid=zig.sumOf{it.payments.sumOf{p->p.amount}}
+  newPage()
+  text("SALES SUMMARY REPORT",34f,y,17f,ink,true);y+=18f
+  text("Filtered sales  •  Period: "+(from.ifBlank{"All dates"})+" to "+(to.ifBlank{"All dates"}),34f,y,9f,grey);y+=28f
+  val cards=listOf("USD SALES" to money(usdTotal,"USD"),"ZiG SALES" to money(zigTotal,"ZiG"),"USD RECEIVED" to money(usdPaid,"USD"),"ZiG RECEIVED" to money(zigPaid,"ZiG"))
+  cards.forEachIndexed{i,item->val x=34f+i*133f;p.color=android.graphics.Color.rgb(243,245,250);c!!.drawRoundRect(x,y,x+123f,y+62f,7f,7f,p);text(item.first,x+9f,y+21f,8f,grey,true);text(item.second,x+9f,y+44f,10f,blue,true)}
+  y+=82f
+  val branches=sorted.map{it.branch}.distinct().sorted()
+  heading("BRANCH SUMMARY BY CURRENCY")
+  val branchRows=branches.flatMap{b->listOf("USD","ZiG").map{cur->val list=sorted.filter{it.branch==b&&it.currency==cur};listOf(b,cur,list.size.toString(),money(list.sumOf{it.total},cur),money(list.sumOf{it.payments.sumOf{p->p.amount}},cur),money((list.sumOf{it.total}-list.sumOf{it.payments.sumOf{p->p.amount}}).coerceAtLeast(0.0),cur))}}
+  table(listOf("Branch","Currency","Receipts","Sales","Received","Balance"),branchRows,listOf(118f,58f,58f,95f,95f,103f))
+  heading("DAILY SALES BY CURRENCY")
+  val daily=sorted.groupBy{day(it.date)}.toSortedMap()
+  val dailyRows=daily.flatMap{(d,list)->listOf("USD","ZiG").mapNotNull{cur->val group=list.filter{it.currency==cur};if(group.isEmpty())null else listOf(d,cur,group.size.toString(),money(group.sumOf{it.total},cur))}}
+  table(listOf("Date","Currency","Sales","Total"),dailyRows,listOf(130f,100f,100f,197f))
+  heading("SALES TRANSACTIONS")
+  val saleRows=sorted.map{listOf(day(it.date),it.id,it.branch,it.customer,it.currency,money(it.total,it.currency))}
+  table(listOf("Date","Receipt","Branch","Customer","Currency","Total"),saleRows,listOf(68f,86f,88f,130f,65f,90f))
+  while(page!=null)finishPage()
+  doc.writeTo(ByteArrayOutputStream())
+  val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+ } catch(e:Exception){doc.close();throw e}
+}
+
 @Composable
 private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val context=LocalContext.current
@@ -2054,7 +2131,14 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var savedAt by remember { mutableStateOf(0L) }
  var reloadKey by remember { mutableStateOf(0) }
  var pendingExcel by remember { mutableStateOf<ByteArray?>(null) }
+ var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
+ var company by remember { mutableStateOf(NativeReportCompany()) }
  var exportMessage by remember { mutableStateOf("") }
+ val pdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+  val bytes=pendingPdf
+  if(uri!=null&&bytes!=null) try { context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)} ?: throw IOException("Could not open the selected file.");exportMessage="PDF report saved." } catch(e:Exception){exportMessage=e.message ?: "Could not save PDF report."}
+  pendingPdf=null
+ }
  val excelLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
   val bytes=pendingExcel
   if(uri!=null&&bytes!=null) try { context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)} ?: throw IOException("Could not open the selected file.");exportMessage="Excel report saved." } catch(e:Exception){exportMessage=e.message ?: "Could not save Excel report."}
