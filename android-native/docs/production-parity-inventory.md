@@ -243,3 +243,26 @@ This audit compares the deployed Worker source retrieved read-only from Cloudfla
 7. Full customer/supplier, POS/catalogue, document and role-permission parity audit; finish receipt/PDF design comparisons and offline sync safety checks.
 
 No Cloudflare Worker code, production data, accounts, routes or deployments were changed. No APK/CI build or live business transaction was run. This audit does not claim compile or device-test success.
+
+
+## Additional native parity actions — 2026-12-17 (latest source readback)
+
+The following items from the consolidated audit above have now been added to `MainActivity.kt` on `native-apk-live-production-fresh` and verified by reading the committed file back:
+
+- **Purchase order receiving:** Orders & Vouchers screen now exposes quantity entry for PAID / PARTIALLY_RECEIVED orders and calls `POST /api/admin/orders/:id/receive` with the verified `branch` and `quantity` fields. The server updates branch stock and received quantities. Online-only; no local stock mutation.
+- **Voucher authorisation/rejection:** Pending vouchers now expose administrator actions. Authorise calls `POST /api/admin/vouchers/:id/authorize` with `branch`; reject calls `POST /api/admin/vouchers/:id/reject` with `branch` and `reason`. The screen keeps these actions online-only and the Worker enforces administrator-only permission and wallet sufficiency for authorisation.
+- **Credit receipt settlement:** Customer Database now calculates open credit balances from the saved receipt payment legs and payment history, and calls the administrator-only `POST /api/admin/credit-receipts/:id/payment` using `amount`, one of CASH / ECOCASH / BANK / SWIPE / DIRECT DEPOSIT, and a unique request ID. The server remains authoritative for debtor balance validation, wallet update, receipt history and draft journal creation.
+- **Branch Management:** Added an administrator screen for adding branches and deleting only unused branches. It preserves the production 60-character/name uniqueness rules, receipt-setting defaults, one-branch minimum and linked sales/orders/vouchers/assets protection. Shared-state writes use the production optimistic revision/baseline contract.
+- **Fixed Assets & Depreciation:** Added the fixed-asset register with production fields/defaults (10% residual value, 20% rate, straight-line or reducing-balance method, 2026 acquisition-year default), depreciation/NBV display, add/delete/clear actions. Shared-state writes use the production optimistic revision/baseline contract.
+- **Saved final accounting reports:** Accounting & Finance now loads the saved report index, finalises the selected branch/date-range snapshot with the verified `{branch, from, to}` request body, and deletes an individual snapshot without deleting underlying journals.
+- **Trial Balance controls:** Ledgers & Accounts now exposes individual account/currency cleanup and all-posted-entry cleanup with confirmation dialogs, using the verified DELETE query parameters. These operations delete complete posted journals to preserve double-entry integrity.
+- **Document settings schema correction:** Native bank-detail loading now maps the Worker’s snake_case banking response fields to the native form fields; save continues to send the Worker’s camelCase request fields.
+
+### Still outstanding / not verified
+
+- Customer and supplier profile create/edit/deactivate/delete controls are not yet fully mirrored in the native database screen. The previous native customer/supplier screen remains primarily a saved-record view, with credit settlement added separately.
+- Saved final accounting report PDF download/visual parity is not yet implemented in the native accounting screen; the saved snapshot list/finalise/delete actions are present.
+- Push device-token registration cannot yet be wired: the native Gradle/manifest currently has no Firebase Messaging dependency or Google Services configuration. Do not send a fabricated token to the Worker.
+- Compare and implement the production thermal printer calibration/receipt-width workflow and verify Bluetooth/USB output on actual hardware.
+- Complete exact parity checks for catalogue edits, customer/supplier operations, document settings, accounting, role permissions, receipt totals (including paid/balance due), and offline synchronization.
+- No compilation, APK build, emulator/device test, live API write, or production transaction has been run. The changes are source commits only; a full compile and test pass remains required before any release.
