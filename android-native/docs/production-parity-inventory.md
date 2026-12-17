@@ -301,3 +301,7 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Payment voucher PDF export:** Administrator voucher cards now download a standalone A4 voucher PDF with reference/status, payee, PO, amount, payment method, branch, invoice/reference, request/authorisation/rejection audit details and notes. The original Wimbrooke logo is included without distortion. Export is local and does not change voucher status or balances.
+
+
+- **Full procurement register controls:** The native Orders & Vouchers screen now reads the branch-projected `orders` and `vouchers` arrays returned by `GET /api/pos/state?branch=...` (the Worker then persists them to `branchOrders` and `branchVouchers`). It now supports administrator purchase-order creation, approval (creating the matching pending payment voucher), invoice-reference edits mirrored to linked vouchers, deletion of pending orders, and confirmed register clearing. It also supports deletion of pending vouchers and confirmed voucher-register clearing. These shared-state mutations use the Worker optimistic revision/baseline contract. Managers only see their assigned branch's purchase orders and can receive eligible paid orders; they do not see voucher controls.
+- **Branch context:** The procurement screen now opens on the administrator's currently selected branch or the manager's assigned branch, rather than defaulting to the first branch in the list.
