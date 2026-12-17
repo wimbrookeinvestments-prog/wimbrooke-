@@ -712,8 +712,8 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
-  "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports")
-  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
+  "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports","Notifications")
+  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
  }
