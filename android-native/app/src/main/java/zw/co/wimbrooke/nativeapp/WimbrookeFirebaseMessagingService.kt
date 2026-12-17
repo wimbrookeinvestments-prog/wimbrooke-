@@ -34,7 +34,7 @@ private val pushHttp by lazy {
     OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 }
 
-suspend fun unregisterCurrentWimbrookeFcmToken(context: Context, accessToken: String) {
+suspend fun unregisterCurrentWimbrookeFcmToken(accessToken: String) {
     withContext(Dispatchers.IO) {
         val deviceToken = Tasks.await(FirebaseMessaging.getInstance().token)
         val payload = JSONObject().put("token", deviceToken).toString()
@@ -49,7 +49,7 @@ suspend fun unregisterCurrentWimbrookeFcmToken(context: Context, accessToken: St
     }
 }
 
-suspend fun registerCurrentWimbrookeFcmToken(context: Context, accessToken: String) {
+suspend fun registerCurrentWimbrookeFcmToken(accessToken: String) {
     withContext(Dispatchers.IO) {
         val deviceToken = Tasks.await(FirebaseMessaging.getInstance().token)
         val payload = JSONObject().put("token", deviceToken).put("platform", "android").toString()
