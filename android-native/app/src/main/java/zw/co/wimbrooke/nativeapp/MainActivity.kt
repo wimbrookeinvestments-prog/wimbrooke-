@@ -635,10 +635,17 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
   }
   acceptedReceipt?.let { r ->
+   val previewReceiptSettings=remember(r.branch){readCachedReceiptSettings(context,r.branch)}
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("PROFESSIONAL RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
-     Text("Wimbrooke Investments",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
+     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(76.dp),contentScale=ContentScale.Fit)
+     Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
+     if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
+     if(receiptContacts.isNotBlank())Text(receiptContacts,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     Text("PAPER: "+previewReceiptSettings.paperWidth+"mm",color=Color(0xFF9EABC2),fontSize=9.sp)
      Text("RECEIPT #: "+r.id,color=Color(0xFFCBD5E1),fontSize=11.sp)
      if(r.date.isNotBlank()) Text("DATE: "+r.date,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
@@ -661,7 +668,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=10.sp) }
      Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
      Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
-     Text("Receipt printing and PDF export",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+     Text(previewReceiptSettings.footer.ifBlank{"Thank you for your business."},color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+     Text("Receipt printing and PDF export",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
       OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,r);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
       Button(onClick={try{printCashierReceipt(context,r);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("PRINT RECEIPT")}
