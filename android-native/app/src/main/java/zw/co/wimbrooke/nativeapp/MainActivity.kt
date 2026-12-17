@@ -1576,7 +1576,7 @@ private fun NativeLowStockScreen(snapshot:PosSnapshot,isOffline:Boolean,onBack:(
 @Composable
 private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:()->Unit,initialItemName:String="") {
  val scope= rememberCoroutineScope();val context=LocalContext.current
- var rows by remember { mutableStateOf<List<StockRequestRow>>(emptyList()) }
+ var rows by remember { mutableStateOf(readOfficialCashierStockRequests(context,user)) }
  var offlineDrafts by remember{mutableStateOf(readOfflineCashierStockRequests(context,user))}
  var itemName by remember { mutableStateOf(initialItemName) };var quantity by remember { mutableStateOf("1") };var unit by remember { mutableStateOf("each") };var priority by remember { mutableStateOf("NORMAL") };var reason by remember { mutableStateOf("") }
  var busy by remember { mutableStateOf(false) };var offline by remember{mutableStateOf(!hasValidatedNetwork(context))}
