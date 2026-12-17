@@ -298,3 +298,6 @@ The receipt PDF additions are additive to the existing receipt layout; the exist
 - **Supplier authorisation payment method:** Administrators can change a pending voucher's payment method before authorising it. The update uses a fresh server state, expected revision and baseline state; supported methods match the Worker allow-list.
 
 The prior “Still outstanding / not verified” bullets above are historical audit notes and are superseded by these dated implementation updates where applicable. Firebase push registration remains blocked on missing Android Firebase project configuration. Complete catalogue/POS/document/role/offline parity and physical printer verification remain open.
+
+
+- **Payment voucher PDF export:** Administrator voucher cards now download a standalone A4 voucher PDF with reference/status, payee, PO, amount, payment method, branch, invoice/reference, request/authorisation/rejection audit details and notes. The original Wimbrooke logo is included without distortion. Export is local and does not change voucher status or balances.
