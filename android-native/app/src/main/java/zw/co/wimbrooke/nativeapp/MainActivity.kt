@@ -193,6 +193,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(user!!,token!!,{activeModule=null},selectedStockItem)
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Reports & Analytics" && user!!.role=="admin" -> NativeReportsScreen(user!!.copy(branch=posSnapshot!!.branch),token!!,{activeModule="Administrator Dashboard"})
   user!=null && token!=null && activeModule in listOf("Reports","Reports & Analytics") && user!!.role in listOf("manager","accountant") -> NativeReportsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{
    scope.launch {
