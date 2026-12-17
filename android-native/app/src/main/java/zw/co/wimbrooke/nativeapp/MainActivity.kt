@@ -1978,12 +1978,27 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Spacer(Modifier.height(20.dp))
   if(activeModule==null) {
-   Text("WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-   modules.forEach { module ->
-    Surface(Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp),onClick={onOpen(module)}) {
-     Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-      Text(module,color=Color.White,fontWeight=FontWeight.Medium)
-      Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   if(user.role=="manager") {
+    Text("MANAGER DASHBOARD",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    Text("Branch Operations",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
+    Text("Manage activity for your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Spacer(Modifier.height(12.dp))
+    listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports","Notifications").forEach { module ->
+     Surface(Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp),onClick={onOpen(module)}) {
+      Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+       Text(module,color=Color.White,fontWeight=FontWeight.Medium)
+       Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+      }
+     }
+    }
+   } else {
+    Text("WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    modules.forEach { module ->
+     Surface(Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp),onClick={onOpen(module)}) {
+      Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+       Text(module,color=Color.White,fontWeight=FontWeight.Medium)
+       Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+      }
      }
     }
    }
