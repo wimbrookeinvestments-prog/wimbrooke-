@@ -541,6 +541,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var autoPrintEnabled by remember(user.id) { mutableStateOf(readAutoPrintEnabled(context,user.id)) }
  var paperWidth by remember(snapshot.branch,snapshot.receiptSettings.paperWidth){mutableStateOf(if(snapshot.receiptSettings.paperWidth in listOf("58","80","110","A4"))snapshot.receiptSettings.paperWidth else "80")}
  var paperWidthBusy by remember{mutableStateOf(false)}
+ var showCalibrationConfirm by remember{mutableStateOf(false)}
+ var calibrationBusy by remember{mutableStateOf(false)}
  var pendingReceiptPdf by remember { mutableStateOf<ByteArray?>(null) }
  val receiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingReceiptPdf;pendingReceiptPdf=null
@@ -626,6 +628,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      },enabled=!paperWidthBusy&&hasValidatedNetwork(context),label={Text(if(width=="A4")"A4" else width+"mm",fontSize=10.sp)})
     }
    }
+   OutlinedButton(onClick={showCalibrationConfirm=true},enabled=!calibrationBusy&&NativePrinterSession.connectedName()!=null,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(calibrationBusy)"PRINTING TEST…" else "PRINT CALIBRATION RECEIPT")}
+   Text("Prints a sample receipt using the selected paper width. It does not create a sale or change any balance.",color=Color(0xFF9EABC2),fontSize=10.sp)
   }
   if(offlineQueue.isNotEmpty()) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
@@ -687,7 +691,14 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(18.dp))
-  if(checkout) {
+  if(showCalibrationConfirm){
+  AlertDialog(onDismissRequest={if(!calibrationBusy)showCalibrationConfirm=false},title={Text("Printer calibration test")},text={Text("Print one sample receipt on the connected printer using "+(if(paperWidth=="A4")"A4" else paperWidth+"mm")+" paper? This is a test only; no sale or financial record will be created.")},confirmButton={TextButton(enabled=!calibrationBusy&&NativePrinterSession.connectedName()!=null,onClick={
+   showCalibrationConfirm=false
+   val test=NativeReceipt("TEST-PRINT-001",java.time.Instant.now().toString(),"Printer Calibration Test",snapshot.branch,"USD",10.0,"TEST PRINT",user.fullName,listOf(NativeReceiptLine("WP Thermal Alignment Check","1","each",10.0,10.0)),listOf(NativeReceiptPayment("CASH",10.0)),subtotal=10.0)
+   scope.launch{calibrationBusy=true;try{printCashierReceiptToConnectedPrinter(context,test);statusMessage="Calibration receipt data sent to the connected printer. Check paper alignment and width."}catch(e:Exception){statusMessage=e.message?:"Could not print the calibration receipt."}finally{calibrationBusy=false}}
+  }){Text("PRINT TEST")}},dismissButton={TextButton(onClick={showCalibrationConfirm=false},enabled=!calibrationBusy){Text("CANCEL")}})
+ }
+ if(checkout) {
    TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
    Text("PAYMENT DETAILS",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
    Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
