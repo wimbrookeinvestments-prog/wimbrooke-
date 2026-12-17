@@ -2064,17 +2064,19 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   p.color=color;p.textSize=size;p.typeface=if(bold) android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD) else android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
   c?.drawText(value.take(110),x,yy,p)
  }
- fun newPage() {
+ fun newPage(first:Boolean=false) {
   pageNo++;val info=PdfDocument.PageInfo.Builder(pageW,pageH,pageNo).create();page=doc.startPage(info);c=page!!.canvas
-  p.color=ink;c!!.drawRect(0f,0f,pageW.toFloat(),140f,p);p.color=blue;c!!.drawRect(0f,136f,pageW.toFloat(),141f,p)
-  try {
-   val drawable=context.getDrawable(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo)
-   if(drawable!=null){val bmp=android.graphics.Bitmap.createBitmap(108,72,android.graphics.Bitmap.Config.ARGB_8888);val bc=android.graphics.Canvas(bmp);drawable.setBounds(0,0,108,72);drawable.draw(bc);c!!.drawBitmap(bmp,34f,24f,null);bmp.recycle()}
-  } catch(_:Exception) {}
-  text(company.name,158f,48f,18f,android.graphics.Color.WHITE,true)
-  text(company.address,158f,72f,10f,android.graphics.Color.WHITE)
-  text("Tel: "+company.phone+"  |  TIN: "+company.tin,158f,94f,9f,android.graphics.Color.WHITE)
-  y=172f
+  if(first) {
+   p.color=ink;c!!.drawRect(0f,0f,pageW.toFloat(),99f,p);p.color=blue;c!!.drawRect(0f,93f,pageW.toFloat(),99f,p)
+   try {
+    val drawable=context.getDrawable(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo)
+    if(drawable!=null){val bmp=android.graphics.Bitmap.createBitmap(76,54,android.graphics.Bitmap.Config.ARGB_8888);val bc=android.graphics.Canvas(bmp);drawable.setBounds(0,0,76,54);drawable.draw(bc);c!!.drawBitmap(bmp,34f,20f,null);bmp.recycle()}
+   } catch(_:Exception) {}
+   text(company.name,127f,40f,18f,android.graphics.Color.WHITE,true)
+   text(company.address,127f,60f,10f,android.graphics.Color.WHITE)
+   text("Tel: "+company.phone+"  |  TIN: "+company.tin,127f,77f,9f,android.graphics.Color.WHITE)
+   y=133f
+  } else y=51f
  }
  fun finishPage() {
   if(page==null)return
@@ -2105,9 +2107,10 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   val usd=sorted.filter{it.currency!="ZiG"};val zig=sorted.filter{it.currency=="ZiG"}
   val usdTotal=usd.sumOf{it.total};val zigTotal=zig.sumOf{it.total}
   val usdPaid=usd.sumOf{it.payments.sumOf{p->p.amount}};val zigPaid=zig.sumOf{it.payments.sumOf{p->p.amount}}
-  newPage()
-  text("SALES SUMMARY REPORT",34f,y,17f,ink,true);y+=18f
-  text("Filtered sales  •  Period: "+(from.ifBlank{"All dates"})+" to "+(to.ifBlank{"All dates"}),34f,y,9f,grey);y+=28f
+  newPage(true)
+  text("SALES SUMMARY REPORT",34f,y,17f,ink,true);y+=17f
+  val generated=java.text.SimpleDateFormat("dd/MM/yyyy, HH:mm",java.util.Locale.UK).format(java.util.Date())
+  text("Filtered sales  •  Period: "+(from.ifBlank{"All dates"})+" to "+(to.ifBlank{"All dates"})+"  •  Generated: "+generated,34f,y,8f,grey);y+=22f
   val cards=listOf("USD SALES" to money(usdTotal,"USD"),"ZiG SALES" to money(zigTotal,"ZiG"),"USD RECEIVED" to money(usdPaid,"USD"),"ZiG RECEIVED" to money(zigPaid,"ZiG"))
   cards.forEachIndexed{i,item->val x=34f+i*133f;p.color=android.graphics.Color.rgb(243,245,250);c!!.drawRoundRect(x,y,x+123f,y+62f,7f,7f,p);text(item.first,x+9f,y+21f,8f,grey,true);text(item.second,x+9f,y+44f,10f,blue,true)}
   y+=82f
