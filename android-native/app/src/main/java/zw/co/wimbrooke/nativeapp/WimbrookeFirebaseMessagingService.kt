@@ -1,0 +1,117 @@
+package zw.co.wimbrooke.nativeapp
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+private const val WIMBROOKE_API = "https://wimbrooke-enterprise-api.wimbrooke-investments-pvt-ltd.workers.dev/"
+private const val WIMBROOKE_NOTIFICATION_CHANNEL = "wimbrooke_business_updates"
+
+private val pushHttp by lazy {
+    OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+}
+
+suspend fun registerCurrentWimbrookeFcmToken(context: Context, accessToken: String) {
+    withContext(Dispatchers.IO) {
+        val deviceToken = Tasks.await(FirebaseMessaging.getInstance().token)
+        val payload = JSONObject().put("token", deviceToken).put("platform", "android").toString()
+        val request = Request.Builder()
+            .url(WIMBROOKE_API + "api/notifications/device-token")
+            .header("Authorization", "Bearer " + accessToken)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        pushHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = response.body?.string().orEmpty()
+                throw IOException("Push registration failed (HTTP ${response.code}): ${detail.take(240)}")
+            }
+        }
+    }
+}
+
+class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                val key = MasterKey.Builder(this@WimbrookeFirebaseMessagingService)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+                val prefs = EncryptedSharedPreferences.create(
+                    this@WimbrookeFirebaseMessagingService, "wimbrooke_session", key,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+                val sessionToken = prefs.getString("token", null) ?: return@runCatching
+                registerTokenDirect(sessionToken, token)
+            }
+        }
+    }
+
+    private suspend fun registerTokenDirect(sessionToken: String, deviceToken: String) {
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().put("token", deviceToken).put("platform", "android").toString()
+            val request = Request.Builder()
+                .url(WIMBROOKE_API + "api/notifications/device-token")
+                .header("Authorization", "Bearer " + sessionToken)
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            pushHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Push token refresh registration failed: HTTP ${response.code}")
+            }
+        }
+    }
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        super.onMessageReceived(message)
+        val data = message.data
+        val title = data["title"] ?: message.notification?.title ?: "Wimbrooke update"
+        val body = data["body"] ?: message.notification?.body ?: "There is a new business notification."
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(NotificationChannel(
+                WIMBROOKE_NOTIFICATION_CHANNEL, "Wimbrooke business updates", NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "Important updates from your Wimbrooke business system." })
+        }
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this, 4102, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, WIMBROOKE_NOTIFICATION_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        NotificationManagerCompat.from(this).notify(
+            (data["notification_id"] ?: System.currentTimeMillis().toString()).hashCode(), notification
+        )
+    }
+}
