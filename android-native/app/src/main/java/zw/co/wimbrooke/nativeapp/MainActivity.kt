@@ -2549,6 +2549,13 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var newAccountName by remember{mutableStateOf("")}
  var newAccountType by remember{mutableStateOf("ASSET")}
  var savingAccount by remember{mutableStateOf(false)}
+ var journalDate by remember{mutableStateOf(java.time.LocalDate.now().toString())}
+ var journalBranch by remember(branch,branches){mutableStateOf(if(branch!="ALL")branch else branches.firstOrNull().orEmpty())}
+ var journalCurrency by remember{mutableStateOf("USD")}
+ var journalRate by remember{mutableStateOf("1")}
+ var journalDescription by remember{mutableStateOf("")}
+ var journalLines by remember{mutableStateOf(listOf(JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""),JSONObject().put("accountId","").put("debit","").put("credit","").put("memo","")))}
+ var savingJournal by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun refresh() {
   if(!hasValidatedNetwork(context)){message="OFFLINE: accounting records require a live server connection.";return}
@@ -2612,6 +2619,71 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
     finally{savingAccount=false}
    }
   },enabled=!savingAccount&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(savingAccount)"SAVING ACCOUNT…" else "CREATE ACCOUNT")}
+
+  Text("CREATE JOURNAL DRAFT",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  Text("A balanced journal is saved as a draft. It does not post or change official balances.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+  OutlinedTextField(value=journalDate,onValueChange={journalDate=it.take(10)},label={Text("Entry date (YYYY-MM-DD)")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+  Text("BRANCH",color=Color(0xFF9EABC2),fontSize=10.sp)
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+   branches.distinct().forEach{b->OutlinedButton(onClick={journalBranch=b},enabled=!savingJournal){Text(if(journalBranch==b)"✓ $b" else b)}}
+  }
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   listOf("USD","ZiG").forEach{c->OutlinedButton(onClick={journalCurrency=c},enabled=!savingJournal){Text(if(journalCurrency==c)"✓ $c" else c)}}
+  }
+  OutlinedTextField(value=journalRate,onValueChange={journalRate=it},label={Text("Exchange rate")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=journalDescription,onValueChange={journalDescription=it.take(300)},label={Text("Journal description")},enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+  journalLines.forEachIndexed{idx,line->
+   Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(Color(0xFF18243A),RoundedCornerShape(8.dp)).padding(9.dp)){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=Color.White,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
+    Text("ACCOUNT",color=Color(0xFF9EABC2),fontSize=10.sp)
+    Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())){
+     accounts.filter{it.optBoolean("is_active")}.forEach{a->
+      val id=a.optString("id")
+      TextButton(onClick={journalLines=journalLines.mapIndexed{n,v->if(n==idx)JSONObject(v.toString()).put("accountId",id) else v}},enabled=!savingJournal){
+       Text((if(line.optString("accountId")==id)"✓ " else "")+a.optString("code")+" · "+a.optString("name"),color=Color.White)
+      }
+     }
+    }
+    OutlinedTextField(value=line.optString("debit"),onValueChange={v->journalLines=journalLines.mapIndexed{n,x->if(n==idx)JSONObject(x.toString()).put("debit",v).put("credit","") else x}},label={Text("Debit")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(value=line.optString("credit"),onValueChange={v->journalLines=journalLines.mapIndexed{n,x->if(n==idx)JSONObject(x.toString()).put("credit",v).put("debit","") else x}},label={Text("Credit")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(value=line.optString("memo"),onValueChange={v->journalLines=journalLines.mapIndexed{n,x->if(n==idx)JSONObject(x.toString()).put("memo",v.take(200)) else x}},label={Text("Line memo (optional)")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+   }
+  }
+  OutlinedButton(onClick={journalLines=journalLines+JSONObject().put("accountId","").put("debit","").put("credit","").put("memo","")},enabled=!savingJournal&&journalLines.size<20,modifier=Modifier.fillMaxWidth()){Text("ADD JOURNAL LINE")}
+  OutlinedButton(onClick={
+   val rate=journalRate.toDoubleOrNull()
+   val dateOk=runCatching{java.time.LocalDate.parse(journalDate)}.isSuccess
+   val lines=org.json.JSONArray()
+   var debitTotal=0.0;var creditTotal=0.0;var valid=true
+   journalLines.forEach{line->
+    val accountId=line.optString("accountId")
+    val debit=line.optString("debit").toDoubleOrNull()?:0.0
+    val credit=line.optString("credit").toDoubleOrNull()?:0.0
+    if(accountId.isBlank()||debit<0||credit<0||(debit>0&&credit>0)||(debit==0.0&&credit==0.0))valid=false
+    debitTotal+=debit;creditTotal+=credit
+    lines.put(JSONObject().put("accountId",accountId).put("debit",debit).put("credit",credit).put("memo",line.optString("memo")))
+   }
+   when{
+    !dateOk->message="Enter a valid journal date in YYYY-MM-DD format."
+    journalBranch.isBlank()->message="Select a branch before creating a journal."
+    journalDescription.trim().length<3->message="Enter a clear journal description."
+    rate==null||!rate.isFinite()||rate<=0->message="Enter a valid positive exchange rate."
+    !valid||debitTotal<=0||kotlin.math.abs(debitTotal-creditTotal)>0.005->message="Each line needs one account and either a debit or credit; total debits and credits must balance."
+    !hasValidatedNetwork(context)->message="OFFLINE: journal drafts must be saved to the server. No local journal was created."
+    else->scope.launch{
+     savingJournal=true;message=""
+     try{
+      val payload=JSONObject().put("entryDate",journalDate).put("branch",journalBranch).put("currency",journalCurrency).put("exchangeRate",rate).put("description",journalDescription.trim()).put("sourceType","MANUAL").put("lines",lines)
+      val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/journals").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+      val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      journalDescription="";journalLines=listOf(JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""),JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""))
+      message="Journal draft ${result.optString("entryNo")} saved by the server. It is not posted."
+      refresh()
+     }catch(e:Exception){message=e.message?:"Could not save journal draft. Check the journal register before retrying."}
+     finally{savingJournal=false}
+    }
+   }
+  },enabled=!savingJournal&&accounts.any{it.optBoolean("is_active")},modifier=Modifier.fillMaxWidth()){Text(if(savingJournal)"SAVING JOURNAL DRAFT…" else "SAVE JOURNAL DRAFT")}
 
   if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
   accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.optBoolean("is_active"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
