@@ -2691,8 +2691,10 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
   }
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
    OutlinedButton(onClick={tab="ORDERS"}){Text("ORDERS ("+orders.size+")")}
-   OutlinedButton(onClick={tab="AUTHORISATIONS"}){Text("PAYMENT AUTHORISATIONS ("+vouchers.count{it.optString("status")=="PENDING_AUTHORIZATION"}+")")}
-   OutlinedButton(onClick={tab="VOUCHERS"}){Text("ALL VOUCHERS ("+vouchers.size+")")}
+   if(user.role=="admin"){
+    OutlinedButton(onClick={tab="AUTHORISATIONS"}){Text("PAYMENT AUTHORISATIONS ("+vouchers.count{it.optString("status")=="PENDING_AUTHORIZATION"}+")")}
+    OutlinedButton(onClick={tab="VOUCHERS"}){Text("ALL VOUCHERS ("+vouchers.size+")")}
+   }
    OutlinedButton(onClick={refresh},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
   }
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
