@@ -1001,32 +1001,6 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
  }
 }
-
- "+r.customer,color=Color.White,fontSize=11.sp)
-     if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
-     r.lines.forEach { line ->
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-       Column(Modifier.weight(1f)) {
-        Text(line.name,color=Color.White,fontSize=11.sp)
-        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)
-       }
-       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=11.sp)
-      }
-     }
-     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
-     Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp)
-     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=10.sp) }
-     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
-     Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
-     Text("Use Save Receipt PDF or Print Receipt above to keep or print this receipt.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
-    }
-   }
-  }
- }
-}
-
 @Composable
 private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boolean,onSelect:(String)->Unit,onSignOut:()->Unit) {
  Column(Modifier.fillMaxSize().background(Ink).padding(22.dp),verticalArrangement=Arrangement.Center) {
