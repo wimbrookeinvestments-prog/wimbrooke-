@@ -2545,6 +2545,10 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var draftCount by remember{mutableStateOf(0)}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
+ var newAccountCode by remember{mutableStateOf("")}
+ var newAccountName by remember{mutableStateOf("")}
+ var newAccountType by remember{mutableStateOf("ASSET")}
+ var savingAccount by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun refresh() {
   if(!hasValidatedNetwork(context)){message="OFFLINE: accounting records require a live server connection.";return}
@@ -2583,6 +2587,32 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"REFRESHING…" else "REFRESH ACCOUNTING DATA")}
   if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Text("CHART OF ACCOUNTS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("ADD ACCOUNT",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  OutlinedTextField(value=newAccountCode,onValueChange={newAccountCode=it.uppercase().take(20)},label={Text("Account code")},singleLine=true,enabled=!savingAccount,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=newAccountName,onValueChange={newAccountName=it.take(100)},label={Text("Account name")},singleLine=true,enabled=!savingAccount,modifier=Modifier.fillMaxWidth())
+  Text("ACCOUNT TYPE",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+   listOf("ASSET","LIABILITY","EQUITY","INCOME","EXPENSE").forEach{kind->
+    OutlinedButton(onClick={newAccountType=kind},enabled=!savingAccount){Text(if(newAccountType==kind)"✓ $kind" else kind)}
+   }
+  }
+  OutlinedButton(onClick={
+   val code=newAccountCode.trim();val name=newAccountName.trim()
+   if(!code.matches(Regex("[A-Za-z0-9-]{2,20}"))||name.length !in 2..100) message="Enter a 2–20 character account code and a 2–100 character name."
+   else if(!hasValidatedNetwork(context)) message="OFFLINE: account creation requires the live server."
+   else scope.launch {
+    savingAccount=true;message=""
+    try {
+     val payload=JSONObject().put("code",code).put("name",name).put("accountType",newAccountType)
+     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/accounts").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+     withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     newAccountCode="";newAccountName="";message="Account created by the server.";refresh()
+    } catch(e:ApiHttpException){message=if(e.statusCode==409)"That account code already exists. Refresh the chart and choose a different code." else e.message?:"The server rejected the account."}
+    catch(e:Exception){message=e.message?:"Could not create the account. Refresh before retrying."}
+    finally{savingAccount=false}
+   }
+  },enabled=!savingAccount&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(savingAccount)"SAVING ACCOUNT…" else "CREATE ACCOUNT")}
+
   if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
   accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.optBoolean("is_active"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
   Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
