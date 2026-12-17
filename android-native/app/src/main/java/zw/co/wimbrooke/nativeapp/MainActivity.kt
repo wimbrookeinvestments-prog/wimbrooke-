@@ -2177,6 +2177,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   }else{
    TextButton(onClick={showForm=false}){Text("‹ BACK TO DOCUMENT REGISTER")};Text("NEW DOCUMENT",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=type=="QUOTE",onClick={type="QUOTE"},label={Text("QUOTATION")});FilterChip(selected=type=="INVOICE",onClick={type="INVOICE"},label={Text("INVOICE")})}
+       TextButton(onClick={editingAssetId=a.optString("id");name=a.optString("name");cost=a.optDouble("cost").toString();method=a.optString("method","STRAIGHT_LINE");message="Editing "+a.optString("name")},enabled=!busy&&hasValidatedNetwork(context)){Text("EDIT ASSET")}
    OutlinedTextField(customer,{customer=it.take(160)},Modifier.fillMaxWidth(),label={Text("Customer name")},singleLine=true);OutlinedTextField(issueDate,{issueDate=it},Modifier.fillMaxWidth(),label={Text("Issue date (YYYY-MM-DD)")},singleLine=true);OutlinedTextField(dueDate,{dueDate=it},Modifier.fillMaxWidth(),label={Text("Due date (YYYY-MM-DD)")},singleLine=true)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=currency=="USD",onClick={currency="USD"},label={Text("USD")});FilterChip(selected=currency=="ZiG",onClick={currency="ZiG"},label={Text("ZiG")})}
    lines.forEachIndexed{index,line->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(10.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE "+(index+1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);if(lines.size>1)TextButton(onClick={lines=lines.filterIndexed{j,_->j!=index}}){Text("REMOVE")}};OutlinedTextField(line.name,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(name=v.take(180))else x}},Modifier.fillMaxWidth(),label={Text("Item / service description")});OutlinedTextField(line.quantity.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(quantity=n)else x}},Modifier.fillMaxWidth(),label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));OutlinedTextField(line.unit,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(unit=v.take(30))else x}},Modifier.fillMaxWidth(),label={Text("Unit")});OutlinedTextField(line.unitPrice.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(unitPrice=n)else x}},Modifier.fillMaxWidth(),label={Text("Unit price")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}};OutlinedButton(onClick={if(lines.size<100)lines=lines+NativeDocumentLine("",1.0,"each",0.0)},enabled=lines.size<100,modifier=Modifier.fillMaxWidth()){Text("＋ ADD ANOTHER LINE (MAX 100)") };OutlinedTextField(discount,{discount=it},Modifier.fillMaxWidth(),label={Text("Discount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
@@ -4403,6 +4404,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
  var name by remember{mutableStateOf("")}
  var cost by remember{mutableStateOf("")}
  var method by remember{mutableStateOf("STRAIGHT_LINE")}
+ var editingAssetId by remember{mutableStateOf<String?>(null)}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var deleteTarget by remember{mutableStateOf("")}
@@ -4439,7 +4441,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
   TextButton(onClick=onBack){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
   Text("FIXED ASSETS & DEPRECIATION",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Company asset register · Straight-line and reducing-balance depreciation",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("ADD FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text(if(editingAssetId==null)"ADD FIXED ASSET" else "EDIT FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   OutlinedTextField(value=name,onValueChange={name=it},label={Text("Asset name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
   OutlinedTextField(value=cost,onValueChange={cost=it},label={Text("Cost (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){
@@ -4449,11 +4451,20 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
    val amount=cost.toDoubleOrNull()
    if(name.isBlank()||amount==null||!amount.isFinite()||amount<=0)message="Enter an asset name and a valid positive cost."
    else{
-    val next=JSONObject(state.toString());val a=next.optJSONArray("assets")?:org.json.JSONArray()
-    a.put(JSONObject().put("id","AST-"+System.currentTimeMillis()).put("name",name.trim()).put("category","Fixed Asset").put("cost",amount).put("residual",kotlin.math.round(amount*0.1*100)/100.0).put("rate",20).put("method",method).put("acquiredYear",java.time.LocalDate.now().year))
-    next.put("assets",a);name="";cost="";save(next,"Fixed asset added to the company register.")
-   }
-  },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text("SAVE ASSET")}
+     val next=JSONObject(state.toString());val current=next.optJSONArray("assets")?:org.json.JSONArray();val updated=org.json.JSONArray()
+     var found=false
+     for(i in 0 until current.length()){
+      val existing=current.optJSONObject(i)?:continue
+      if(editingAssetId!=null&&existing.optString("id")==editingAssetId){updated.put(JSONObject(existing.toString()).put("name",name.trim()).put("cost",amount).put("method",method));found=true}
+      else updated.put(existing)
+     }
+     if(editingAssetId==null)updated.put(JSONObject().put("id","AST-"+System.currentTimeMillis()).put("name",name.trim()).put("category","Fixed Asset").put("cost",amount).put("residual",kotlin.math.round(amount*0.1*100)/100.0).put("rate",20).put("method",method).put("acquiredYear",java.time.LocalDate.now().year))
+     else if(!found){message="This asset is no longer in the register. Refresh before editing.";return@Button}
+     next.put("assets",updated);name="";cost="";editingAssetId=null;method="STRAIGHT_LINE"
+     save(next,if(found)"Fixed asset updated." else "Fixed asset added to the company register.")
+    }
+   },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(editingAssetId==null)"SAVE ASSET" else "SAVE CHANGES")}
+   if(editingAssetId!=null)TextButton(onClick={editingAssetId=null;name="";cost="";method="STRAIGHT_LINE"},enabled=!busy){Text("CANCEL EDIT")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
    Text("REGISTER · "+assets.size,color=Color.White,fontWeight=FontWeight.Bold)
    TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
@@ -4469,7 +4480,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(a.optString("name"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("NBV $"+String.format(java.util.Locale.US,"%.2f",nbv),color=Accent,fontWeight=FontWeight.Bold)}
      Text(a.optString("method")+" · "+a.optDouble("rate",20.0)+"% · Cost $"+String.format(java.util.Locale.US,"%.2f",assetCost),color=Color(0xFFB8C2D4),fontSize=11.sp)
      Text("Accumulated depreciation: $"+String.format(java.util.Locale.US,"%.2f",depreciation)+" · Residual: $"+String.format(java.util.Locale.US,"%.2f",residual),color=Color(0xFF9EABC2),fontSize=11.sp)
-     TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE ASSET",color=Color(0xFFFF8A80))}
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
     }
    }
   }
