@@ -1025,6 +1025,11 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  val scope= rememberCoroutineScope();val context= LocalContext.current
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
+ var pendingHistoryReceiptPdf by remember { mutableStateOf<ByteArray?>(null) }
+ val historyReceiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
+  val bytes=pendingHistoryReceiptPdf;pendingHistoryReceiptPdf=null
+  if(uri!=null&&bytes!=null) scope.launch { try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="Receipt PDF saved." } catch(e:Exception){message=e.message?:"Receipt PDF could not be saved."} }
+ }
  var busy by remember { mutableStateOf(false) };var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
  var view by remember { mutableStateOf("home") };var pendingPdf by remember { mutableStateOf<ByteArray?>(null) };var selectedDayMillis by remember { mutableStateOf<Long?>(null) }
  val pdfLauncher= rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
@@ -1081,7 +1086,12 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     if(r.branch.isNotBlank())Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp);if(r.cashier.isNotBlank())Text("Cashier: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp));r.lines.forEach{line->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(line.name,color=Color.White,fontSize=12.sp);Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)};Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=12.sp)}}
     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp));Text("Subtotal: "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp);r.payments.forEach{payment->Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=11.sp)}
-    Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("Printing and receipt PDF export remain separate from transaction-register PDFs.",color=Color(0xFF9EABC2),fontSize=10.sp)
+    Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    Text("STATUS: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+     OutlinedButton(onClick={try{pendingHistoryReceiptPdf=createCashierReceiptPdf(context,r);historyReceiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){message=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
+     Button(onClick={try{printCashierReceipt(context,r);message="Receipt sent to Android print service."}catch(e:Exception){message=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("PRINT RECEIPT")}
+    }
    }} }
   }
  }
