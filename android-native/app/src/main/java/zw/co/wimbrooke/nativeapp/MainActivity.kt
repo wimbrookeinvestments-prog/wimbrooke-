@@ -2608,6 +2608,24 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
  var voucherAction by remember{mutableStateOf("")}
  var rejectionReason by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
+ var pendingVoucherPdf by remember{mutableStateOf<ByteArray?>(null)}
+ val voucherPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
+  val bytes=pendingVoucherPdf
+  if(uri!=null&&bytes!=null){
+   try{context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected PDF destination.");message="Payment voucher PDF saved successfully."}
+   catch(e:Exception){message=e.message?:"Could not save payment voucher PDF."}
+  }else if(uri==null)message="Payment voucher PDF export cancelled."
+  pendingVoucherPdf=null
+ }
+ fun exportVoucherPdf(v:JSONObject){
+  try{
+   val order=orders.firstOrNull{it.optString("id")==v.optString("poId")}
+   val bytes=createPaymentVoucherPdf(context,v,order)
+   pendingVoucherPdf=bytes
+   val safe=v.optString("id","payment-voucher").replace(Regex("[^A-Za-z0-9_-]"),"_")
+   voucherPdfLauncher.launch("Wimbrooke-Payment-Voucher-"+safe+".pdf")
+  }catch(e:Exception){message=e.message?:"Could not prepare payment voucher PDF."}
+ }
  fun refresh(){
   if(!hasValidatedNetwork(context)){
    cached=readAdminOrdersVouchersCache(context,branch)
@@ -2723,6 +2741,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
      Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
      Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
      if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(user.role=="admin")OutlinedButton(onClick={exportVoucherPdf(v)},enabled=!busy,modifier=Modifier.padding(top=6.dp)){Text("DOWNLOAD VOUCHER PDF")}
      if(status=="PENDING_AUTHORIZATION"&&user.role=="admin"){
       var modeExpanded by remember(v.optString("id")){mutableStateOf(false)}
       OutlinedButton(onClick={modeExpanded=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){
