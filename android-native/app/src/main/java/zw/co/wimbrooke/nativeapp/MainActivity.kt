@@ -2005,7 +2005,7 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
 }
 
 
-private data class NativeBusinessDocument(val id:String,val number:String,val type:String,val status:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val total:Double,val convertedTo:String="",val branch:String="")
+private data class NativeBusinessDocument(val id:String,val number:String,val type:String,val status:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val total:Double,val convertedTo:String="",val branch:String="",val payloadJson:String="")
 private data class NativeDocumentLine(val name:String,val quantity:Double,val unit:String,val unitPrice:Double)
 private data class NativeDocumentDraft(val id:String,val type:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val lines:List<NativeDocumentLine>,val discount:Double,val status:String,val lastError:String="")
 private fun documentPreferences(context:android.content.Context):android.content.SharedPreferences {
@@ -2029,7 +2029,7 @@ private suspend fun loadBusinessDocuments(token:String,branch:String):List<Nativ
  request(req) { raw ->
   val a=JSONObject(raw).optJSONArray("documents") ?: org.json.JSONArray()
   (0 until a.length()).mapNotNull { i -> val o=a.optJSONObject(i) ?: return@mapNotNull null;val p=o.optJSONObject("payload") ?: JSONObject()
-   NativeBusinessDocument(o.optString("id",p.optString("id")),o.optString("doc_number",p.optString("number")),o.optString("doc_type",p.optString("type")),o.optString("status",p.optString("status")),p.optString("customer"),p.optString("issueDate"),p.optString("dueDate"),p.optString("currency","USD"),p.optDouble("total"),p.optString("convertedTo"),o.optString("branch",p.optString("branch")))
+   NativeBusinessDocument(o.optString("id",p.optString("id")),o.optString("doc_number",p.optString("number")),o.optString("doc_type",p.optString("type")),o.optString("status",p.optString("status")),p.optString("customer"),p.optString("issueDate"),p.optString("dueDate"),p.optString("currency","USD"),p.optDouble("total"),p.optString("convertedTo"),o.optString("branch",p.optString("branch")),p.toString())
   }
  }
 }
@@ -2038,10 +2038,10 @@ private fun documentRegisterKey(user:StaffUser)="register:${user.id}:${user.bran
 private fun documentActionsKey(user:StaffUser)="pending-actions:${user.id}:${user.branch}"
 private fun readCachedDocumentRegister(context:android.content.Context,user:StaffUser):List<NativeBusinessDocument>{
  val raw=documentPreferences(context).getString(documentRegisterKey(user),"[]")?: "[]";val a=try{org.json.JSONArray(raw)}catch(_:Exception){org.json.JSONArray()}
- return (0 until a.length()).mapNotNull{i->try{val o=a.getJSONObject(i);NativeBusinessDocument(o.getString("id"),o.getString("number"),o.getString("type"),o.getString("status"),o.getString("customer"),o.getString("issueDate"),o.getString("dueDate"),o.getString("currency"),o.getDouble("total"),o.optString("convertedTo"),o.optString("branch"))}catch(_:Exception){null}}
+ return (0 until a.length()).mapNotNull{i->try{val o=a.getJSONObject(i);NativeBusinessDocument(o.getString("id"),o.getString("number"),o.getString("type"),o.getString("status"),o.getString("customer"),o.getString("issueDate"),o.getString("dueDate"),o.getString("currency"),o.getDouble("total"),o.optString("convertedTo"),o.optString("branch"),o.optString("payloadJson"))}catch(_:Exception){null}}
 }
 private fun cacheDocumentRegister(context:android.content.Context,user:StaffUser,rows:List<NativeBusinessDocument>){
- val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("number",x.number).put("type",x.type).put("status",x.status).put("customer",x.customer).put("issueDate",x.issueDate).put("dueDate",x.dueDate).put("currency",x.currency).put("total",x.total).put("convertedTo",x.convertedTo).put("branch",x.branch))}
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("number",x.number).put("type",x.type).put("status",x.status).put("customer",x.customer).put("issueDate",x.issueDate).put("dueDate",x.dueDate).put("currency",x.currency).put("total",x.total).put("convertedTo",x.convertedTo).put("branch",x.branch).put("payloadJson",x.payloadJson))}
  documentPreferences(context).edit().putString(documentRegisterKey(user),a.toString()).apply()
 }
 private fun readPendingDocumentActions(context:android.content.Context,user:StaffUser):List<NativeDocumentPendingAction>{
@@ -2104,7 +2104,7 @@ private suspend fun convertNativeBusinessQuote(token:String,id:String):NativeBus
   val number=payload.optString("number",o.optString("number",o.optString("doc_number")))
   val docId=payload.optString("id",o.optString("id"))
   if(number.isBlank()||docId.isBlank())throw IOException("The server did not confirm the new invoice number.")
-  NativeBusinessDocument(docId,number,"INVOICE",payload.optString("status","ISSUED"),payload.optString("customer"),payload.optString("issueDate"),payload.optString("dueDate"),payload.optString("currency","USD"),payload.optDouble("total"),"",payload.optString("branch"))
+  NativeBusinessDocument(docId,number,"INVOICE",payload.optString("status","ISSUED"),payload.optString("customer"),payload.optString("issueDate"),payload.optString("dueDate"),payload.optString("currency","USD"),payload.optDouble("total"),"",payload.optString("branch"),payload.toString())
  }
 }
 private suspend fun removeNativeBusinessDocument(token:String,id:String) = withContext(Dispatchers.IO) {
@@ -2124,9 +2124,83 @@ private suspend fun submitBusinessDocumentDraft(token:String,branch:String,draft
   val root=JSONObject(raw);val o=root.optJSONObject("document") ?: root;val id=o.optString("id");val number=o.optString("number",o.optString("doc_number"))
   if(id.isBlank()||number.isBlank()) throw IOException("The server did not confirm the document ID and official number.")
   val p=o.optJSONObject("payload") ?: JSONObject()
-  NativeBusinessDocument(id,number,o.optString("doc_type",draft.type),o.optString("status","ISSUED"),p.optString("customer",draft.customer),p.optString("issueDate",draft.issueDate),p.optString("dueDate",draft.dueDate),p.optString("currency",draft.currency),p.optDouble("total",lineTotal-discount))
+  NativeBusinessDocument(id,number,o.optString("doc_type",draft.type),o.optString("status","ISSUED"),p.optString("customer",draft.customer),p.optString("issueDate",draft.issueDate),p.optString("dueDate",draft.dueDate),p.optString("currency",draft.currency),p.optDouble("total",lineTotal-discount),"",branch,p.toString())
  }
 }
+
+private fun createNativeBusinessDocumentPdf(context:android.content.Context,doc:NativeBusinessDocument):ByteArray {
+ val payload=JSONObject(doc.payloadJson)
+ val width=595;val height=842;val left=42f;val right=553f;val bottom=790f
+ val pdf=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ val ink=android.graphics.Color.rgb(18,24,38);val muted=android.graphics.Color.rgb(92,104,122)
+ val blue=android.graphics.Color.rgb(0,34,120);val pale=android.graphics.Color.rgb(240,244,250)
+ var pageNo=0;var page:PdfDocument.Page?=null;var canvas:android.graphics.Canvas?=null;var y=0f
+ fun style(size:Float,bold:Boolean=false,color:Int=ink,align:Paint.Align=Paint.Align.LEFT){paint.textSize=size;paint.typeface=android.graphics.Typeface.create("sans-serif",if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=align}
+ fun newPage(first:Boolean=false){
+  if(page!=null)pdf.finishPage(page!!)
+  pageNo++;page=pdf.startPage(PdfDocument.PageInfo.Builder(width,height,pageNo).create());canvas=page!!.canvas;y=42f
+  if(first){
+   try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(left.toInt(),18,112,80);logo.draw(canvas!!)}}catch(_:Exception){}
+   style(15f,true);canvas!!.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",126f,39f,paint)
+   style(8f,false,muted);canvas!!.drawText("OFFICIAL BUSINESS DOCUMENT",126f,55f,paint)
+   paint.color=blue;canvas!!.drawRect(left,91f,right,94f,paint);y=124f
+   val heading=if(doc.type.equals("QUOTE",true)||doc.type.equals("QUOTATION",true))"QUOTATION" else "INVOICE"
+   style(20f,true,blue);canvas!!.drawText(heading,left,y,paint);y+=26f
+   style(10f,true);canvas!!.drawText("DOCUMENT NO.",left,y,paint);style(11f,true,blue);canvas!!.drawText(doc.number,right,y,paint,Paint.Align.RIGHT);y+=22f
+   style(9f,false,muted);canvas!!.drawText("STATUS: "+doc.status.replace('_',' '),left,y,paint);y+=24f
+   paint.color=pale;canvas!!.drawRoundRect(left,y-13f,right,y+62f,7f,7f,paint)
+   style(8f,true,muted);canvas!!.drawText("BILL TO",left+12f,y+3f,paint)
+   style(11f,true);canvas!!.drawText(doc.customer.take(75),left+12f,y+20f,paint)
+   style(8.5f,false,muted);canvas!!.drawText("Branch: "+doc.branch.take(65),left+12f,y+37f,paint)
+   canvas!!.drawText("Issue date: "+doc.issueDate+"     Due date: "+doc.dueDate,left+12f,y+51f,paint);y+=91f
+  }else{
+   style(9f,true,muted);canvas!!.drawText("WIMBROOKE INVESTMENTS  ·  "+doc.number,left,y,paint);y+=25f
+  }
+ }
+ fun ensure(space:Float){if(y+space>bottom){newPage(false)}}
+ fun line(value:String,size:Float=9f,bold:Boolean=false,color:Int=ink){ensure(size+8f);style(size,bold,color);canvas!!.drawText(value.take(115),left,y,paint);y+=size+7f}
+ fun wrapped(value:String,maxChars:Int=92,size:Float=9f){
+  val words=value.split(Regex("\\s+"));var row=""
+  words.forEach{word->if(row.isNotEmpty()&&(row+" "+word).length>maxChars){line(row,size);row=word}else row=if(row.isEmpty())word else row+" "+word}
+  if(row.isNotEmpty())line(row,size)
+ }
+ newPage(true)
+ line("ITEM / SERVICE",9f,true,muted)
+ val qtyX=left+350f;val priceX=left+425f
+ style(8f,true,muted);canvas!!.drawText("QTY",qtyX,y,paint);canvas!!.drawText("UNIT PRICE",priceX,y,paint);style(8f,true,muted,Paint.Align.RIGHT);canvas!!.drawText("TOTAL",right,y,paint);y+=12f
+ paint.color=blue;canvas!!.drawRect(left,y,right,y+1.2f,paint);y+=14f
+ val rows=payload.optJSONArray("lines")?:payload.optJSONArray("items")?:org.json.JSONArray()
+ for(i in 0 until rows.length()){
+  val item=rows.optJSONObject(i)?:continue
+  ensure(34f)
+  val name=item.optString("name",item.optString("description","Item / service"))
+  style(9f,true);canvas!!.drawText(name.take(48),left,y,paint)
+  style(8.5f);canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.optDouble("qty",item.optDouble("quantity",0.0))),qtyX,y,paint)
+  canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.optDouble("unitPrice",item.optDouble("price",0.0))),priceX,y,paint)
+  style(8.5f,true,ink,Paint.Align.RIGHT);canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.optDouble("total",item.optDouble("lineTotal",0.0))),right,y,paint);y+=18f
+  val desc=item.optString("description");if(desc.isNotBlank()&&desc!=name){style(7.5f,false,muted);canvas!!.drawText(desc.take(90),left,y,paint);y+=12f}
+ }
+ ensure(125f);y+=12f;paint.color=pale;canvas!!.drawRoundRect(left+300f,y-12f,right,y+96f,6f,6f,paint)
+ val currency=doc.currency
+ fun totalRow(label:String,value:Double,bold:Boolean=false){
+  style(if(bold)11f else 9f,bold,if(bold)blue else ink)
+  canvas!!.drawText(label,left+312f,y,paint)
+  style(if(bold)11f else 9f,bold,if(bold)blue else ink,Paint.Align.RIGHT)
+  canvas!!.drawText(currency+" "+String.format(java.util.Locale.US,"%,.2f",value),right-10f,y,paint);y+=19f
+ }
+ totalRow("SUBTOTAL",payload.optDouble("subtotal",doc.total+payload.optDouble("discount")))
+ totalRow("DISCOUNT",payload.optDouble("discount"))
+ totalRow("TOTAL",doc.total,true)
+ y+=28f
+ val notes=payload.optString("notes",payload.optString("terms"))
+ if(notes.isNotBlank()){line("NOTES / TERMS",9f,true,blue);wrapped(notes)}
+ ensure(35f);paint.color=muted;paint.strokeWidth=.7f;canvas!!.drawLine(left,bottom,right,bottom,paint)
+ style(7.5f,false,muted);canvas!!.drawText("Generated from Wimbrooke document register",left,bottom+16f,paint)
+ style(7.5f,false,muted,Paint.Align.RIGHT);canvas!!.drawText("Page "+pageNo,right,bottom+16f,paint)
+ if(page!=null)pdf.finishPage(page!!)
+ val out=ByteArrayOutputStream();pdf.writeTo(out);pdf.close();return out.toByteArray()
+}
+
 @Composable
 private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val context=LocalContext.current;val scope= rememberCoroutineScope()
@@ -2138,6 +2212,21 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())) };var dueDate by remember { mutableStateOf(issueDate) }
  var currency by remember { mutableStateOf("USD") };var lines by remember { mutableStateOf(listOf(NativeDocumentLine("","1".toDouble(),"each",0.0))) };var discount by remember { mutableStateOf("0.00") }
  var message by remember { mutableStateOf("Documents are branch-scoped. Offline documents remain local drafts until submitted online.") }
+ var pendingDocumentPdf by remember { mutableStateOf<ByteArray?>(null) }
+ val documentPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
+  val bytes=pendingDocumentPdf;pendingDocumentPdf=null
+  if(uri!=null&&bytes!=null) scope.launch { try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected PDF destination.")};message="Document PDF saved successfully." } catch(e:Exception){message=e.message?:"Could not save document PDF."} }
+ }
+ fun exportDocumentPdf(doc:NativeBusinessDocument){
+  try {
+   if(doc.payloadJson.isBlank())throw IOException("Full document details are not in the saved copy. Refresh the document register while online, then download again.")
+   val bytes=createNativeBusinessDocumentPdf(context,doc)
+   pendingDocumentPdf=bytes
+   val kind=if(doc.type.equals("QUOTE",true)||doc.type.equals("QUOTATION",true))"Quotation" else "Invoice"
+   val safe=doc.number.ifBlank{doc.id}.replace(Regex("[^A-Za-z0-9_-]"),"_")
+   documentPdfLauncher.launch("Wimbrooke-"+kind+"-"+safe+".pdf")
+  }catch(e:Exception){message=e.message?:"Could not prepare document PDF."}
+ }
  fun refresh(){scope.launch{busy=true;try{
  if(!hasValidatedNetwork(context)){documents=readCachedDocumentRegister(context,user);pendingActions=readPendingDocumentActions(context,user);message="OFFLINE: showing the last saved register. New drafts and action requests are stored securely on this device.";return@launch}
  var latest=loadBusinessDocuments(token,user.branch)
@@ -2170,7 +2259,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
    Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp));if(pendingActions.isNotEmpty())Text(pendingActions.size.toString()+" action(s) queued securely for automatic sync when internet returns.",color=Color(0xFFFFD180),fontSize=11.sp)
    if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
-   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFFFFD180),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
+   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFFFFD180),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);OutlinedButton(onClick={exportDocumentPdf(doc)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(doc.type.equals("QUOTE",true)||doc.type.equals("QUOTATION",true))"DOWNLOAD QUOTATION PDF" else "DOWNLOAD INVOICE PDF")};if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
    Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
    if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
    drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
