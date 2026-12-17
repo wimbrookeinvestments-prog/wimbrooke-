@@ -3548,6 +3548,19 @@ private fun createFinalAccountingReportPdf(context:android.content.Context,repor
 @Composable
 private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=LocalContext.current;val scope=rememberCoroutineScope()
+ val today=remember{java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())}
+ var from by remember{mutableStateOf(today.take(4)+"-01-01")}
+ var to by remember{mutableStateOf(today)}
+ var branch by remember{mutableStateOf("ALL")}
+ var report by remember{mutableStateOf(JSONObject())}
+ var details by remember{mutableStateOf<List<JSONObject>>(emptyList())}
+ var busy by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ var finalReports by remember{mutableStateOf(listOf<JSONObject>())}
+ var finaliseConfirm by remember{mutableStateOf(false)}
+ var deleteFinalTarget by remember{mutableStateOf("")}
  var pendingFinalPdf by remember{mutableStateOf<ByteArray?>(null)}
  val finalPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
   val bytes=pendingFinalPdf
@@ -3570,19 +3583,6 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    message="Saved report retrieved. Choose where to save its PDF."
   }catch(e:Exception){message=e.message?:"Could not download the saved final report."}finally{busy=false}}
  }
- val today=remember{java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())}
- var from by remember{mutableStateOf(today.take(4)+"-01-01")}
- var to by remember{mutableStateOf(today)}
- var branch by remember{mutableStateOf("ALL")}
- var report by remember{mutableStateOf(JSONObject())}
- var details by remember{mutableStateOf<List<JSONObject>>(emptyList())}
- var busy by remember{mutableStateOf(false)}
- var offline by remember{mutableStateOf(false)}
- var savedAt by remember{mutableLongStateOf(0L)}
- var message by remember{mutableStateOf("")}
- var finalReports by remember{mutableStateOf(listOf<JSONObject>())}
- var finaliseConfirm by remember{mutableStateOf(false)}
- var deleteFinalTarget by remember{mutableStateOf("")}
  val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()+":"+from+":"+to
  fun restore():Boolean {
   return try{
