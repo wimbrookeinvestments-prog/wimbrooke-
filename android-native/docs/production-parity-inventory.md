@@ -266,3 +266,7 @@ The following items from the consolidated audit above have now been added to `Ma
 - Compare and implement the production thermal printer calibration/receipt-width workflow and verify Bluetooth/USB output on actual hardware.
 - Complete exact parity checks for catalogue edits, customer/supplier operations, document settings, accounting, role permissions, receipt totals (including paid/balance due), and offline synchronization.
 - No compilation, APK build, emulator/device test, live API write, or production transaction has been run. The changes are source commits only; a full compile and test pass remains required before any release.
+
+
+- **Manager purchase receiving access:** The Orders & Vouchers screen is now reachable from the Manager workspace for the manager's assigned branch. Managers can receive eligible paid orders; voucher authorise/reject controls remain hidden from managers because the Worker restricts those actions to administrators.
+- **Receipt paper width:** Administrator POS now offers the production widths 58mm, 80mm, 110mm and A4. Selection updates the active branch's `receiptSettings.paperWidth` through the optimistic shared-state PUT contract. This is source-only; physical print alignment has not been tested.
