@@ -187,9 +187,12 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
    val source=array.optJSONObject(idx)
    source!=null && source.optString("id")==candidate.id && source.optBoolean("saleable",true) && !source.optBoolean("internalUse",false)
   } }
-  val transferItems=allActive.filter { it.type=="STOCK" || it.type.uppercase() in listOf("NON-STOCK","NONSTOCK","NON_STOCK","INTERNAL") ||
-   (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==it.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) } }
-  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",50.0) ?: 50.0),transferItems)
+  val transferItems=allActive.filter { candidate ->
+   val kind=candidate.type.uppercase().replace(" ","-")
+   kind !in listOf("SERVICE","SERVICES") && (kind=="STOCK" || kind in listOf("NON-STOCK","NONSTOCK","NON_STOCK","INTERNAL") ||
+    (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==candidate.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) })
+  }
+  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems)
  }
 }
 
@@ -248,7 +251,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var requestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
  var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
  val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
- val rate=snapshot.exchangeRate.takeIf{it>0.0} ?: 50.0
+ val rate=snapshot.exchangeRate
  val total=cart.sumOf { kotlin.math.round(it.first.price*it.second*100.0)/100.0 }
  val factor=if(currency=="ZiG") rate else 1.0
  val receiptTotal=cart.sumOf { kotlin.math.round((kotlin.math.round(it.first.price*it.second*100.0)/100.0)*factor*100.0)/100.0 }
@@ -336,7 +339,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    statusMessage?.let { Text(it,color=Color(0xFFFFB4AB),fontSize=12.sp) }
    val balanced=splitMode=="NONE" || (split>0.0 && kotlin.math.abs(primaryAmount+split-receiptTotal)<0.005)
    Button(onClick={
-    if(cart.isEmpty()) statusMessage="Add at least one item."
+    if(currency=="ZiG" && rate<=0.0) statusMessage="ZiG checkout is unavailable because the administrator exchange rate has not loaded. Refresh the branch data before continuing."
+    else if(cart.isEmpty()) statusMessage="Add at least one item."
     else if(splitMode!="NONE" && (split<=0.0 || split>=receiptTotal)) statusMessage="Split amount must be greater than zero and less than the sale total."
     else if(!balanced) statusMessage="Payment split must equal the sale total."
     else if((primaryMode=="CREDIT" || splitMode=="CREDIT") && customerName.isBlank()) statusMessage="A customer name is required for credit sales."
@@ -354,7 +358,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
       finally { submitting=false }
      }
     }
-   },enabled=!submitting,modifier=Modifier.fillMaxWidth().height(50.dp)) {
+   },enabled=!submitting && (currency!="ZiG" || rate>0.0),modifier=Modifier.fillMaxWidth().height(50.dp)) {
     Text(if(submitting)"PLEASE WAIT…" else "VERIFY PAYMENT & COMPLETE SALE",fontWeight=FontWeight.Bold)
    }
   } else {
@@ -901,7 +905,9 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
   var quantity by remember { mutableStateOf("1") }
   var draft by remember { mutableStateOf<List<Pair<CatalogueItem,Double>>>(emptyList()) }
   val destinations=snapshot.branches.filter { it!=fromBranch }
-  if(toBranch !in destinations) toBranch=destinations.firstOrNull().orEmpty()
+  LaunchedEffect(fromBranch,destinations) {
+   if(toBranch !in destinations) toBranch=destinations.firstOrNull().orEmpty()
+  }
   if(canCreate) {
    Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(14.dp)) {
