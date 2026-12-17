@@ -1923,7 +1923,7 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
-  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports")
+  "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
