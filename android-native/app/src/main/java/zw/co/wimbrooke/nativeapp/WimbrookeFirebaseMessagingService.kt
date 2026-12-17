@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -28,7 +29,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 private const val WIMBROOKE_API = "https://wimbrooke-enterprise-api.wimbrooke-investments-pvt-ltd.workers.dev/"
-private const val WIMBROOKE_NOTIFICATION_CHANNEL = "wimbrooke_business_updates"
+private const val WIMBROOKE_NOTIFICATION_CHANNEL = "wimbrooke_business_alerts_v2"
 
 private val pushHttp by lazy {
     OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
@@ -107,7 +108,7 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(
-                WIMBROOKE_NOTIFICATION_CHANNEL, "Wimbrooke business updates", NotificationManager.IMPORTANCE_DEFAULT
+                WIMBROOKE_NOTIFICATION_CHANNEL, "Wimbrooke business alerts", NotificationManager.IMPORTANCE_HIGH
             ).apply { description = "Important updates from your Wimbrooke business system." })
         }
         val openApp = Intent(this, MainActivity::class.java).apply {
@@ -123,10 +124,26 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
-        runCatching { NotificationManagerCompat.from(this).notify(
-            (data["notification_id"] ?: System.currentTimeMillis().toString()).hashCode(), notification
-        ) }
+        try {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                Log.w("WimbrookePush", "Notification received but Android notification permission is disabled.")
+                return
+            }
+            if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                Log.w("WimbrookePush", "Notification received but app notifications are disabled in Android settings.")
+                return
+            }
+            NotificationManagerCompat.from(this).notify(
+                (data["notification_id"] ?: System.currentTimeMillis().toString()).hashCode(), notification
+            )
+        } catch (error: Exception) {
+            Log.e("WimbrookePush", "Could not display business notification", error)
+        }
     }
 }
