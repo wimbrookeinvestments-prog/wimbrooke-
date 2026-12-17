@@ -386,7 +386,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   pageNumber++
   page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNumber).create());c=page.canvas;y=if(paperMm==210)48f else 16f
   if(!continued) {
-   try { val logo=context.getDrawable(R.drawable.wimbrooke_original_logo);if(logo!=null){val w=if(paperMm==210)96 else (contentWidth*0.58f).toInt().coerceAtLeast(42);val h=(w*600f/919f).toInt();val x=(width-w)/2;logo.setBounds(x,y.toInt(),x+w,y.toInt()+h);logo.draw(c);y+=h+5f} } catch(_:Exception) {}
+   try { val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){val w=if(paperMm==210)96 else (contentWidth*0.58f).toInt().coerceAtLeast(42);val h=(w*160f/240f).toInt();val x=(width-w)/2;logo.setBounds(x,y.toInt(),x+w,y.toInt()+h);logo.draw(c);y+=h+5f} } catch(_:Exception) {}
    style(if(paperMm==210)17f else bodySize+3f,true,android.graphics.Color.rgb(9,13,22));c.drawText(companyName.take(if(paperMm==58)22 else 42),left,y,paint);y+=if(paperMm==210)24f else bodySize+7f
    fun companyLine(value:String){if(value.isNotBlank()){style(bodySize,false,android.graphics.Color.DKGRAY);c.drawText(value.take(nameLimit+18),left,y,paint);y+=bodySize+4f}}
    companyLine(receiptSettings.address)
@@ -747,7 +747,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("PROFESSIONAL RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
-     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_original_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(76.dp),contentScale=ContentScale.Fit)
+     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(76.dp),contentScale=ContentScale.Fit)
      Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
      if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=Color(0xFFCBD5E1),fontSize=10.sp)
      val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
@@ -842,7 +842,7 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF14265A),Ink,Color(0xFF05070C)))).padding(24.dp),contentAlignment=Alignment.Center) {
   Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
    Box(Modifier.size(88.dp).background(Color.White,RoundedCornerShape(50)).padding(5.dp),contentAlignment=Alignment.Center) {
-    Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_original_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+    Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
    }
    Spacer(Modifier.height(20.dp))
    Text("Wimbrooke Investments",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
@@ -1306,7 +1306,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
-     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_original_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(112.dp).height(75.dp),contentScale=ContentScale.Fit)
+     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(112.dp).height(75.dp),contentScale=ContentScale.Fit)
      Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
      OutlinedTextField(value=historyReceiptNumber,onValueChange={value->val cleaned=value.take(64);historyReceiptNumber=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
      Text("Printed number only; original sale record and server transaction ID are unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
@@ -2267,7 +2267,7 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   if(first) {
    p.color=ink;c!!.drawRect(0f,0f,pageW.toFloat(),99f,p);p.color=blue;c!!.drawRect(0f,93f,pageW.toFloat(),99f,p)
    try {
-    val drawable=context.getDrawable(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_original_logo)
+    val drawable=context.getDrawable(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo)
     if(drawable!=null){val bmp=android.graphics.Bitmap.createBitmap(76,54,android.graphics.Bitmap.Config.ARGB_8888);val bc=android.graphics.Canvas(bmp);drawable.setBounds(0,0,76,54);drawable.draw(bc);c!!.drawBitmap(bmp,34f,20f,null);bmp.recycle()}
    } catch(_:Exception) {}
    text(company.name,127f,40f,18f,android.graphics.Color.WHITE,true)
@@ -3388,7 +3388,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
 private fun StatusScreen(message:String) {
  Box(Modifier.fillMaxSize().background(Ink),contentAlignment=Alignment.Center) {
   Column(horizontalAlignment=Alignment.CenterHorizontally){
-   Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_original_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(190.dp).height(127.dp),contentScale=ContentScale.Fit)
+   Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(190.dp).height(127.dp),contentScale=ContentScale.Fit)
    Spacer(Modifier.height(22.dp));CircularProgressIndicator(color=Accent);Spacer(Modifier.height(14.dp));Text(message,color=Color(0xFF9EABC2))
   }
  }
