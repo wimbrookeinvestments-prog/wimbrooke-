@@ -1181,7 +1181,7 @@ private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit,initia
 }
 
 
-private data class NativeBusinessDocument(val id:String,val number:String,val type:String,val status:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val total:Double)
+private data class NativeBusinessDocument(val id:String,val number:String,val type:String,val status:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val total:Double,val convertedTo:String="",val branch:String="")
 private data class NativeDocumentLine(val name:String,val quantity:Double,val unit:String,val unitPrice:Double)
 private data class NativeDocumentDraft(val id:String,val type:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val lines:List<NativeDocumentLine>,val discount:Double,val status:String,val lastError:String="")
 private fun documentPreferences(context:android.content.Context):android.content.SharedPreferences {
@@ -1205,9 +1205,22 @@ private suspend fun loadBusinessDocuments(token:String,branch:String):List<Nativ
  request(req) { raw ->
   val a=JSONObject(raw).optJSONArray("documents") ?: org.json.JSONArray()
   (0 until a.length()).mapNotNull { i -> val o=a.optJSONObject(i) ?: return@mapNotNull null;val p=o.optJSONObject("payload") ?: JSONObject()
-   NativeBusinessDocument(o.optString("id",p.optString("id")),o.optString("doc_number",p.optString("number")),o.optString("doc_type",p.optString("type")),o.optString("status",p.optString("status")),p.optString("customer"),p.optString("issueDate"),p.optString("dueDate"),p.optString("currency","USD"),p.optDouble("total"))
+   NativeBusinessDocument(o.optString("id",p.optString("id")),o.optString("doc_number",p.optString("number")),o.optString("doc_type",p.optString("type")),o.optString("status",p.optString("status")),p.optString("customer"),p.optString("issueDate"),p.optString("dueDate"),p.optString("currency","USD"),p.optDouble("total"),p.optString("convertedTo"),o.optString("branch",p.optString("branch"))
   }
  }
+}
+private suspend fun convertNativeBusinessQuote(token:String,id:String):NativeBusinessDocument = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents/"+java.net.URLEncoder.encode(id,"UTF-8")+"/convert").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
+ request(req){raw->val root=JSONObject(raw);val o=root.optJSONObject("document")?:root;val payload=o.optJSONObject("payload")?:o
+  val number=payload.optString("number",o.optString("number",o.optString("doc_number")))
+  val docId=payload.optString("id",o.optString("id"))
+  if(number.isBlank()||docId.isBlank())throw IOException("The server did not confirm the new invoice number.")
+  NativeBusinessDocument(docId,number,"INVOICE",payload.optString("status","ISSUED"),payload.optString("customer"),payload.optString("issueDate"),payload.optString("dueDate"),payload.optString("currency","USD"),payload.optDouble("total"),"",payload.optString("branch"))
+ }
+}
+private suspend fun removeNativeBusinessDocument(token:String,id:String) = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+ request(req){raw->JSONObject(raw)}
 }
 private suspend fun submitBusinessDocumentDraft(token:String,branch:String,draft:NativeDocumentDraft):NativeBusinessDocument = withContext(Dispatchers.IO) {
  val payloadLines=org.json.JSONArray();var lineTotal=0.0
@@ -1231,7 +1244,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var documents by remember { mutableStateOf<List<NativeBusinessDocument>>(emptyList()) }
  var drafts by remember { mutableStateOf(readDocumentDrafts(context,user)) }
  var busy by remember { mutableStateOf(false) };var showForm by remember { mutableStateOf(false) }
- var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) }
+ var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) };var pendingDelete by remember { mutableStateOf<NativeBusinessDocument?>(null) }
  var type by remember { mutableStateOf("QUOTE") };var customer by remember { mutableStateOf("") }
  var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())) };var dueDate by remember { mutableStateOf(issueDate) }
  var currency by remember { mutableStateOf("USD") };var lines by remember { mutableStateOf(listOf(NativeDocumentLine("","1".toDouble(),"each",0.0))) };var discount by remember { mutableStateOf("0.00") }
@@ -1245,7 +1258,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
    Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
    if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
-   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold)}}}
+   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank())Button(onClick={scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
    Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
    if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
    drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
@@ -1270,6 +1283,8 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
   }
  }
+ if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text("This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};message="Document "+target.number+" was removed."}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text("REMOVE")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
+
 }
 
 
