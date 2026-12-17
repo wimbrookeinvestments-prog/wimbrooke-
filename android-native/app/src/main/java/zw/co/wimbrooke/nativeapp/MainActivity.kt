@@ -3143,6 +3143,17 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
  var offline by remember{mutableStateOf(false)}
  var savedAt by remember{mutableLongStateOf(0L)}
  var message by remember{mutableStateOf("")}
+ var currentState by remember{mutableStateOf(JSONObject())}
+ var stateRevision by remember{mutableStateOf("")}
+ var profileDialog by remember{mutableStateOf(false)}
+ var profileId by remember{mutableStateOf("")}
+ var profileName by remember{mutableStateOf("")}
+ var profilePhone by remember{mutableStateOf("")}
+ var profileEmail by remember{mutableStateOf("")}
+ var profileAddress by remember{mutableStateOf("")}
+ var profileContact by remember{mutableStateOf("")}
+ var profileCatalogue by remember{mutableStateOf("")}
+ var profileBusy by remember{mutableStateOf(false)}
  var creditTarget by remember{mutableStateOf<JSONObject?>(null)}
  var creditAmount by remember{mutableStateOf("")}
  var creditMode by remember{mutableStateOf("CASH")}
@@ -3166,6 +3177,7 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
    try {
     val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
     val state=root.optJSONObject("state")?:throw IOException("The server did not return branch data.")
+    currentState=JSONObject(state.toString());stateRevision=root.optString("updatedAt")
     val field=if(section=="Customer Database") "customers" else "suppliers"
     val a=state.optJSONArray(field)?:org.json.JSONArray()
     val next=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
@@ -3193,7 +3205,10 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
   Text(section.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text(if(section=="Customer Database") "Branch: "+branch+" · Customer records are branch-specific" else "Shared supplier records · Branch view: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   if(offline) Text(if(savedAt>0L) "OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
-  OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search by name, ID, phone or email")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
+  Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+   OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search by name, ID, phone or email")},singleLine=true,modifier=Modifier.weight(1f))
+   Button(onClick={profileId="";profileName="";profilePhone="";profileEmail="";profileAddress="";profileContact="";profileCatalogue="";profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("+ ADD")}
+  }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Text(filtered.size.toString()+" records",color=Color.White,fontWeight=FontWeight.SemiBold)
    TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
@@ -3237,6 +3252,7 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
       Text(if(r.optBoolean("active",true)) "ACTIVE" else "INACTIVE",color=if(r.optBoolean("active",true)) Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
      Text("ID: "+id,color=Color(0xFF9EABC2),fontSize=11.sp)
+     TextButton(onClick={profileId=id;profileName=r.optString("name");profilePhone=r.optString("phone");profileEmail=r.optString("email");profileAddress=r.optString("address");profileContact=r.optString("contact");profileCatalogue=r.optString("catalogue");profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("EDIT PROFILE")}
      if(section=="Customer Database") {
       listOf("phone" to "Phone","email" to "Email","address" to "Address").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
       Text("Balance: "+r.optString("balance","0")+" · Non-voided sales: "+linked.size+" · Sales total: "+String.format(java.util.Locale.US,"%.2f",total),color=Color(0xFFCFD7E5),fontSize=12.sp)
@@ -3249,6 +3265,53 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
   }
   if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
   Text(if(section=="Customer Database")"Credit settlements are posted by the production server and create a draft accounting journal." else "Supplier profile changes remain separate from this read-only supplier register.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+ if(profileDialog){
+  AlertDialog(onDismissRequest={if(!profileBusy)profileDialog=false},title={Text((if(profileId.isBlank())"Add " else "Edit ")+if(section=="Customer Database")"Customer" else "Supplier")},text={
+   Column(Modifier.verticalScroll(rememberScrollState())){
+    OutlinedTextField(value=profileName,onValueChange={profileName=it},label={Text("Name")},enabled=!profileBusy)
+    if(section=="Supplier Database")OutlinedTextField(value=profileContact,onValueChange={profileContact=it},label={Text("Contact person")},enabled=!profileBusy)
+    OutlinedTextField(value=profilePhone,onValueChange={profilePhone=it},label={Text("Phone")},enabled=!profileBusy)
+    OutlinedTextField(value=profileEmail,onValueChange={profileEmail=it},label={Text("Email")},enabled=!profileBusy)
+    OutlinedTextField(value=profileAddress,onValueChange={profileAddress=it},label={Text("Address")},enabled=!profileBusy)
+    if(section=="Supplier Database")OutlinedTextField(value=profileCatalogue,onValueChange={profileCatalogue=it},label={Text("Goods / services supplied")},enabled=!profileBusy)
+   }
+  },confirmButton={TextButton(enabled=!profileBusy&&profileName.isNotBlank()&&hasValidatedNetwork(context),onClick={
+   val clean=profileName.trim();val key=if(section=="Customer Database")"customers" else "suppliers"
+   val next=JSONObject(currentState.toString());val old=next.optJSONArray(key)?:org.json.JSONArray();val arr=org.json.JSONArray();var found=false
+   for(i in 0 until old.length()){
+    val row=old.optJSONObject(i)
+    if(row!=null){
+     if(row.optString("id")==profileId&&profileId.isNotBlank()){
+      row.put("name",clean).put("phone",profilePhone.trim()).put("email",profileEmail.trim()).put("address",profileAddress.trim()).put("updatedAt",java.time.Instant.now().toString())
+      if(section=="Supplier Database")row.put("contact",profileContact.trim()).put("catalogue",profileCatalogue.trim())
+      found=true
+     }
+     arr.put(row)
+    }
+   }
+   val duplicate=section=="Customer Database"&&(0 until arr.length()).any{i->val row=arr.optJSONObject(i);row!=null&&row.optString("id")!=profileId&&row.optString("name").trim().equals(clean,true)}
+   if(duplicate)message="A customer with this name already exists."
+   else{
+    if(!found){
+     val id=(if(section=="Customer Database")"CUST-" else "SUP-")+java.util.UUID.randomUUID().toString().take(8).uppercase()
+     val row=JSONObject().put("id",id).put("name",clean).put("balance",0).put("active",true).put("createdAt",java.time.Instant.now().toString()).put("updatedAt",java.time.Instant.now().toString()).put("phone",profilePhone.trim()).put("email",profileEmail.trim()).put("address",profileAddress.trim())
+     if(section=="Supplier Database")row.put("contact",profileContact.trim()).put("catalogue",profileCatalogue.trim())
+     arr.put(row)
+    }
+    next.put(key,arr);profileBusy=true
+    val body=JSONObject().put("state",next).put("expectedUpdatedAt",stateRevision).put("baselineState",currentState)
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+    scope.launch{try{
+     val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision)
+     message=if(found)"Profile updated." else "Profile created."
+     profileDialog=false;refresh()
+    }catch(e:ApiHttpException){message=if(e.statusCode==409)"Business records changed on another device. Refresh and try again." else e.message?:"The server rejected the profile change."}
+    catch(e:Exception){message=e.message?:"Could not save the profile. Refresh before retrying."}
+    finally{profileBusy=false}}
+   }
+  }){Text("SAVE")}},dismissButton={TextButton(onClick={profileDialog=false},enabled=!profileBusy){Text("CANCEL")}})
  }
  if(creditTarget!=null){
   val sale=creditTarget!!
