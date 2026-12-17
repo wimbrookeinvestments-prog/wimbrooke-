@@ -514,6 +514,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val receiptTitle=when{provisional->"PROVISIONAL RECEIPT";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->"CASH RECEIPT"}
  val receiptStatusLabel=when{provisional&&paymentVerificationPending->"PROVISIONAL · VERIFY PAYMENT";provisional->"PROVISIONAL · NOT VERIFIED";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->receipt.status}
  val warningStatus=provisional||paymentVerificationPending
+ val pendingVerificationAmount=if(paymentVerificationPending)receipt.payments.filter{it.mode.uppercase() !in listOf("CASH","CREDIT")}.sumOf{it.amount} else 0.0
  var pageNumber=0
  lateinit var page:PdfDocument.Page
  lateinit var c:android.graphics.Canvas
@@ -550,13 +551,14 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   if(y>height-80f){finishPage();beginPage(true)}
   style(bodySize);c.drawText(item.name.take(nameLimit),left,y,paint);c.drawText(item.quantity.take(6),qtyX,y,paint);c.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),unitX,y,paint);style(bodySize,align=Paint.Align.RIGHT);c.drawText(String.format(java.util.Locale.US,"%.2f",item.total),totalX,y,paint);y+=bodySize+6f
  }
- val totalsHeight=bodySize*14f+receipt.payments.size*(bodySize+5f)+(if(receipt.creditPrincipal>0.005)bodySize*3f else 0f)+(if(receipt.status.startsWith("PROVISIONAL"))bodySize*3f else 0f)
+ val totalsHeight=bodySize*14f+receipt.payments.size*(bodySize+5f)+(if(receipt.creditPrincipal>0.005)bodySize*3f else 0f)+(if(paymentVerificationPending&&pendingVerificationAmount>0.005)bodySize*2f else 0f)+(if(provisional)bodySize*3f else 0f)
  if(y+totalsHeight>height-24f){finishPage();beginPage(true)}
  y+=3f;paint.color=android.graphics.Color.rgb(0,34,120);c.drawLine(left,y,right,y,paint);y+=bodySize+6f
  style(bodySize,true);c.drawText("SUBTOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.subtotal),left,y,paint);y+=bodySize+6f
  receipt.payments.forEach{style(bodySize);c.drawText(it.mode+": "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount),left,y,paint);y+=bodySize+6f}
  y+=3f;style(bodySize+2f,true);c.drawText("TOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.total),left,y,paint);y+=bodySize+8f
  style(bodySize,true);c.drawText("AMOUNT PAID: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.amountPaid),left,y,paint);y+=bodySize+6f
+ if(paymentVerificationPending&&pendingVerificationAmount>0.005){style(bodySize,true,android.graphics.Color.rgb(170,75,20));c.drawText("VERIFY PENDING: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",pendingVerificationAmount),left,y,paint);y+=bodySize+6f}
  if(receipt.creditPrincipal>0.005){
   val creditStatus=if(receipt.balanceDue<=0.005)"PAID" else if(receipt.creditPaid>0.005)"PARTIALLY PAID" else "UNPAID"
   style(bodySize,true);c.drawText("CREDIT STATUS: "+creditStatus,left,y,paint);y+=bodySize+6f
@@ -1131,7 +1133,9 @@ private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:Strin
  val total=payments.sumOf{it.amount}
  val pendingElectronic=o.optBoolean("offlinePendingVerification")||payments.any{it.mode.uppercase() !in listOf("CASH","CREDIT")}
  val provisionalStatus=if(pendingElectronic)"PROVISIONAL — PAYMENT VERIFICATION PENDING · NOT SERVER VERIFIED" else "PROVISIONAL — NOT SERVER VERIFIED"
- return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),o.optString("localCreatedAt").ifBlank{java.time.OffsetDateTime.now().toString()},o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,provisionalStatus,user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},savedRate)
+ val creditPrincipal=payments.filter{it.mode.uppercase()=="CREDIT"}.sumOf{it.amount}
+ val amountPaid=payments.filter{it.mode.uppercase()!="CREDIT"&&(!pendingElectronic||it.mode.uppercase()=="CASH")}.sumOf{it.amount}
+ return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),o.optString("localCreatedAt").ifBlank{java.time.OffsetDateTime.now().toString()},o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,provisionalStatus,user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},savedRate,amountPaid,creditPrincipal,0.0,creditPrincipal)
 }
 
 private fun offlineCashierRows(context:android.content.Context,user:StaffUser):List<CashierSaleRow> {
@@ -1175,7 +1179,8 @@ private suspend fun submitNativeCashierSale(token:String,requestPayload:String,r
   val creditPrincipal=receiptPayments.filter{it.mode.uppercase()=="CREDIT"}.sumOf{it.amount}
   val history=sale.optJSONArray("paymentHistory")?:org.json.JSONArray()
   val creditPaid=(0 until history.length()).sumOf{history.optJSONObject(it)?.optDouble("amount")?:0.0}
-  val amountPaid=receiptPayments.filter{it.mode.uppercase()!="CREDIT"}.sumOf{it.amount}+creditPaid
+  val paymentVerificationPending=sale.optBoolean("paymentVerificationPending")||sale.optString("status").contains("PENDING PAYMENT VERIFICATION",true)
+  val amountPaid=receiptPayments.filter{mode->val normalized=mode.mode.uppercase();if(paymentVerificationPending)normalized=="CASH" else normalized!="CREDIT"}.sumOf{it.amount}+creditPaid
   val balanceDue=(creditPrincipal-creditPaid).coerceAtLeast(0.0)
   NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",1.0),amountPaid,creditPrincipal,creditPaid,balanceDue)
  }
