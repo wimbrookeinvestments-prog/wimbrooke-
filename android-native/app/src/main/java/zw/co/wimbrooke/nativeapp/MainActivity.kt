@@ -4383,14 +4383,20 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var deleteTarget by remember{mutableStateOf("")}
+ val cacheKey="fixed-assets-register"
  fun apply(root:JSONObject){
   state=root.optJSONObject("state")?:JSONObject()
   revision=root.optString("updatedAt")
   val a=state.optJSONArray("assets")?:org.json.JSONArray()
   assets=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+  offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
  }
+ fun restoreCache():Boolean=try{
+  val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+  apply(JSONObject(raw));true
+ }catch(_:Exception){false}
  fun refresh(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: asset changes require the live server. No cached figures will be presented as current.";return}
+  if(!hasValidatedNetwork(context)){if(restoreCache())message="OFFLINE MODE · Showing the last saved fixed-asset register. Changes require the live server." else message="OFFLINE: no saved fixed-asset register is available yet.";return}
   scope.launch{busy=true;try{
    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).get().build()
    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}};apply(root);message="Loaded "+assets.size+" fixed assets from the company register."
