@@ -1016,6 +1016,16 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
   val height=drawWrapped(text,left,right-left,y,12f,9f)
   y+=height+2f
  }
+ fun drawItemHeader() {
+  setText(8f,true,android.graphics.Color.rgb(25,30,40))
+  canvas!!.drawText("ITEM / SERVICE",left,y,paint)
+  setText(8f,true,android.graphics.Color.rgb(25,30,40),Paint.Align.RIGHT)
+  canvas!!.drawText("QTY",385f,y,paint)
+  canvas!!.drawText("UNIT PRICE",470f,y,paint)
+  canvas!!.drawText("LINE TOTAL",right,y,paint)
+  paint.textAlign=Paint.Align.LEFT
+  y+=12f
+ }
  try {
   beginPage()
   var usd=0.0
@@ -1040,22 +1050,20 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
    textLine("Branch / Currency: ",(sale.branch.ifBlank{branch})+" / "+currency)
    if(sale.lines.isNotEmpty()) {
     pageBreak(20f)
-    setText(8f,true,android.graphics.Color.rgb(25,30,40))
-    canvas!!.drawText("ITEM / SERVICE",left,y,paint)
-    canvas!!.drawText("QTY",385f,y,paint.apply{ textAlign=Paint.Align.RIGHT })
-    canvas!!.drawText("UNIT PRICE",470f,y,paint.apply{ textAlign=Paint.Align.RIGHT })
-    canvas!!.drawText("LINE TOTAL",right,y,paint.apply{ textAlign=Paint.Align.RIGHT })
-    paint.textAlign=Paint.Align.LEFT
-    y+=12f
+    drawItemHeader()
     sale.lines.forEach { item ->
      setText(8f)
      val nameHeightEstimate=maxOf(1, kotlin.math.ceil(paint.measureText(item.name.ifBlank{"Item"})/260f).toInt())*10f
-     pageBreak(maxOf(12f,nameHeightEstimate)+2f)
+     val needed=maxOf(12f,nameHeightEstimate)+2f
+     val pageBefore=pageNo
+     pageBreak(needed+12f)
+     if(pageNo!=pageBefore) drawItemHeader()
      val actual=drawWrapped(item.name.ifBlank{"Item"},left,260f,y,10f,8f)
-     setText(8f, false, android.graphics.Color.rgb(25,30,40),Paint.Align.RIGHT)
+     setText(8f,false,android.graphics.Color.rgb(25,30,40),Paint.Align.RIGHT)
      canvas!!.drawText(item.quantity+" "+item.unit,385f,y,paint)
      canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),470f,y,paint)
      canvas!!.drawText(String.format(java.util.Locale.US,"%.2f",item.total),right,y,paint)
+     paint.textAlign=Paint.Align.LEFT
      y+=maxOf(10f,actual)+2f
     }
    } else if(sale.lineSummary.isNotBlank()) textLine("Items: ",sale.lineSummary)
