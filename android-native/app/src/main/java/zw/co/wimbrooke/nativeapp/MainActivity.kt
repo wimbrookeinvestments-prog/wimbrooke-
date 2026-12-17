@@ -947,7 +947,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
       else if(draft.isEmpty()) message="Add at least one item."
       else scope.launch { busy=true;try {
        createNativeTransfer(token,fromBranch,toBranch,draft.map { it.first.id to it.second })
-       draft=emptyList();transfers=loadNativeTransfers(token);message="Transfer sent. It is awaiting receiving-branch confirmation."
+       draft=emptyList();transfers=loadNativeTransfers(token,context,user);message="Transfer sent. It is awaiting receiving-branch confirmation."
       } catch(e:Exception){message=e.message ?: "Could not send transfer."} finally{busy=false} }
      },enabled=!busy&&hasValidatedNetwork(context)&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
      Text("Stock is reserved by the production system when the transfer is accepted. No offline stock movement is created.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
@@ -974,7 +974,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
      Text("Sent by "+transfer.createdBy+" · "+transfer.createdAt,color=Color(0xFF8491A8),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
      if(transfer.receivedBy.isNotBlank()) Text("Received by "+transfer.receivedBy,color=Color(0xFF86EFAC),fontSize=10.sp)
      if(hasValidatedNetwork(context)&&user.role=="admin"&&status!="IN_TRANSIT"&&transfer.archivedAt.isBlank()) {
-      TextButton(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"archive");transfers=loadNativeTransfers(token);message="Transfer archived. Its production record and audit trail are retained." } catch(e:Exception){message=e.message ?: "Could not archive transfer."} finally{busy=false} }},enabled=!busy){Text("ARCHIVE COMPLETED TRANSFER")}
+      TextButton(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"archive");transfers=loadNativeTransfers(token,context,user);message="Transfer archived. Its production record and audit trail are retained." } catch(e:Exception){message=e.message ?: "Could not archive transfer."} finally{busy=false} }},enabled=!busy){Text("ARCHIVE COMPLETED TRANSFER")}
      }
      if(canProcess) {
       if(rejecting==transfer.id) {
@@ -983,12 +983,12 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
         TextButton(onClick={rejecting=null;reason=""}){Text("CANCEL")}
         Button(onClick={
          if(reason.isBlank()) message="Enter a rejection reason."
-         else scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"reject",reason.trim());rejecting=null;reason="";transfers=loadNativeTransfers(token);message="Transfer rejected; production has processed the stock reversal." } catch(e:Exception){message=e.message ?: "Could not reject transfer."} finally{busy=false} }
+         else scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"reject",reason.trim());rejecting=null;reason="";transfers=loadNativeTransfers(token,context,user);message="Transfer rejected; production has processed the stock reversal." } catch(e:Exception){message=e.message ?: "Could not reject transfer."} finally{busy=false} }
         },enabled=!busy){Text("CONFIRM REJECTION")}
        }
       } else {
        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=10.dp)) {
-        Button(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"receive");transfers=loadNativeTransfers(token);message="Transfer receipt confirmed by production." } catch(e:Exception){message=e.message ?: "Could not confirm transfer."} finally{busy=false} }},enabled=!busy,modifier=Modifier.weight(1f)){Text("CONFIRM RECEIVED")}
+        Button(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"receive");transfers=loadNativeTransfers(token,context,user);message="Transfer receipt confirmed by production." } catch(e:Exception){message=e.message ?: "Could not confirm transfer."} finally{busy=false} }},enabled=!busy,modifier=Modifier.weight(1f)){Text("CONFIRM RECEIVED")}
         OutlinedButton(onClick={rejecting=transfer.id;reason=""},enabled=!busy){Text("REJECT")}
        }
       }
