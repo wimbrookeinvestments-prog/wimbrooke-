@@ -198,8 +198,8 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
-   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(user!!,token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
-   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="manager" -> NativeOrdersVouchersScreen(user!!,token!!,listOf(user!!.branch),{activeModule=null})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(user!!,token!!,posSnapshot!!.branches,posSnapshot!!.branch,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="manager" -> NativeOrdersVouchersScreen(user!!,token!!,listOf(user!!.branch),user!!.branch,{activeModule=null})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="admin" -> NativeAdminStockRequestsScreen(token!!,posSnapshot!!.branch,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
@@ -2593,9 +2593,9 @@ private fun readAdminOrdersVouchersCache(context:android.content.Context,branch:
 }catch(_:Exception){null}
 
 @Composable
-private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List<String>,onBack:()->Unit) {
+private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List<String>,initialBranch:String,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
- var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
+ var branch by remember{mutableStateOf(initialBranch.ifBlank{branches.firstOrNull().orEmpty()})}
  var cached by remember(branch){mutableStateOf(readAdminOrdersVouchersCache(context,branch))}
  var orders by remember(branch){mutableStateOf((0 until (cached?.optJSONArray("orders")?.length()?:0)).mapNotNull{cached?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}})}
  var vouchers by remember(branch){mutableStateOf((0 until (cached?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{cached?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}})}
