@@ -455,3 +455,8 @@ When an offline electronic sale syncs successfully, the Worker can create an off
 ## Pending electronic amount separation — 2026-12-17
 
 The cashier receipt model now excludes electronic tender marked `PENDING PAYMENT VERIFICATION` from `AMOUNT PAID`. Cash tender remains counted as received; credit remains tracked as receivable; pending electronic tender is shown separately as `VERIFY PENDING` in the receipt PDF. The same rule is applied to local provisional receipts and server-confirmed sales awaiting payment verification. This avoids presenting an unverified EcoCash/bank amount as already received. Source read-back confirms the logic is present; PDF rendering and payment verification workflows still require runtime tests.
+
+
+## Firebase Worker secret binding read-back — 2026-12-17
+
+Cloudflare account metadata confirms that the `wimbrooke-enterprise-api` Worker has a secret binding named `FIREBASE_SERVICE_ACCOUNT_JSON` of type `secret_text`. The secret value was not retrieved or exposed. Binding presence alone does not prove that the JSON is valid, that its service account has Firebase Cloud Messaging permissions, or that real device delivery succeeds. A controlled authenticated push test remains outstanding.
