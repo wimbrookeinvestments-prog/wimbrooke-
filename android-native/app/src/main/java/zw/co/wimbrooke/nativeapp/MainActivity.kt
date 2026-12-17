@@ -1049,33 +1049,6 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
  }
 }
 
-@Composable
-private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
- val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
- val modules=when(user.role) {
-  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
-  "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
-  "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications")
-  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
-  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
-  else->emptyList()
- }
- Column(Modifier.fillMaxSize().background(Ink).padding(20.dp)) {
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
-   TextButton(onClick=onSignOut){Text("SIGN OUT")}
-  }
-  Spacer(Modifier.height(18.dp))
-  Text(user.fullName.ifBlank{user.username},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-  if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
-  Spacer(Modifier.height(20.dp))
-  Text("WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-  Spacer(Modifier.height(10.dp))
-  modules.forEach { Surface(Modifier.fillMaxWidth().padding(vertical=4.dp),color=Card,shape=RoundedCornerShape(12.dp)){Text(it,Modifier.padding(16.dp),color=Color.White,fontWeight=FontWeight.Medium)} }
-  Spacer(Modifier.height(12.dp))
-  Text("Native production authentication is connected. These module entries are navigation placeholders; the production data screens and workflows are not complete yet.",color=Color(0xFF8491A8),fontSize=12.sp)
- }
-}
 private data class CashierSaleRow(val id:String,val date:String,val customer:String,val branch:String,val total:Double,val currency:String,val status:String,val paymentSummary:String,val lineSummary:String,val lines:List<NativeReceiptLine> = emptyList(),val voidedAt:String="",val voidReason:String="")
 private data class NativeReceiptLine(val name:String,val quantity:String,val unit:String,val unitPrice:Double,val total:Double)
 private data class NativeReceiptPayment(val mode:String,val amount:Double)
@@ -4537,9 +4510,9 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
    Spacer(Modifier.height(12.dp))
    Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp)) {
-     Text("Connected workspace",color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text("Section not yet mapped",color=Color.White,fontWeight=FontWeight.SemiBold)
      Spacer(Modifier.height(6.dp))
-     Text("This section is being connected to its verified production API workflow. No live records have been changed.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+     Text("This menu item does not have a verified native screen yet. Return to the workspace; no production records were changed.",color=Color(0xFFB8C2D4),fontSize=13.sp)
     }
    }
   }
