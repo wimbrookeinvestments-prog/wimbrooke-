@@ -1088,6 +1088,7 @@ private fun saveOfflineCashierRejection(context:android.content.Context,user:Sta
 private fun enqueueOfflineCashierSync(context:android.content.Context,user:StaffUser) {
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
  val work=OneTimeWorkRequestBuilder<OfflineCashierSyncWorker>()
+  .setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch))
   .setConstraints(constraints)
   .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS)
   .build()
@@ -1161,7 +1162,10 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
    val key=MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
    EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)
   } catch(_:Exception){null} ?: return Result.success()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()} ?: return Result.failure()
+  val expectedBranch=inputData.getString("branch")?.takeIf{it.isNotBlank()} ?: return Result.failure()
   val staff=readCachedStaffUser(applicationContext) ?: return Result.retry()
+  if(staff.role!="worker" || staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true)) return Result.retry()
   val queued=readOfflineCashierQueue(applicationContext,staff)
   if(queued.isEmpty()) return Result.success()
   val remaining=queued.toMutableList()
@@ -1170,14 +1174,18 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
    if(requestId.isBlank()) { saveOfflineCashierRejection(applicationContext,staff,"UNKNOWN-REQUEST-ID","Saved sale has no request ID. It was kept on this device and was not submitted.");return Result.failure() }
    try {
     submitNativeCashierSale(token,payload,requestId)
+    val latestQueue=readOfflineCashierQueue(applicationContext,staff)
+    val updatedQueue=latestQueue.filterNot { saved ->
+     runCatching { JSONObject(saved).optString("clientRequestId")==requestId }.getOrDefault(false)
+    }
+    writeOfflineCashierQueue(applicationContext,staff,updatedQueue)
     remaining.remove(payload)
-    writeOfflineCashierQueue(applicationContext,staff,remaining)
    } catch(e:Exception) {
     if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved and will not be retried automatically.");return Result.failure() }
     return Result.retry()
    }
   }
-  return if(remaining.isEmpty()) Result.success() else Result.retry()
+  return if(readOfflineCashierQueue(applicationContext,staff).isEmpty()) Result.success() else Result.retry()
  }
 }
 
