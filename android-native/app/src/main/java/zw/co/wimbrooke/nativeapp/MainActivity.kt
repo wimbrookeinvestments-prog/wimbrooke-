@@ -1018,9 +1018,9 @@ private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
  var rows by remember { mutableStateOf<List<NativeNotificationRow>>(emptyList()) }
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Notifications are private to your signed-in account.") }
- fun refresh() { scope.launch { busy=true; try { rows=loadNativeNotifications(token); message="Notifications updated." } catch(e:Exception) { message=e.message ?: "Could not load notifications." } finally { busy=false } } }
+ fun refresh() { scope.launch { if(!hasValidatedNetwork(context)) { message="You are offline. Notifications remain available when the internet connection returns."; return@launch };busy=true; try { rows=loadNativeNotifications(token); message="Notifications updated." } catch(e:Exception) { message=e.message ?: "Could not load notifications." } finally { busy=false } } }
  LaunchedEffect(token) {
-  refresh()
+  if(hasValidatedNetwork(context)) refresh() else message="You are offline. Notifications will refresh automatically when the internet connection returns."
   while(true) {
    kotlinx.coroutines.delay(5000)
    if(hasValidatedNetwork(context)) {
@@ -1038,7 +1038,7 @@ private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
   val unread=rows.count{!it.isRead}
   if(unread>0) {
    Spacer(Modifier.height(8.dp))
-   OutlinedButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,all=true); rows=loadNativeNotifications(token);message="All visible notifications marked as read." } catch(e:Exception) { message=e.message ?: "Could not update read status." } finally { busy=false } }},enabled=!busy){Text("MARK ALL READ ($unread)")}
+   OutlinedButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,all=true); rows=loadNativeNotifications(token);message="All visible notifications marked as read." } catch(e:Exception) { message=e.message ?: "Could not update read status." } finally { busy=false } }},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK ALL READ ($unread)")}
   }
   Spacer(Modifier.height(12.dp))
   if(rows.isEmpty()) Text("No notifications.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
@@ -1051,7 +1051,7 @@ private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
      }
      if(item.message.isNotBlank()) Text(item.message,color=Color(0xFFB8C2D4),fontSize=13.sp)
      if(item.createdAt.isNotBlank()) Text(item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
-     if(!item.isRead && item.id.isNotBlank()) TextButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,id=item.id); rows=loadNativeNotifications(token) } catch(e:Exception) { message=e.message ?: "Could not mark notification read." } finally { busy=false } }},enabled=!busy){Text("MARK AS READ")}
+     if(!item.isRead && item.id.isNotBlank()) TextButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,id=item.id); rows=loadNativeNotifications(token) } catch(e:Exception) { message=e.message ?: "Could not mark notification read." } finally { busy=false } }},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK AS READ")}
     }
    }
   }
