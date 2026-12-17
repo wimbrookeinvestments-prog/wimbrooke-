@@ -754,7 +754,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(receiptContacts.isNotBlank())Text(receiptContacts,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=Color(0xFFCBD5E1),fontSize=10.sp)
      Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=Color(0xFF9EABC2),fontSize=9.sp)
-     OutlinedTextField(value=receiptNumberEdit,onValueChange={value->receiptNumberEdit=value.take(64);saveReceiptNumberOverride(context,user.id,r.id,receiptNumberEdit)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
+     OutlinedTextField(value=receiptNumberEdit,onValueChange={value->val cleaned=value.take(64);receiptNumberEdit=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
      Text("This changes the printed receipt number only. The original server transaction ID and sale record remain unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
      if(r.date.isNotBlank()) Text("DATE: "+r.date,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
@@ -1308,7 +1308,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
      Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(112.dp).height(75.dp),contentScale=ContentScale.Fit)
      Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
-     OutlinedTextField(value=historyReceiptNumber,onValueChange={value->historyReceiptNumber=value.take(64);saveReceiptNumberOverride(context,user.id,r.id,historyReceiptNumber)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
+     OutlinedTextField(value=historyReceiptNumber,onValueChange={value->val cleaned=value.take(64);historyReceiptNumber=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
      Text("Printed number only; original sale record and server transaction ID are unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
     }
     if(r.date.isNotBlank())Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp);Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
