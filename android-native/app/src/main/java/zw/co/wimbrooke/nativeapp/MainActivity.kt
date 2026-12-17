@@ -4156,15 +4156,15 @@ private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()
  var itemClass by remember{mutableStateOf("SALEABLE")}
  var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
  val cacheKey="admin-catalogue:"+branch.trim().lowercase()
- fun applyProjection(root:JSONObject){
+ fun applyProjection(root:JSONObject,saveCache:Boolean=true){
   state=root.optJSONObject("state")?:JSONObject();revision=root.optString("updatedAt")
   fun rows(key:String):List<JSONObject>{val a=state.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}}
   items=rows("items");sales=rows("sales");orders=rows("orders")
-  offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
+  if(saveCache)offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
  }
  fun restoreCache():Boolean=try{
   val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
-  applyProjection(JSONObject(raw));true
+  applyProjection(JSONObject(raw),false);true
  }catch(_:Exception){false}
  fun refresh(){
   if(!hasValidatedNetwork(context)){if(restoreCache())message="OFFLINE MODE · Showing the last saved catalogue for "+branch+". Catalogue changes require the live server." else message="OFFLINE: no saved catalogue is available for this branch yet.";return}
@@ -4390,16 +4390,16 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
  var message by remember{mutableStateOf("")}
  var deleteTarget by remember{mutableStateOf("")}
  val cacheKey="fixed-assets-register"
- fun apply(root:JSONObject){
+ fun apply(root:JSONObject,saveCache:Boolean=true){
   state=root.optJSONObject("state")?:JSONObject()
   revision=root.optString("updatedAt")
   val a=state.optJSONArray("assets")?:org.json.JSONArray()
   assets=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
-  offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
+  if(saveCache)offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
  }
  fun restoreCache():Boolean=try{
   val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
-  apply(JSONObject(raw));true
+  apply(JSONObject(raw),false);true
  }catch(_:Exception){false}
  fun refresh(){
   if(!hasValidatedNetwork(context)){if(restoreCache())message="OFFLINE MODE · Showing the last saved fixed-asset register. Changes require the live server." else message="OFFLINE: no saved fixed-asset register is available yet.";return}
