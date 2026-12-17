@@ -286,7 +286,7 @@ The following source changes were committed to the native development branch and
 
 ### Remaining release blockers
 
-- **Push notification registration:** The repository contains no `google-services.json`, Firebase project configuration, Firebase Messaging dependency or Firebase Android app registration. The Worker registration route cannot receive a valid FCM token until the matching Firebase Android app configuration is supplied. No fake token or placeholder project credentials will be added. In-app notifications continue to work; native push delivery is not yet implemented.
+- **Historical push blocker (superseded 2026-12-17):** At the time of this earlier audit, Firebase Android configuration was missing. A later read-only verification found the matching `google-services.json`, Firebase Messaging setup, manifest service/permission and Cloudflare Worker sender/secret binding. Real push delivery and credential validity remain untested.
 - **Final parity verification:** Full production-to-native comparison remains necessary for the catalogue and inventory editors, complete document/PDF workflows, all POS payment and wallet operations, printer calibration/test alignment, all role/branch permissions, and offline queue conflict/recovery paths.
 - **Validation:** No Gradle build, APK build, GitHub Actions run, emulator/device test, physical printer test or live business transaction has been run. The changes are source commits only and are not yet release-certified.
 
@@ -297,7 +297,7 @@ The receipt PDF additions are additive to the existing receipt layout; the exist
 - **Role navigation reconciliation:** Restored Payment Verification and Document Settings to the Administrator workspace menu and exposed Orders & Vouchers to Managers. Manager purchase receiving remains restricted to the manager's assigned branch; manager voucher authorisation controls remain hidden.
 - **Supplier authorisation payment method:** Administrators can change a pending voucher's payment method before authorising it. The update uses a fresh server state, expected revision and baseline state; supported methods match the Worker allow-list.
 
-The prior “Still outstanding / not verified” bullets above are historical audit notes and are superseded by these dated implementation updates where applicable. Firebase push registration remains blocked on missing Android Firebase project configuration. Complete catalogue/POS/document/role/offline parity and physical printer verification remain open.
+The prior “Still outstanding / not verified” bullets above are historical audit notes and are superseded by the dated implementation updates where applicable. Firebase project configuration is now present; real push delivery remains unverified. Complete catalogue/POS/document/role/offline parity and physical printer verification remain open.
 
 
 - **Payment voucher PDF export:** Administrator voucher cards now download a standalone A4 voucher PDF with reference/status, payee, PO, amount, payment method, branch, invoice/reference, request/authorisation/rejection audit details and notes. The original Wimbrooke logo is included without distortion. Export is local and does not change voucher status or balances.
@@ -322,7 +322,7 @@ The prior “Still outstanding / not verified” bullets above are historical au
 - **Payment verification refresh cadence:** The native pending-payment queue now refreshes every five seconds while the screen is open, refreshes when connectivity returns, and schedules queued offline references through network-constrained WorkManager for background completion.
 
 
-- **Push integration dependency check:** Confirmed that neither the GitLab native branch nor the connected GitHub APK repository contains `google-services.json`; the Android Gradle file also has no Firebase Messaging or Google Services plugin and the manifest has no Android 13 notification permission. True FCM registration cannot be completed without the matching Firebase Android app configuration. No placeholder credentials have been committed.
+- **Historical push integration dependency check (superseded 2026-12-17):** This earlier check predates the Firebase configuration commit. See the dated Firebase push source verification below for the current configuration status.
 
 
 ## Firebase push source verification — 2026-12-17
@@ -336,3 +336,13 @@ A fresh read-only check of the current development branch and Cloudflare Worker 
 - A read-only Cloudflare secret-binding listing confirms that `FIREBASE_SERVICE_ACCOUNT_JSON` is bound to the Worker as a secret-text binding. The secret value was not retrieved or exposed, and this check does not prove that the credential is valid or that a real push was delivered.
 
 This is source/configuration verification only. No live push test, APK build, emulator/device test, production transaction, Worker edit or deployment was performed. Physical printer alignment and end-to-end online/offline sync still require later device validation. The native app is not yet release-certified.
+
+
+## Role navigation and cashier POS correction — 2026-12-17
+
+- Fixed the active application router so Cashiers can open the POS Catalogue using their assigned branch without a branch-selection step. Managers continue to open POS & Sales. Administrators continue to select a branch first and land in POS Catalogue.
+- POS back navigation now returns non-administrator users to their own workspace instead of an Administrator Dashboard route.
+- Added Payment Verification and Orders & Vouchers to the Manager dashboard shortcuts, matching the already-authorised manager routes and assigned-branch restrictions.
+- Removed the unused legacy workspace composable that displayed navigation-only placeholders. The active workspace remains the role-specific `NativeWorkspaceScreen`; if an unknown route is ever reached, its fallback now states plainly that the native screen is not mapped rather than implying a live workflow is connected.
+
+Source changes are committed to `native-apk-live-production-fresh`. This was a source-level navigation correction only; no APK build, Gradle compile, emulator/device test, production data write or deployment was performed. The remaining production-to-native parity audit is still required before release.
