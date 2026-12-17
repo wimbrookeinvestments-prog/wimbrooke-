@@ -5003,11 +5003,6 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
  LaunchedEffect(user.id,user.branch){
   refresh()
   if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user)
-  while(true){
-   kotlinx.coroutines.delay(5000)
-   queued=readPaymentVerificationQueue(context,user.id)
-   if(hasValidatedNetwork(context)&&!loading)refresh()
-  }
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK")}
