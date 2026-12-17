@@ -303,7 +303,7 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 
 
-private fun createCashierReceiptPdf(receipt:NativeReceipt):ByteArray {
+private fun createCashierReceiptPdf(context:android.content.Context,receipt:NativeReceipt):ByteArray {
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  val width=595;val height=842;val page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,1).create());val c=page.canvas
  val left=42f;val right=553f;var y=48f
@@ -314,7 +314,8 @@ private fun createCashierReceiptPdf(receipt:NativeReceipt):ByteArray {
   style(size,bold,color);c.drawText(text.take(100),x,y,paint);y+=size+7f
  }
  try {
-  val logo=android.graphics.BitmapFactory.decodeResource(android.content.res.Resources.getSystem(),0)
+  val logo=context.getDrawable(R.drawable.wimbrooke_logo)
+  if(logo!=null){val logoWidth=96;val logoHeight=64;val x=(width-logoWidth)/2;logo.setBounds(x, y.toInt(), x+logoWidth, y.toInt()+logoHeight);logo.draw(c);y+=logoHeight+8f}
  } catch(_:Exception) {}
  style(17f,true,android.graphics.Color.rgb(9,13,22));c.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",left,y,paint);y+=24f
  style(12f,true,android.graphics.Color.rgb(0,34,120));c.drawText(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL CASH RECEIPT" else "CASH RECEIPT",left,y,paint);y+=22f
@@ -343,7 +344,7 @@ private fun createCashierReceiptPdf(receipt:NativeReceipt):ByteArray {
 }
 private fun printCashierReceipt(context:android.content.Context,receipt:NativeReceipt) {
  val manager=context.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
- val bytes=createCashierReceiptPdf(receipt)
+ val bytes=createCashierReceiptPdf(context,receipt)
  val adapter=object:android.print.PrintDocumentAdapter() {
   override fun onLayout(oldAttributes:android.print.PrintAttributes?,newAttributes:android.print.PrintAttributes?,cancellationSignal:android.os.CancellationSignal,callback:LayoutResultCallback,extras:android.os.Bundle?) {
    if(cancellationSignal.isCanceled){callback.onLayoutCancelled();return}
@@ -599,7 +600,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
      Text("Receipt printing and PDF export",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-      OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(r);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
+      OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,r);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
       Button(onClick={try{printCashierReceipt(context,r);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("PRINT RECEIPT")}
      }
      statusMessage?.let{Text(it,color=Color(0xFFB8C8FF),fontSize=10.sp)}
