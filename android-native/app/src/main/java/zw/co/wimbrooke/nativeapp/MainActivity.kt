@@ -177,6 +177,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,!hasValidatedNetwork(appContext),{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
@@ -1916,6 +1917,44 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->Button(onClick={saveUpdate(item,status)},enabled=!busy&&item.status.uppercase()!="SUPPLIED",modifier=Modifier.weight(1f)){Text(status.take(4),fontSize=9.sp)}}}
   }}}
   Text("Approving a request records its management status only. It does not receive stock or make a payment.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+}
+
+@Composable
+private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,onReports:()->Unit) {
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)) {
+    Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+    Text("Accountant",color=Color(0xFF9EABC2),fontSize=13.sp)
+   }
+   TextButton(onClick={onReports()}) { Text("REPORTS",color=Color.White) }
+  }
+  Spacer(Modifier.height(22.dp))
+  Text("FINANCE & CONTROL",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Text("Accountant Dashboard",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
+  Spacer(Modifier.height(6.dp))
+  Text(user.branch.ifBlank{"Assigned branch"},color=Color(0xFFB8C2D4),fontSize=13.sp)
+  Spacer(Modifier.height(20.dp))
+  Surface(Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp),onClick=onTransfers) {
+   Column(Modifier.padding(18.dp)) {
+    Text("Branch Transfers",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    Spacer(Modifier.height(6.dp))
+    Text("Review transfers arriving at your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   }
+  }
+  Spacer(Modifier.height(10.dp))
+  Surface(Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp),onClick=onReports) {
+   Column(Modifier.padding(18.dp)) {
+    Text("Reports & Analytics",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    Spacer(Modifier.height(6.dp))
+    Text("View available business reports.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   }
+  }
  }
 }
 
