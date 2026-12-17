@@ -130,3 +130,27 @@ Other areas needing a screen/action-level audit include branch management, asset
 - No live application endpoint was called; no production records, users, balances, settings, D1 rows, Worker code, routes or deployments were changed.
 - No APK build, GitHub build, CI pipeline or deployment was started.
 - This is a stronger source audit than the 2026-12-11 backup-only inventory, but it is not yet a completed one-to-one functional parity sign-off. Request/response schemas, role gates, UI flows and offline replay behavior still need to be reconciled action by action.
+
+
+## Additional Worker permission and action findings — 2026-12-17
+
+Static inspection of the deployed Worker handlers confirms these important constraints:
+
+- **Pending electronic payment verification:** Administrator and Manager only. Managers are restricted to their assigned branch; administrators can review across branches. The action verifies one selected payment leg, requires a transaction reference, and only accepts the supported electronic modes (EcoCash, Bank / Swipe, Direct Deposit). Native direct route calls for listing and verifying these payments were not found in the current source scan.
+- **Credit receipt settlement:** Administrator only. The request includes amount, payment mode and a unique request ID. The Worker treats a repeated request ID idempotently, calculates the remaining balance from the CREDIT payment legs and prior payment history, and records the settlement. Native direct route call was not found.
+- **Purchase order receiving:** Administrator or Manager. A Manager can receive stock only for their assigned branch; receipt quantity cannot exceed the remaining quantity and the order must be paid/partially received. Native Orders & Vouchers screen exists, but its direct route/action parity and offline rules need review.
+- **Payment voucher authorisation:** Administrator only. The Worker validates voucher status, payment mode/currency and available branch wallet balance before authorising. Native Orders & Vouchers screen exists; its authorisation action must be checked against this exact contract.
+- **Supplier payment request:** Assigned Cashier only. It requires payee, positive amount, USD/ZWG, an allowed payment mode and uses the cashier's assigned branch. This action creates a pending voucher/request; it is not equivalent to authorising or paying it. No native direct route call was found.
+- **Branch document settings:** Administrator only. GET/PUT controls branch telephone, TIN, address and banking details. The native Documents screen exists, but this settings API/action is not represented in the native direct-call scan.
+- **Accounting final reports and trial-balance deletion:** Administrator only. These actions are destructive or finalisation-related and must never be replayed offline. Native accounting screens exist, but the native direct-call scan did not find these dedicated endpoints.
+- **Device notification tokens:** Authenticated user. The endpoint registers/removes a device token for push notifications. The native app's notification list/read implementation does not by itself prove push-token registration parity.
+
+These permissions are Worker-confirmed for the inspected handlers. Other routes still require equivalent handler-level review. The native app must preserve these gates rather than granting actions merely because a menu item is visible.
+
+## Next parity implementation order
+
+1. Add the missing read/verify and settlement workflows only after their exact request/response contracts and current native data models are mapped.
+2. Map supplier payment requests into the existing cashier workflow without giving cashiers voucher-authorisation rights.
+3. Reconcile order receiving and voucher authorisation against the server's status, branch, wallet and stock rules.
+4. Add document settings and accounting final-report/trial-balance actions with their administrator-only gates and online-only destructive behavior.
+5. Recheck every role menu and screen action against the Worker before declaring parity.
