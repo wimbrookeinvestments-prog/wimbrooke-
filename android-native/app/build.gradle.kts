@@ -7,7 +7,7 @@ android {
  namespace = "zw.co.wimbrooke.nativeapp"
  compileSdk = 35
  defaultConfig {
-  applicationId = "zw.co.wimbrooke.investments"
+  applicationId = "zw.co.wimbrooke.investments.wp"
   minSdk = 23
   targetSdk = 35
   versionCode = 1
