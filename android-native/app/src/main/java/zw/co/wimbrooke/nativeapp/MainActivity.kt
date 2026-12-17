@@ -2760,6 +2760,44 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
    finally{busy=false}
   }
  }
+
+ fun syncPending(){
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before syncing payroll drafts.";return}
+  scope.launch{busy=true;message="Checking pending payroll edits against the latest server records…"
+   try{
+    var queue=readPayrollPending(context,branch)
+    var synced=0
+    var conflicts=0
+    var retained=org.json.JSONArray()
+    for(i in 0 until queue.length()){
+     val draft=queue.optJSONObject(i)?:continue
+     val id=draft.optString("employeeId")
+     val baseline=draft.optJSONObject("baseline")?:JSONObject()
+     val proposed=draft.optJSONObject("proposed")?:JSONObject()
+     try{
+      val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+      val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+      val state=latest.optJSONObject("state")?:throw IOException("Branch state unavailable")
+      if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch")
+      val arr=state.optJSONArray("employees")?:org.json.JSONArray()
+      val idx=(0 until arr.length()).firstOrNull{arr.optJSONObject(it)?.optString("id")==id}?:throw IOException("Employee missing on server")
+      val current=arr.getJSONObject(idx)
+      val changed=payrollEditableFields.any{key->current.optString(key,"")!=baseline.optString(key,"")}
+      if(changed){draft.put("status","CONFLICT");draft.put("conflictReason","Server employee fields changed since this offline draft was created.");retained.put(draft);conflicts++;continue}
+      payrollEditableFields.forEach{key->if(proposed.has(key))current.put(key,proposed.get(key)) else current.remove(key)}
+      val body=JSONObject().put("state",state).put("expectedUpdatedAt",latest.optString("updatedAt")).toString().toRequestBody(jsonType)
+      val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body).build()
+      withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+      synced++
+     }catch(e:Exception){draft.put("status","PENDING_SYNC");draft.put("lastError",e.message?: "Sync failed");retained.put(draft)}
+    }
+    savePayrollPending(context,branch,retained);pendingCount=retained.length()
+    refresh()
+    message="Synced "+synced+" payroll edit(s). Conflicts or failed edits retained: "+(retained.length())+". Review them before retrying."
+   }finally{busy=false}
+  }
+ }
+
  fun save(){
   val id=selectedId?:return
   
@@ -2831,6 +2869,7 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Text(if(hasValidatedNetwork(context))"ONLINE MODE" else "OFFLINE MODE · LOCAL SAVED DATA",color=if(hasValidatedNetwork(context))Color(0xFF8BE0B2) else Color(0xFFFFC978),fontWeight=FontWeight.Bold)
   Text("Pending sync: "+pendingCount+" · Changes are not official until server confirmation.",color=Color(0xFFFFC978),fontSize=12.sp)
+  if(pendingCount>0) OutlinedButton(onClick={syncPending()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CHECK & SYNC PENDING PAYROLL")}
   Text("MONTHLY OVERVIEW",color=Color.White,fontWeight=FontWeight.Bold)
   Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=Color(0xFFB8C2D4),fontSize=12.sp)
   Text("EMPLOYEES",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
