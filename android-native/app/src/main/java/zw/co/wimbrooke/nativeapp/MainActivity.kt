@@ -328,7 +328,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val receiptSettings=readCachedReceiptSettings(context,receipt.branch)
  val companyName=receiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"}
  val paperMm=receiptPaperWidthMm(receiptSettings)
- val width=if(paperMm==210)595 else (paperMm*72f/25.4f).toInt()
+ val width=if(paperMm==210)595 else (paperMm*72f/25.4f).toInt().toInt()
  val height=if(paperMm==210)842 else (220f*72f/25.4f).toInt()
  val margin=if(paperMm==210)42f else maxOf(6f,width*0.045f)
  val contentWidth=width-2*margin
