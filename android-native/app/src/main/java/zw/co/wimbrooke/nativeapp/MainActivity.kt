@@ -198,7 +198,8 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
-   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(user!!,token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="manager" -> NativeOrdersVouchersScreen(user!!,token!!,listOf(user!!.branch),{activeModule=null})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="admin" -> NativeAdminStockRequestsScreen(token!!,posSnapshot!!.branch,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
@@ -2538,7 +2539,7 @@ private fun readAdminOrdersVouchersCache(context:android.content.Context,branch:
 }catch(_:Exception){null}
 
 @Composable
-private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack:()->Unit) {
+private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
  var cached by remember(branch){mutableStateOf(readAdminOrdersVouchersCache(context,branch))}
@@ -2605,7 +2606,7 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("ORDERS & VOUCHERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator-only · Review and process server records",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(if(user.role=="admin")"Administrator · Review and process server records" else "Manager · Receive paid purchase orders for your assigned branch",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
    branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
@@ -2640,7 +2641,7 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
      Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
      Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
      if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     if(status=="PENDING_AUTHORIZATION"){
+     if(status=="PENDING_AUTHORIZATION"&&user.role=="admin"){
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=6.dp)){
        Button(onClick={voucherTarget=v;voucherAction="AUTHORIZE"},enabled=!busy&&hasValidatedNetwork(context)){Text("AUTHORISE")}
        OutlinedButton(onClick={voucherTarget=v;voucherAction="REJECT";rejectionReason=""},enabled=!busy&&hasValidatedNetwork(context)){Text("REJECT")}
@@ -3734,7 +3735,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
-  "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports","Notifications")
+  "manager"->listOf("POS & Sales","Quotations & Invoices","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
