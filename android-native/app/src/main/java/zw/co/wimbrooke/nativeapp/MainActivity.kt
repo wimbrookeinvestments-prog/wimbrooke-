@@ -2076,7 +2076,7 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
  val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238)
  val grey=android.graphics.Color.rgb(95,105,120);val line=android.graphics.Color.rgb(215,221,232)
  val p=Paint(Paint.ANTI_ALIAS_FLAG)
- var pageNo=0;var page:PdfDocument.Page?=null;var c:android.graphics.Canvas?=null;var y=0f
+ var pageNo=0;var page:PdfDocument.Page?=null;var c:android.graphics.Canvas?=null;var y=0f;var currentTableTitle=""
  fun text(value:String,x:Float,yy:Float,size:Float=10f,color:Int=ink,bold:Boolean=false) {
   p.color=color;p.textSize=size;p.typeface=if(bold) android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD) else android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
   c?.drawText(value.take(110),x,yy,p)
@@ -2103,14 +2103,14 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   doc.finishPage(page!!);page=null;c=null
  }
  fun ensure(height:Float) { if(y+height>785f){finishPage();newPage()} }
- fun heading(label:String) { ensure(34f);text(label,34f,y,13f,ink,true);y+=20f }
+ fun heading(label:String) { ensure(34f);currentTableTitle=label;text(label,34f,y,13f,ink,true);y+=20f }
  fun table(headers:List<String>,rows:List<List<String>>,widths:List<Float>) {
   ensure(24f)
   fun header(){var x=34f;headers.forEachIndexed{i,h->p.color=blue;c!!.drawRect(x,y,x+widths[i],22f+y,p);text(h,x+5f,y+15f,8f,android.graphics.Color.WHITE,true);x+=widths[i]};y+=22f}
   header()
   val data=if(rows.isEmpty()) listOf(headers.indices.map{if(it==0)"—" else if(it==headers.lastIndex)"No records found" else "—"}) else rows
   data.forEachIndexed{idx,row->
-   if(y+27f>785f){finishPage();newPage();header()}
+   if(y+27f>785f){finishPage();newPage();text(currentTableTitle,34f,y,13f,ink,true);y+=20f;header()}
    val h=24f;var x=34f
    row.forEachIndexed{i,v->p.color=if(idx%2==0)android.graphics.Color.rgb(246,248,252) else android.graphics.Color.WHITE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.color=line;p.style=Paint.Style.STROKE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.style=Paint.Style.FILL;text(v,x+5f,y+15f,7.5f,ink);x+=widths[i]}
    y+=h
