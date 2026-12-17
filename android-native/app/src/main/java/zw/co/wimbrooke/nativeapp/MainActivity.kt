@@ -176,7 +176,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   })
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
-  user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
@@ -1132,6 +1132,19 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
 }
 
 private data class NativeNotificationRow(val id:String,val title:String,val message:String,val createdAt:String,val isRead:Boolean)
+private fun notificationCachePreferences(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_notification_cache",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun notificationCacheKey(user:StaffUser)="notifications:"+user.id+":"+user.role+":"+user.branch
+private fun saveNotificationCache(context:android.content.Context,user:StaffUser,rows:List<NativeNotificationRow>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("title",x.title).put("message",x.message).put("createdAt",x.createdAt).put("isRead",x.isRead))}
+ notificationCachePreferences(context).edit().putString(notificationCacheKey(user),a.toString()).apply()
+}
+private fun readNotificationCache(context:android.content.Context,user:StaffUser):List<NativeNotificationRow> = try{
+ val a=org.json.JSONArray(notificationCachePreferences(context).getString(notificationCacheKey(user),"[]")?:"[]")
+ (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->NativeNotificationRow(o.optString("id"),o.optString("title"),o.optString("message"),o.optString("createdAt"),o.optBoolean("isRead"))}}
+}catch(_:Exception){emptyList()}
 
 private data class NativeTransferLine(val name:String,val type:String,val quantity:String,val unit:String)
 private data class NativeTransfer(val id:String,val fromBranch:String,val toBranch:String,val status:String,val createdBy:String,val createdAt:String,val receivedBy:String,val archivedAt:String,val lines:List<NativeTransferLine>)
@@ -1353,51 +1366,33 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
 }
 
 @Composable
-private fun NativeNotificationsScreen(token:String,onBack:()->Unit) {
- val scope= rememberCoroutineScope()
- val context=LocalContext.current
- var rows by remember { mutableStateOf<List<NativeNotificationRow>>(emptyList()) }
+private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val scope= rememberCoroutineScope();val context=LocalContext.current
+ var rows by remember { mutableStateOf(readNotificationCache(context,user)) }
  var busy by remember { mutableStateOf(false) }
- var message by remember { mutableStateOf("Notifications are private to your signed-in account.") }
- fun refresh() { scope.launch { if(!hasValidatedNetwork(context)) { message="You are offline. Notifications remain available when the internet connection returns."; return@launch };busy=true; try { rows=loadNativeNotifications(token); message="Notifications updated." } catch(e:Exception) { message=e.message ?: "Could not load notifications." } finally { busy=false } } }
- LaunchedEffect(token) {
-  if(hasValidatedNetwork(context)) refresh() else message="You are offline. Notifications will refresh automatically when the internet connection returns."
-  while(true) {
-   kotlinx.coroutines.delay(5000)
-   if(hasValidatedNetwork(context)) {
-    try { rows=loadNativeNotifications(token) } catch(_:Exception) { }
-   }
-  }
+ var message by remember { mutableStateOf(if(rows.isEmpty())"No saved notifications yet. Connect while online to load them." else "Showing your saved notifications.") }
+ fun refresh() { scope.launch { if(!hasValidatedNetwork(context)){rows=readNotificationCache(context,user);message=if(rows.isEmpty())"Offline: no notifications have been cached on this device yet." else "Offline: showing securely saved notifications. Read status is from the last online refresh.";return@launch};busy=true;try{rows=loadNativeNotifications(token);saveNotificationCache(context,user,rows);message="Notifications updated from the server."}catch(e:Exception){rows=readNotificationCache(context,user);message=(e.message?:"Could not load notifications.")+" Showing saved notifications where available."}finally{busy=false} } }
+ LaunchedEffect(token,user.id,user.role,user.branch){
+  refresh()
+  while(true){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)){try{val fresh=loadNativeNotifications(token);rows=fresh;saveNotificationCache(context,user,fresh)}catch(_:Exception){}}}
  }
- Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Text("NOTIFICATIONS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
-  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("NOTIFICATIONS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
   Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
   val unread=rows.count{!it.isRead}
-  if(unread>0) {
-   Spacer(Modifier.height(8.dp))
-   OutlinedButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,all=true); rows=loadNativeNotifications(token);message="All visible notifications marked as read." } catch(e:Exception) { message=e.message ?: "Could not update read status." } finally { busy=false } }},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK ALL READ ($unread)")}
-  }
+  if(unread>0){Spacer(Modifier.height(8.dp));OutlinedButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark notifications as read.";return@launch};busy=true;try{markNativeNotificationRead(token,all=true);rows=loadNativeNotifications(token);saveNotificationCache(context,user,rows);message="All visible notifications marked as read on the server."}catch(e:Exception){message=e.message?:"Could not update read status."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK ALL READ ($unread)")}}
   Spacer(Modifier.height(12.dp))
-  if(rows.isEmpty()) Text("No notifications.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  rows.forEach { item ->
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
-    Column(Modifier.padding(14.dp)) {
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-      Text(item.title.ifBlank{"Notification"},color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
-      if(!item.isRead) Text("NEW",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
-     }
-     if(item.message.isNotBlank()) Text(item.message,color=Color(0xFFB8C2D4),fontSize=13.sp)
-     if(item.createdAt.isNotBlank()) Text(item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
-     if(!item.isRead && item.id.isNotBlank()) TextButton(onClick={scope.launch { busy=true; try { markNativeNotificationRead(token,id=item.id); rows=loadNativeNotifications(token) } catch(e:Exception) { message=e.message ?: "Could not mark notification read." } finally { busy=false } }},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK AS READ")}
-    }
-   }
-  }
+  if(rows.isEmpty())Text("No notifications in the saved account history.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(14.dp)){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(item.title.ifBlank{"Notification"},color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));if(!item.isRead)Text("NEW",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
+   if(item.message.isNotBlank())Text(item.message,color=Color(0xFFB8C2D4),fontSize=13.sp)
+   if(item.createdAt.isNotBlank())Text(item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
+   if(!item.isRead&&item.id.isNotBlank())TextButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark this notification as read.";return@launch};busy=true;try{markNativeNotificationRead(token,id=item.id);rows=loadNativeNotifications(token);saveNotificationCache(context,user,rows)}catch(e:Exception){message=e.message?:"Could not mark notification read."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK AS READ")}
+  }}}
  }
 }
+
 
 private data class StockRequestRow(val id:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val status:String)
 private data class OfflineCashierStockRequest(val localId:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val reason:String)
