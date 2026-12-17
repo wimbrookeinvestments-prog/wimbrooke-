@@ -188,7 +188,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(user!!,token!!,{activeModule=null},selectedStockItem)
   user!=null && token!=null && activeModule in listOf("Reports","Reports & Analytics") && user!!.role in listOf("manager","accountant") -> NativeReportsScreen(user!!,token!!,{activeModule=null})
-  user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
+  user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -2400,6 +2400,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
+  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
