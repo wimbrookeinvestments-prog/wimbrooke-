@@ -2525,6 +2525,16 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
  var newBranch by remember{mutableStateOf("")}
  var newRole by remember{mutableStateOf("worker")}
  var creatingStaff by remember{mutableStateOf(false)}
+ var editingStaffId by remember{mutableStateOf("")}
+ var editFullName by remember{mutableStateOf("")}
+ var editBranch by remember{mutableStateOf("")}
+ var editRole by remember{mutableStateOf("worker")}
+ var editPassword by remember{mutableStateOf("")}
+ var savingStaffEdit by remember{mutableStateOf(false)}
+ var confirmStaffAction by remember{mutableStateOf("")}
+ var confirmStaffId by remember{mutableStateOf("")}
+ var confirmStaffName by remember{mutableStateOf("")}
+ var staffActionBusy by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun cachedRows(key:String):List<JSONObject> = try {
   val a=org.json.JSONArray(offlineCachePrefs(context).getString(key,"[]")?:"[]")
@@ -2606,10 +2616,48 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
    },enabled=!creatingStaff&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(creatingStaff)"CREATING ACCOUNT…" else "CREATE STAFF ACCOUNT")}
    Divider(color=Color(0xFF334155),modifier=Modifier.padding(vertical=12.dp))
    staff.forEach{u->
+    val uid=u.optString("id")
+    val isActive=u.opt("active")?.toString() in listOf("true","1")
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
      Text(u.optString("full_name",u.optString("username")),color=Color.White,fontWeight=FontWeight.SemiBold)
      Text("@"+u.optString("username")+" · "+u.optString("role").uppercase()+" · "+u.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text((if(u.optInt("active")==1)"ACTIVE" else "INACTIVE")+" · "+u.optString("email"),color=if(u.optInt("active")==1)Color(0xFF77D6A0) else Color(0xFFFF9A9A),fontSize=11.sp)
+     Text((if(isActive)"ACTIVE" else "INACTIVE")+" · "+u.optString("email"),color=if(isActive)Color(0xFF77D6A0) else Color(0xFFFF9A9A),fontSize=11.sp)
+     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+      TextButton(onClick={editingStaffId=uid;editFullName=u.optString("full_name");editBranch=u.optString("branch");editRole=u.optString("role").ifBlank{"worker"};editPassword=""},enabled=!showingOfflineCache&&!staffActionBusy){Text("EDIT")}
+      TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction=if(isActive)"DEACTIVATE" else "ACTIVATE"},enabled=!showingOfflineCache&&!staffActionBusy){Text(if(isActive)"DEACTIVATE" else "ACTIVATE")}
+      TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction="DELETE"},enabled=!showingOfflineCache&&!staffActionBusy){Text("PERMANENT DELETE",color=Color(0xFFFF9A9A))}
+     }
+     if(editingStaffId==uid){
+      Divider(color=Color(0xFF334155))
+      Text("EDIT STAFF ACCOUNT",color=Color.White,fontWeight=FontWeight.Bold)
+      OutlinedTextField(value=editFullName,onValueChange={editFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(value=editBranch,onValueChange={editBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
+      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+       listOf("worker","manager","accountant","admin").forEach{r->OutlinedButton(onClick={editRole=r},enabled=!savingStaffEdit){Text(if(editRole==r)"✓ "+r.uppercase() else r.uppercase())}}
+      }
+      OutlinedTextField(value=editPassword,onValueChange={editPassword=it.take(4096)},label={Text("New password (leave blank to keep current)")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       OutlinedButton(onClick={editingStaffId=""},enabled=!savingStaffEdit){Text("CANCEL")}
+       Button(onClick={
+        val full=editFullName.trim();val branch=editBranch.trim()
+        if(full.length !in 2..100)message="Full name must be 2–100 characters."
+        else if(branch.isBlank())message="Assigned branch is required."
+        else if(!hasValidatedNetwork(context))message="OFFLINE: staff changes require the production server."
+        else scope.launch {
+         savingStaffEdit=true;message=""
+         try{
+          val payload=JSONObject().put("fullName",full).put("branch",branch).put("role",editRole)
+          if(editPassword.isNotEmpty())payload.put("password",editPassword)
+          val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff/"+java.net.URLEncoder.encode(uid,"UTF-8")).header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+          withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+          editingStaffId="";editPassword="";message="Staff account updated by the server.";refresh()
+         }catch(e:ApiHttpException){message=if(e.statusCode==409)"The server blocked this change to protect the last active administrator." else e.message?:"The server rejected the staff update."}
+         catch(e:Exception){message=e.message?:"Could not confirm the staff update. Refresh before retrying."}
+         finally{savingStaffEdit=false}
+        }
+       },enabled=!savingStaffEdit&&hasValidatedNetwork(context)){Text(if(savingStaffEdit)"SAVING…" else "SAVE CHANGES")}
+      }
+     }
     }
     Divider(color=Color(0xFF334155))
    }
@@ -2625,6 +2673,31 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
     Divider(color=Color(0xFF334155))
    }
   }
+ }
+ if(confirmStaffAction.isNotBlank()){
+  val action=confirmStaffAction
+  AlertDialog(
+   onDismissRequest={if(!staffActionBusy)confirmStaffAction=""},
+   title={Text(if(action=="DELETE")"Permanently delete staff account?" else if(action=="DEACTIVATE")"Deactivate staff account?" else "Activate staff account?")},
+   text={Text(if(action=="DELETE")"This permanently removes "+confirmStaffName+"'s login and sessions. Financial transactions and audit history are retained. This cannot be undone." else if(action=="DEACTIVATE")"This disables "+confirmStaffName+"'s login and revokes their sessions." else "This reactivates "+confirmStaffName+"'s account.")},
+   confirmButton={TextButton(enabled=!staffActionBusy,onClick={
+    val idToChange=confirmStaffId
+    scope.launch {
+     staffActionBusy=true
+     try{
+      if(!hasValidatedNetwork(context))throw IllegalStateException("OFFLINE: staff account changes require the production server.")
+      val req=if(action=="DELETE") Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff/"+java.net.URLEncoder.encode(idToChange,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+       else Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff/"+java.net.URLEncoder.encode(idToChange,"UTF-8")).header("Authorization","Bearer "+token).put(JSONObject().put("active",action=="ACTIVATE").toString().toRequestBody(jsonType)).build()
+      withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      confirmStaffAction="";message=if(action=="DELETE")"Staff account permanently deleted by the server. Historical records are retained." else if(action=="DEACTIVATE")"Staff account deactivated; server sessions revoked." else "Staff account activated by the server."
+      refresh()
+     }catch(e:ApiHttpException){message=if(e.statusCode==409)"The server blocked this action: you cannot remove or deactivate yourself or the last active administrator." else e.message?:"The server rejected the staff action."}
+     catch(e:Exception){message=e.message?:"Could not confirm the staff action. Refresh the register before retrying."}
+     finally{staffActionBusy=false}
+    }
+   }){Text(if(staffActionBusy)"PLEASE WAIT…" else if(action=="DELETE")"PERMANENTLY DELETE" else "CONFIRM")}},
+   dismissButton={TextButton(enabled=!staffActionBusy,onClick={confirmStaffAction=""}){Text("CANCEL")}}
+  )
  }
 }
 
