@@ -311,3 +311,6 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Virtual payment balances:** Restored the branch wallet display in POS for Cash, EcoCash, Bank / Swipe and Direct Deposit, in both USD and ZiG. The values come from the Worker-projected branch wallet balances and are included in the encrypted offline branch snapshot; offline display is labelled as last saved rather than live.
+
+
+- **Offline payment verification requests:** The pending-payment list is now cached in encrypted app storage for offline review. Managers/admins can enter a transaction reference and queue the verification request while offline. The UI clearly labels it **QUEUED OFFLINE — NOT VERIFIED** and explicitly states that no balance changes until the Worker confirms it. A network-constrained WorkManager task checks the current pending list before posting the reference, so a timeout after a successful server update does not double-credit the virtual balance. Invalid requests remain queued with an error for review.
