@@ -2715,6 +2715,53 @@ private fun savePayrollPending(context:android.content.Context,branch:String,pen
  offlineCachePrefs(context).edit().putString(payrollPendingKey(branch),pending.toString()).apply()
 }
 
+
+private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String){
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+branch.trim().lowercase(),ExistingWorkPolicy.KEEP,work)
+}
+class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
+ override suspend fun doWork():Result{
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
+  if(staff.role!="admin"||staff.branch.isBlank())return Result.success()
+  val branch=staff.branch
+  val queue=readPayrollPending(applicationContext,branch)
+  if(queue.length()==0)return Result.success()
+  val retained=org.json.JSONArray()
+  for(i in 0 until queue.length()){
+   val draft=queue.optJSONObject(i)?:continue
+   if(draft.optString("status")=="CONFLICT"){retained.put(draft);continue}
+   try{
+    val id=draft.optString("employeeId")
+    val baseline=draft.optJSONObject("baseline")?:throw IOException("Missing payroll baseline")
+    val proposed=draft.optJSONObject("proposed")?:throw IOException("Missing proposed payroll data")
+    val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+    val state=latest.optJSONObject("state")?:throw IOException("Branch state unavailable")
+    if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch")
+    val employees=state.optJSONArray("employees")?:org.json.JSONArray()
+    val index=(0 until employees.length()).firstOrNull{employees.optJSONObject(it)?.optString("id")==id}?:throw IOException("Employee no longer exists on server")
+    val current=employees.getJSONObject(index)
+    val changed=payrollEditableFields.any{field->current.optString(field,"")!=baseline.optString(field,"")}
+    if(changed){draft.put("status","CONFLICT").put("conflictReason","Server payroll changed after this offline edit was created.");retained.put(draft);continue}
+    payrollEditableFields.forEach{field->if(proposed.has(field))current.put(field,proposed.get(field))else current.remove(field)}
+    val body=JSONObject().put("state",state).put("expectedUpdatedAt",latest.optString("updatedAt")).toString().toRequestBody(jsonType)
+    val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body).build()
+    withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   }catch(e:ApiHttpException){
+    if(e.statusCode==409){draft.put("status","CONFLICT").put("conflictReason","Server revision changed. Refresh and review this payroll edit.");retained.put(draft)}
+    else if(e.statusCode in 400..499 && e.statusCode !in listOf(408,429)){draft.put("status","REVIEW").put("lastError",e.message?: "Server rejected the edit.");retained.put(draft)}
+    else {retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};savePayrollPending(applicationContext,branch,retained);return Result.retry()}
+   }catch(e:Exception){retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};savePayrollPending(applicationContext,branch,retained);return Result.retry()}
+  }
+  savePayrollPending(applicationContext,branch,retained)
+  return if(retained.length()==0)Result.success() else Result.success()
+ }
+}
+
 private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
  OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
 }
@@ -2818,7 +2865,7 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
    val existing=(0 until queue.length()).firstOrNull{queue.optJSONObject(it)?.optString("employeeId")==id}
    val draft=JSONObject().put("employeeId",id).put("baseline",original).put("proposed",proposed).put("status","PENDING_SYNC").put("createdAt",System.currentTimeMillis())
    if(existing!=null)queue.put(existing,draft) else queue.put(draft)
-   savePayrollPending(context,branch,queue);pendingCount=queue.length();selectedId=null
+   savePayrollPending(context,branch,queue);pendingCount=queue.length();enqueuePayrollDraftSync(context,branch);selectedId=null
    message="Saved securely on this device · PENDING SYNC. Not yet saved to the server."
    return
   }
