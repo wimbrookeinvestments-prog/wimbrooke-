@@ -1960,7 +1960,8 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
 }
 
 
-private data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean)
+private data class NativeReportPayment(val mode:String,val amount:Double)
+data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList())
 
 private fun reportCacheKey(user:StaffUser)="reports-state:"+user.id+":"+user.branch.trim().lowercase()
 private fun cacheReportState(context:android.content.Context,user:StaffUser,raw:String) {
@@ -1977,15 +1978,19 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
  request(req) { raw ->
   val root=JSONObject(raw).optJSONObject("state") ?: throw IOException("The production report data is unavailable.")
   val sales=root.optJSONArray("sales") ?: org.json.JSONArray()
+  val branchSales=org.json.JSONArray()
   val result=(0 until sales.length()).mapNotNull { i ->
    val o=sales.optJSONObject(i) ?: return@mapNotNull null
    val branch=o.optString("branch")
    if(branch!=user.branch) return@mapNotNull null
+   branchSales.put(o)
    val status=o.optString("status","").uppercase()
    val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
-   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total",0.0),status,voided)
+   val paymentsJson=o.optJSONArray("payments") ?: org.json.JSONArray()
+   val payments=(0 until paymentsJson.length()).mapNotNull { pIndex -> paymentsJson.optJSONObject(pIndex)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } }
+   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
   }
-  val branchOnly=JSONObject().put("state",JSONObject().put("sales",org.json.JSONArray().also { a -> result.forEach { sale -> a.put(JSONObject().put("id",sale.id).put("date",sale.date).put("branch",sale.branch).put("customer",sale.customer).put("currency",sale.currency).put("total",sale.total).put("status",sale.status).put("voided",sale.voided)) } }))
+  val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().put(user.branch)))
   cacheReportState(context,user,branchOnly.toString())
   result
  }
@@ -2022,7 +2027,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
      val b=o.optString("branch")
      if(b!=user.branch) null else {
       val status=o.optString("status","").uppercase()
-      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED")
+      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED",o.optDouble("exchangeRate",1.0),(0 until (o.optJSONArray("payments")?.length() ?: 0)).mapNotNull { pi -> o.optJSONArray("payments")?.optJSONObject(pi)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } })
      }
     } }
     offline=true
