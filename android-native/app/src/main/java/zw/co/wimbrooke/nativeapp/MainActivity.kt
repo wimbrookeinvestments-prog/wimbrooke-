@@ -116,14 +116,21 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   if(saved!=null) try {
    val restored=if(hasValidatedNetwork(appContext)) {
     try { withContext(Dispatchers.IO){getCurrentUser(saved)}.also{cacheStaffUser(appContext,it)} }
-    catch(e:Exception) { readCachedStaffUser(appContext) ?: throw e }
+    catch(e:Exception) {
+     if(e is ApiHttpException && e.statusCode in listOf(401,403)) throw e
+     readCachedStaffUser(appContext) ?: throw e
+    }
    } else readCachedStaffUser(appContext) ?: throw IOException("No saved sign-in profile is available offline. Connect once and sign in.")
    token=saved; user=restored
    prepareWorkspace(saved,restored)
   } catch(e:Exception) {
-   withContext(Dispatchers.IO){clearToken()}
-   token=null; user=null
-   message=e.message ?: "Session expired. Please sign in again."
+   if(e is ApiHttpException && e.statusCode in listOf(401,403)) {
+    withContext(Dispatchers.IO){clearToken()}
+    token=null; user=null
+    message="Your session has expired. Please sign in again."
+   } else {
+    message=e.message ?: "Could not restore the saved workspace. Connect and try again."
+   }
   }
   loading=false
  }
@@ -253,12 +260,13 @@ private fun parseUser(o:JSONObject)=StaffUser(
  o.optString("fullName",o.optString("full_name")),o.optString("role").lowercase(),
  o.optString("title"),o.optString("branch")
 )
+private class ApiHttpException(val statusCode:Int,message:String):IOException(message)
 private fun <T> request(req:Request,parse:(String)->T):T {
  http.newCall(req).execute().use { res ->
   val body=res.body?.string().orEmpty()
   if(!res.isSuccessful) {
    val error=try{JSONObject(body).optString("error")}catch(_:Exception){""}
-   throw IOException(if(error.isNotBlank())error else "Server request failed ("+res.code+").")
+   throw ApiHttpException(res.code,if(error.isNotBlank())error else "Server request failed ("+res.code+").")
   }
   return parse(body)
  }
