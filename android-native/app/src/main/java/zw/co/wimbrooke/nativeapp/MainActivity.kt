@@ -2158,6 +2158,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    savedAt=cached.second
    try {
     val root=JSONObject(cached.first).optJSONObject("state") ?: JSONObject()
+    company=reportCompany(root.optJSONObject("company"))
     val a=root.optJSONArray("sales") ?: org.json.JSONArray()
     rows=(0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o ->
      val b=o.optString("branch")
@@ -2172,6 +2173,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   loading=true
   try {
    rows=loadNativeReportSales(context,token,user)
+   readCachedReportState(context,user)?.first?.let { cachedRaw -> company=reportCompany(JSONObject(cachedRaw).optJSONObject("state")?.optJSONObject("company")) }
    offline=false;error=""
    savedAt=System.currentTimeMillis()
   } catch(e:Exception) {
