@@ -4198,7 +4198,7 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
    val b=root.optJSONArray("banking")?:org.json.JSONArray()
    val br=(0 until b.length()).mapNotNull{b.optJSONObject(it)}.firstOrNull{it.optString("branch")==branch}?:JSONObject()
    settings=fields.take(3).associate{it.first to row.optString(it.first)}
-   bank=fields.drop(3).associate{it.first to br.optString(it.first)}
+   bank=mapOf("accountName" to br.optString("account_name"),"bankName" to br.optString("bank_name"),"usdBankName" to br.optString("usd_bank_name"),"zigBankName" to br.optString("zig_bank_name"),"usdAccount" to br.optString("usd_account"),"zwgAccount" to br.optString("zwg_account"),"branchCode" to br.optString("branch_code"))
    message="Loaded official document and banking details for "+branch+"."
   }catch(e:Exception){message=e.message?:"Could not load document settings."}finally{busy=false}}
  }
