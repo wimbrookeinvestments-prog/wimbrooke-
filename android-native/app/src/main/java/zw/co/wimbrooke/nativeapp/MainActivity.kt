@@ -1209,6 +1209,25 @@ private suspend fun loadBusinessDocuments(token:String,branch:String):List<Nativ
   }
  }
 }
+private data class NativeDocumentPendingAction(val action:String,val id:String,val number:String)
+private fun documentRegisterKey(user:StaffUser)="register:${user.id}:${user.branch}"
+private fun documentActionsKey(user:StaffUser)="pending-actions:${user.id}:${user.branch}"
+private fun readCachedDocumentRegister(context:android.content.Context,user:StaffUser):List<NativeBusinessDocument>{
+ val raw=documentPreferences(context).getString(documentRegisterKey(user),"[]")?: "[]";val a=try{org.json.JSONArray(raw)}catch(_:Exception){org.json.JSONArray()}
+ return (0 until a.length()).mapNotNull{i->try{val o=a.getJSONObject(i);NativeBusinessDocument(o.getString("id"),o.getString("number"),o.getString("type"),o.getString("status"),o.getString("customer"),o.getString("issueDate"),o.getString("dueDate"),o.getString("currency"),o.getDouble("total"),o.optString("convertedTo"),o.optString("branch"))}catch(_:Exception){null}}
+}
+private fun cacheDocumentRegister(context:android.content.Context,user:StaffUser,rows:List<NativeBusinessDocument>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("number",x.number).put("type",x.type).put("status",x.status).put("customer",x.customer).put("issueDate",x.issueDate).put("dueDate",x.dueDate).put("currency",x.currency).put("total",x.total).put("convertedTo",x.convertedTo).put("branch",x.branch))}
+ documentPreferences(context).edit().putString(documentRegisterKey(user),a.toString()).apply()
+}
+private fun readPendingDocumentActions(context:android.content.Context,user:StaffUser):List<NativeDocumentPendingAction>{
+ val a=try{org.json.JSONArray(documentPreferences(context).getString(documentActionsKey(user),"[]")?:"[]")}catch(_:Exception){org.json.JSONArray()}
+ return (0 until a.length()).mapNotNull{i->try{val o=a.getJSONObject(i);NativeDocumentPendingAction(o.getString("action"),o.getString("id"),o.optString("number"))}catch(_:Exception){null}}
+}
+private fun writePendingDocumentActions(context:android.content.Context,user:StaffUser,rows:List<NativeDocumentPendingAction>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("action",x.action).put("id",x.id).put("number",x.number))}
+ documentPreferences(context).edit().putString(documentActionsKey(user),a.toString()).apply()
+}
 private suspend fun convertNativeBusinessQuote(token:String,id:String):NativeBusinessDocument = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents/"+java.net.URLEncoder.encode(id,"UTF-8")+"/convert").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
  request(req){raw->val root=JSONObject(raw);val o=root.optJSONObject("document")?:root;val payload=o.optJSONObject("payload")?:o
@@ -1244,12 +1263,34 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var documents by remember { mutableStateOf<List<NativeBusinessDocument>>(emptyList()) }
  var drafts by remember { mutableStateOf(readDocumentDrafts(context,user)) }
  var busy by remember { mutableStateOf(false) };var showForm by remember { mutableStateOf(false) }
- var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) };var pendingDelete by remember { mutableStateOf<NativeBusinessDocument?>(null) }
+ var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) };var pendingDelete by remember { mutableStateOf<NativeBusinessDocument?>(null) };var pendingActions by remember { mutableStateOf(readPendingDocumentActions(context,user)) }
  var type by remember { mutableStateOf("QUOTE") };var customer by remember { mutableStateOf("") }
  var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())) };var dueDate by remember { mutableStateOf(issueDate) }
  var currency by remember { mutableStateOf("USD") };var lines by remember { mutableStateOf(listOf(NativeDocumentLine("","1".toDouble(),"each",0.0))) };var discount by remember { mutableStateOf("0.00") }
  var message by remember { mutableStateOf("Documents are branch-scoped. Offline documents remain local drafts until submitted online.") }
- fun refresh(){scope.launch{busy=true;try{documents=loadBusinessDocuments(token,user.branch);message="Document register refreshed from the server."}catch(e:Exception){message=e.message?:"Could not load the document register."}finally{busy=false}}}
+ fun refresh(){scope.launch{busy=true;try{
+ if(!hasValidatedNetwork(context)){documents=readCachedDocumentRegister(context,user);pendingActions=readPendingDocumentActions(context,user);message="OFFLINE: showing the last saved register. New drafts and action requests are stored securely on this device.";return@launch}
+ var latest=loadBusinessDocuments(token,user.branch)
+ val remaining=mutableListOf<NativeDocumentPendingAction>()
+ for(action in readPendingDocumentActions(context,user)){
+  try{
+   if(action.action=="DELETE"){removeNativeBusinessDocument(token,action.id)}
+   else if(action.action=="CONVERT"){
+    val source=latest.firstOrNull{it.id==action.id}
+    if(source?.convertedTo.isNullOrBlank() && source!=null)convertNativeBusinessQuote(token,action.id)
+   }
+  }catch(e:Exception){
+   val verified=try{loadBusinessDocuments(token,user.branch)}catch(_:Exception){latest}
+   val present=verified.any{it.id==action.id}
+   val completed=if(action.action=="DELETE")!present else verified.firstOrNull{it.id==action.id}?.convertedTo?.isNotBlank()==true
+   if(!completed)remaining.add(action)
+   latest=verified
+  }
+ }
+ pendingActions=remaining;writePendingDocumentActions(context,user,remaining)
+ latest=loadBusinessDocuments(token,user.branch);documents=latest;cacheDocumentRegister(context,user,latest)
+ message=if(remaining.isEmpty())"Document register synchronized. All queued actions were checked." else "${remaining.size} document action(s) still need server confirmation."
+ }catch(e:Exception){documents=readCachedDocumentRegister(context,user);message="Showing saved register. Sync when internet returns. "+(e.message?:"") }finally{busy=false}}}
  LaunchedEffect(token,user.branch){refresh()}
  val subtotal=lines.sumOf{it.quantity*it.unitPrice};val discountValue=discount.toDoubleOrNull()?:0.0
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
@@ -1258,7 +1299,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
    Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
    if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
-   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank())Button(onClick={scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
+   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
    Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
    if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
    drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
@@ -1283,7 +1324,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
   }
  }
- if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text("This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};message="Document "+target.number+" was removed."}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text("REMOVE")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
+ if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text("This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{if(hasValidatedNetwork(context)){removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};cacheDocumentRegister(context,user,documents);message="Document "+target.number+" was removed by the server."}else{val next=pendingActions+NativeDocumentPendingAction("DELETE",target.id,target.number);pendingActions=next;writePendingDocumentActions(context,user,next);message="REMOVAL QUEUED — PENDING SYNC. The document remains on the server until confirmed online."}}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text("REMOVE")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
 
 }
 
