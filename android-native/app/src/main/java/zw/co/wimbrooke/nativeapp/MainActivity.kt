@@ -51,6 +51,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 private val Ink = Color(0xFF090D16)
 private val Card = Color(0xFF101827)
@@ -1997,6 +2000,48 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
 }
 
 
+private fun xlsxEscape(value:String):String = value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+private fun xlsxColumn(index:Int):String {
+ var n=index+1;var out=""
+ while(n>0){val r=(n-1)%26;out=('A'.code+r).toChar()+out;n=(n-1)/26}
+ return out
+}
+private fun buildNativeXlsx(sheets:List<Pair<String,List<List<Any?>>>>):ByteArray {
+ val out=ByteArrayOutputStream()
+ ZipOutputStream(out).use { zip ->
+  fun entry(path:String,content:String){zip.putNextEntry(ZipEntry(path));zip.write(content.toByteArray(Charsets.UTF_8));zip.closeEntry()}
+  val types=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
+  sheets.indices.forEach{types.append("<Override PartName=\"/xl/worksheets/sheet${it+1}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")}
+  types.append("</Types>")
+  entry("[Content_Types].xml",types.toString())
+  entry("_rels/.rels","""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
+  val wb=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""")
+  sheets.forEachIndexed{index,sheet->wb.append("<sheet name=\"${xlsxEscape(sheet.first.take(31))}\" sheetId=\"${index+1}\" r:id=\"rId${index+1}\"/>")}
+  wb.append("</sheets></workbook>");entry("xl/workbook.xml",wb.toString())
+  val rel=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
+  sheets.indices.forEach{rel.append("<Relationship Id=\"rId${it+1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet${it+1}.xml\"/>")}
+  rel.append("</Relationships>");entry("xl/_rels/workbook.xml.rels",rel.toString())
+  sheets.forEachIndexed{sheetIndex,sheet->
+   val xml=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+   sheet.second.forEachIndexed{rowIndex,row->
+    xml.append("<row r=\"${rowIndex+1}\">")
+    row.forEachIndexed{colIndex,value->
+     val ref=xlsxColumn(colIndex)+(rowIndex+1)
+     when(value){
+      null->xml.append("<c r=\"$ref\" t=\"inlineStr\"><is><t></t></is></c>")
+      is Number->xml.append("<c r=\"$ref\"><v>$value</v></c>")
+      else->xml.append("<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xlsxEscape(value.toString())}</t></is></c>")
+     }
+    }
+    xml.append("</row>")
+   }
+   xml.append("</sheetData></worksheet>")
+   entry("xl/worksheets/sheet${sheetIndex+1}.xml",xml.toString())
+  }
+ }
+ return out.toByteArray()
+}
+
 @Composable
 private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val context=LocalContext.current
@@ -2008,6 +2053,13 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var offline by remember { mutableStateOf(false) }
  var savedAt by remember { mutableStateOf(0L) }
  var reloadKey by remember { mutableStateOf(0) }
+ var pendingExcel by remember { mutableStateOf<ByteArray?>(null) }
+ var exportMessage by remember { mutableStateOf("") }
+ val excelLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+  val bytes=pendingExcel
+  if(uri!=null&&bytes!=null) try { context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)} ?: throw IOException("Could not open the selected file.");exportMessage="Excel report saved." } catch(e:Exception){exportMessage=e.message ?: "Could not save Excel report."}
+  pendingExcel=null
+ }
  fun chooseDate(current:String,onSelected:(String)->Unit) {
   val calendar=java.util.Calendar.getInstance()
   if(current.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) try {
@@ -2089,6 +2141,30 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
   }
   Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedButton(enabled=filtered.isNotEmpty()&&!loading,onClick={
+    val daily=filtered.groupBy{it.date.take(10)}.toSortedMap()
+    val salesRows=mutableListOf<List<Any?>>()
+    salesRows.add(listOf("Receipt_No","Date","Branch","Customer","Status","Currency","Exchange_Rate","Total","Payments"))
+    filtered.forEach{sale->salesRows.add(listOf(sale.id,sale.date,sale.branch,sale.customer,sale.status,sale.currency,sale.exchangeRate,sale.total,sale.payments.joinToString("; "){it.mode+": "+it.amount}))}
+    val dailyRows=mutableListOf<List<Any?>>()
+    dailyRows.add(listOf("Date","Transactions","Total","USDTransactions","ZiGTransactions","USDTotal","ZiGTotal","CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT"))
+    daily.forEach{(day,list)->
+     val usdList=list.filter{it.currency!="ZiG"};val zigList=list.filter{it.currency=="ZiG"}
+     val paymentTotals=list.flatMap{it.payments}.groupBy{it.mode.uppercase()}.mapValues{entry->entry.value.sumOf{it.amount}}
+     dailyRows.add(listOf(day,list.size,list.sumOf{it.total},usdList.size,zigList.size,usdList.sumOf{it.total},zigList.sumOf{it.total},paymentTotals["CASH"]?:0.0,paymentTotals["ECOCASH"]?:0.0,paymentTotals["BANK / SWIPE"]?:0.0,paymentTotals["DIRECT DEPOSIT"]?:0.0,paymentTotals["CREDIT"]?:0.0))
+    }
+    val customers=filtered.groupBy{Triple(it.customer.ifBlank{"Walk-in Customer"},it.branch,it.currency.ifBlank{"USD"})}
+    val customerRows=mutableListOf<List<Any?>>();customerRows.add(listOf("Customer","Branch","Currency","Transactions","Sales_Total"))
+    customers.forEach{(key,list)->customerRows.add(listOf(key.first,key.second,key.third,list.size,list.sumOf{it.total}))}
+    val inventory=readCachedPosSnapshot(context,user.branch)?.items.orEmpty()
+    val inventoryRows=mutableListOf<List<Any?>>();inventoryRows.add(listOf("Item_ID","Item","Type","Unit","Price","Branch_Stock","Minimum_Stock","Branch"))
+    inventory.forEach{item->inventoryRows.add(listOf(item.id,item.name,item.type,item.uom,item.price,item.stock,item.minStock,user.branch))}
+    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows))
+    excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
+   },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
+  }
+  if(exportMessage.isNotBlank()) Text(exportMessage,color=Color(0xFF8BD5A5),fontSize=11.sp)
   filtered.sortedByDescending{it.date}.forEach { sale ->
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
     Column(Modifier.padding(12.dp)) {
