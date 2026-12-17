@@ -186,6 +186,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule in listOf("Customer Database","Supplier Database") && user!!.role=="admin" -> NativeCustomerSupplierDatabaseScreen(token!!,posSnapshot!!.branch,activeModule!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,!hasValidatedNetwork(appContext),{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
@@ -2772,6 +2773,100 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
 
 private fun readPosSnapshotSavedAt(context:android.content.Context,branch:String):Long {
  return try { val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null); if(raw.isNullOrBlank()) 0L else JSONObject(raw).optLong("_savedAt",0L) } catch(_:Exception) { 0L }
+}
+
+
+@Composable
+private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,section:String,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ val scope=rememberCoroutineScope()
+ var records by remember(section,branch){mutableStateOf<List<JSONObject>>(emptyList())}
+ var sales by remember(section,branch){mutableStateOf<List<JSONObject>>(emptyList())}
+ var search by remember{mutableStateOf("")}
+ var loading by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ val cacheKey=if(section=="Customer Database") "admin-customer-database:"+branch.trim().lowercase() else "admin-supplier-database"
+ fun restoreCache():Boolean {
+  return try {
+   val raw=offlineCachePrefs(context).getString(cacheKey,null) ?: return false
+   val root=JSONObject(raw);val a=root.optJSONArray("records")?:org.json.JSONArray()
+   records=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+   val sa=root.optJSONArray("sales")?:org.json.JSONArray()
+   sales=(0 until sa.length()).mapNotNull{sa.optJSONObject(it)}
+   savedAt=root.optLong("savedAt",0L);offline=true;true
+  } catch(_:Exception){false}
+ }
+ fun refresh() {
+  if(!hasValidatedNetwork(context)){if(!restoreCache())message="No saved records are available on this device yet." else message="Showing the last saved copy. It may be outdated.";return}
+  loading=true;message=""
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+  scope.launch {
+   try {
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val state=root.optJSONObject("state")?:throw IOException("The server did not return branch data.")
+    val field=if(section=="Customer Database") "customers" else "suppliers"
+    val a=state.optJSONArray(field)?:org.json.JSONArray()
+    val next=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    val saleArray=state.optJSONArray("sales")?:org.json.JSONArray()
+    val nextSales=(0 until saleArray.length()).mapNotNull{saleArray.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    records=next;sales=nextSales
+    val saved=System.currentTimeMillis();savedAt=saved;offline=false
+    val recordArray=org.json.JSONArray();next.forEach{recordArray.put(it)}
+    val salesJson=org.json.JSONArray();nextSales.forEach{salesJson.put(it)}
+    offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("records",recordArray).put("sales",salesJson).put("savedAt",saved).put("branch",branch).toString()).apply()
+    message="Loaded "+next.size+" records from the server."
+   } catch(e:Exception) {
+    if(restoreCache())message="Could not refresh. Showing the last saved copy; figures may be outdated."
+    else message=e.message ?: "Could not load database records."
+   } finally {loading=false}
+  }
+ }
+ LaunchedEffect(section,branch){refresh()}
+ val filtered=records.filter { r ->
+  val haystack=listOf("name","id","phone","email","contact","address").joinToString(" "){r.optString(it)}
+  haystack.contains(search.trim(),ignoreCase=true)
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text(section.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text(if(section=="Customer Database") "Branch: "+branch+" · Customer records are branch-specific" else "Shared supplier records · Branch view: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(offline) Text(if(savedAt>0L) "OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search by name, ID, phone or email")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Text(filtered.size.toString()+" records",color=Color.White,fontWeight=FontWeight.SemiBold)
+   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+  }
+  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  filtered.forEach { r ->
+   val id=r.optString("id","—");val name=r.optString("name","Unnamed")
+   val linked=if(section=="Customer Database") sales.filter { sale ->
+    val status=sale.optString("status","").uppercase()
+    val voided=sale.optBoolean("voided")||sale.optString("voidedAt").isNotBlank()||status=="VOIDED"
+    !voided && (sale.optString("customerId")==id || sale.optString("customer").equals(name,true) || sale.optString("customerName").equals(name,true))
+   } else emptyList()
+   val total=linked.sumOf{it.optDouble("total",0.0)}
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(name,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(if(r.optBoolean("active",true)) "ACTIVE" else "INACTIVE",color=if(r.optBoolean("active",true)) Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text("ID: "+id,color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(section=="Customer Database") {
+      listOf("phone" to "Phone","email" to "Email","address" to "Address").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
+      Text("Balance: "+r.optString("balance","0")+" · Non-voided sales: "+linked.size+" · Sales total: "+String.format(java.util.Locale.US,"%.2f",total),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     } else {
+      listOf("contact" to "Contact","phone" to "Phone","email" to "Email","address" to "Address","catalogue" to "Catalogue").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
+      Text("Balance: "+r.optString("balance","0"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     }
+    }
+   }
+  }
+  if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  Text("Read-only on this screen. Profile changes, balances and linked sales/orders are not modified.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
 }
 
 @Composable
