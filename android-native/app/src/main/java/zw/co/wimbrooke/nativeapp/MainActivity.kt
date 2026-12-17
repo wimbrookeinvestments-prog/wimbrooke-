@@ -414,11 +414,29 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(splitMode!="NONE" && split>0.0)legs.add(splitMode to split)
      scope.launch {
       try {
-       val exactPayload=pendingSaleJson ?: buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId).also { savePendingCashierSale(context,user,it);pendingSaleJson=it }
-       acceptedReceipt=submitNativeCashierSale(token,exactPayload,requestId)
-       clearPendingCashierSale(context,user);pendingSaleJson=null
-       statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
-       cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
+       if(!hasValidatedNetwork(context)) {
+        val exactPayload=buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
+        val itemMap=snapshot.items.associateBy{it.id}
+        val payloadObject=JSONObject(exactPayload)
+        val lines=payloadObject.optJSONArray("lines")?:org.json.JSONArray()
+        for(i in 0 until lines.length()) {
+         val line=lines.optJSONObject(i)?:continue
+         val item=itemMap[line.optString("id")]?:throw IOException("An item is missing from the saved branch catalogue.")
+         line.put("name",item.name).put("uom",item.uom).put("unitPrice",item.price).put("total",Math.round(item.price*line.optDouble("qty")*100.0)/100.0)
+        }
+        val saved=payloadObject.toString()
+        offlineQueue=offlineQueue+saved
+        writeOfflineCashierQueue(context,user,offlineQueue)
+        acceptedReceipt=offlineReceiptFromPayload(saved,user,snapshot.branch)
+        statusMessage="Sale saved locally as provisional. It is not an official server receipt."
+        cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
+       } else {
+        val exactPayload=pendingSaleJson ?: buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId).also { savePendingCashierSale(context,user,it);pendingSaleJson=it }
+        acceptedReceipt=submitNativeCashierSale(token,exactPayload,requestId)
+        clearPendingCashierSale(context,user);pendingSaleJson=null
+        statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
+        cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
+       }
       } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
       finally { submitting=false }
      }
@@ -462,6 +480,31 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
      Text("CLIENT: "+r.customer,color=Color.White,fontSize=11.sp)
+     if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
+     r.lines.forEach { line ->
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+       Column(Modifier.weight(1f)) {
+        Text(line.name,color=Color.White,fontSize=11.sp)
+        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)
+       }
+       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=11.sp)
+      }
+     }
+     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
+     Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp)
+     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=10.sp) }
+     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+     Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
+     Text("Receipt printing and PDF export are not connected yet.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+    }
+   }
+  }
+ }
+}
+
+ "+r.customer,color=Color.White,fontSize=11.sp)
      if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
      Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
@@ -574,6 +617,30 @@ private fun buildCashierSalePayload(cart:List<Pair<CatalogueItem,Double>>,curren
  payments.forEach { (mode,amount) -> legs.put(JSONObject().put("mode",mode).put("amount",Math.round(amount*100.0)/100.0)) }
  return JSONObject().put("lines",lines).put("payments",legs).put("customerName",customerName.trim()).put("customerPhone",customerPhone.trim()).put("customerAddress",customerAddress.trim()).put("currency",currency).put("docType","CASH RECEIPT").put("clientRequestId",requestId).toString()
 }
+private fun offlineCashierQueuePrefs(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_offline_cashier_queue",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun offlineCashierQueueKey(user:StaffUser)="queue:"+user.id+":"+user.branch
+private fun readOfflineCashierQueue(context:android.content.Context,user:StaffUser):List<String> = try {
+ val a=org.json.JSONArray(offlineCashierQueuePrefs(context).getString(offlineCashierQueueKey(user),"[]")?:"[]")
+ (0 until a.length()).mapNotNull{a.optString(it).takeIf{v->v.isNotBlank()}}
+} catch(_:Exception){emptyList()}
+private fun writeOfflineCashierQueue(context:android.content.Context,user:StaffUser,rows:List<String>) {
+ offlineCashierQueuePrefs(context).edit().putString(offlineCashierQueueKey(user),org.json.JSONArray(rows).toString()).apply()
+}
+private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:String):NativeReceipt {
+ val o=JSONObject(payload);val lines=o.optJSONArray("lines")?:org.json.JSONArray()
+ val receiptLines=(0 until lines.length()).mapNotNull{i->lines.optJSONObject(i)?.let{line->
+  val id=line.optString("id");val qty=line.optDouble("qty",1.0)
+  NativeReceiptLine(line.optString("name","Item"),qty.toString(),line.optString("uom","each"),line.optDouble("unitPrice"),line.optDouble("total"))
+ }}
+ val legs=o.optJSONArray("payments")?:org.json.JSONArray()
+ val payments=(0 until legs.length()).mapNotNull{i->legs.optJSONObject(i)?.let{NativeReceiptPayment(it.optString("mode"),it.optDouble("amount"))}}
+ val total=payments.sumOf{it.amount}
+ return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),java.time.OffsetDateTime.now().toString(),o.optString("customerName").ifBlank{"Walk-in Customer"},branch,o.optString("currency","USD"),total,"PROVISIONAL — NOT SERVER VERIFIED",user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},1.0)
+}
+
 private fun pendingCashierSalePrefs(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
  return EncryptedSharedPreferences.create(context,"wimbrooke_pending_cashier_sales",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
