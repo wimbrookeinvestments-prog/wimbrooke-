@@ -1222,7 +1222,8 @@ class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,pa
   for(action in remaining.toList()) {
    try {
     updateManagedStockRequest(token,action.id,action.quantity,action.note,action.status)
-    remaining=remaining.filterNot{it.id==action.id}
+    val latest=pendingStockRequestUpdates(applicationContext,staff)
+    remaining=latest.filterNot{it.id==action.id && it.quantity==action.quantity && it.note==action.note && it.status==action.status}
     savePendingStockRequestUpdates(applicationContext,staff,remaining)
    } catch(e:Exception) {
     if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429))return Result.failure()
@@ -2067,7 +2068,8 @@ class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params
      register=loadBusinessDocuments(token,staff.branch)
      if(register.firstOrNull{it.id==action.id}?.convertedTo.isNullOrBlank())return Result.retry()
     }
-    pending=pending.filterNot{it.action==action.action&&it.id==action.id}
+    val latest=readPendingDocumentActions(applicationContext,staff)
+    pending=latest.filterNot{it.action==action.action&&it.id==action.id&&it.number==action.number}
     writePendingDocumentActions(applicationContext,staff,pending)
     cacheDocumentRegister(applicationContext,staff,register)
    }catch(_:Exception){return Result.retry()}
