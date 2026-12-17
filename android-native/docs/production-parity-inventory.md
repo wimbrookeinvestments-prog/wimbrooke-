@@ -356,3 +356,12 @@ Source changes are committed to `native-apk-live-production-fresh`. This was a s
 - Payroll offline drafts now carry the creating administrator ID. Automatic and manual sync only submit drafts owned by the currently authenticated administrator. Older drafts without an owner ID are retained and marked for administrator review rather than being silently submitted under a different account.
 
 These are source-level safeguards. They have not been exercised by Gradle, an emulator or a device. Offline queues remain subject to full integration and conflict-recovery testing before release.
+
+
+Additional queue integrity checks in this pass:
+
+- Payment-verification queue entries are now removed individually after confirmed completion, so newly queued references are not overwritten by an older worker snapshot.
+- Manager stock-request and document-action workers re-read their current local queues after each successful action and check again before exiting; newer edits remain queued.
+- Payroll queue sync merges the worker's retained/conflict records with changes added or edited while sync was running. A second administrator's draft for the same employee no longer replaces the first administrator's draft.
+
+No build or runtime tests have been run. These safeguards still require integration testing.
