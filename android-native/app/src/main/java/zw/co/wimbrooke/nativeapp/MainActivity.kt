@@ -1969,6 +1969,7 @@ private data class NativeReportCompany(val name:String="Wimbrooke Investments (P
 private fun reportCompany(o:JSONObject?):NativeReportCompany = NativeReportCompany(o?.optString("name").orEmpty().ifBlank{"Wimbrooke Investments (Pvt) Ltd"},o?.optString("address").orEmpty().ifBlank{"Stand 420, Commercial Hub, Bulawayo"},o?.optString("phone").orEmpty().ifBlank{"+263 29 220 4410"},o?.optString("tin").orEmpty().ifBlank{"2000873930"})
 private fun nativeReportDay(value:String):String = try {
  val v=value.trim()
+ if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return v
  val instant=if(v.matches(Regex("\\d{10,13}"))) {
   val n=v.toLong();java.time.Instant.ofEpochMilli(if(v.length==10)n*1000L else n)
  } else try { java.time.Instant.parse(v) } catch(_:Exception) { java.time.OffsetDateTime.parse(v).toInstant() }
@@ -2001,7 +2002,7 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
    val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
    val paymentsJson=o.optJSONArray("payments") ?: org.json.JSONArray()
    val payments=(0 until paymentsJson.length()).mapNotNull { pIndex -> paymentsJson.optJSONObject(pIndex)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } }
-   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
+   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
   }
   val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().put(user.branch)).put("company",root.optJSONObject("company") ?: JSONObject()))
   cacheReportState(context,user,branchOnly.toString())
@@ -2101,7 +2102,7 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   y+=18f
  }
  fun money(v:Double,currency:String)=if(currency=="ZiG")"ZiG "+String.format(java.util.Locale.US,"%,.2f",v) else "$"+String.format(java.util.Locale.US,"%,.2f",v)
- fun day(v:String):String=nativeReportDay(v).ifBlank{"—"}
+ fun day(v:String):String=try { val d=nativeReportDay(v);if(d.isBlank())"—" else java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale.UK).format(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).parse(d)!!) } catch(_:Exception){"—"}
  try {
   val sorted=sales.sortedBy{it.date}
   val usd=sorted.filter{it.currency!="ZiG"};val zig=sorted.filter{it.currency=="ZiG"}
@@ -2175,7 +2176,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
      val b=o.optString("branch")
      if(b!=user.branch) null else {
       val status=o.optString("status","").uppercase()
-      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD"),o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED",o.optDouble("exchangeRate",1.0),(0 until (o.optJSONArray("payments")?.length() ?: 0)).mapNotNull { pi -> o.optJSONArray("payments")?.optJSONObject(pi)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } })
+      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED",o.optDouble("exchangeRate",1.0),(0 until (o.optJSONArray("payments")?.length() ?: 0)).mapNotNull { pi -> o.optJSONArray("payments")?.optJSONObject(pi)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } })
      }
     } }
     offline=true
