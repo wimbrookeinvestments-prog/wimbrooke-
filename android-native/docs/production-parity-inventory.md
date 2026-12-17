@@ -291,3 +291,10 @@ The following source changes were committed to the native development branch and
 - **Validation:** No Gradle build, APK build, GitHub Actions run, emulator/device test, physical printer test or live business transaction has been run. The changes are source commits only and are not yet release-certified.
 
 The receipt PDF additions are additive to the existing receipt layout; the existing original logo resource remains unchanged. The live website, Cloudflare Worker, production D1 records, balances, users and deployments remain untouched.
+
+
+- **Thermal receipt calibration:** Administrator POS now has a dedicated confirmation-protected calibration print. It prints a clearly marked test receipt using the currently selected 58mm / 80mm / 110mm / A4 receipt layout through the connected Bluetooth/USB ESC/POS printer. It creates no sale, receipt record, wallet movement or accounting entry. Actual paper alignment remains untested until a physical printer is connected.
+- **Role navigation reconciliation:** Restored Payment Verification and Document Settings to the Administrator workspace menu and exposed Orders & Vouchers to Managers. Manager purchase receiving remains restricted to the manager's assigned branch; manager voucher authorisation controls remain hidden.
+- **Supplier authorisation payment method:** Administrators can change a pending voucher's payment method before authorising it. The update uses a fresh server state, expected revision and baseline state; supported methods match the Worker allow-list.
+
+The prior “Still outstanding / not verified” bullets above are historical audit notes and are superseded by these dated implementation updates where applicable. Firebase push registration remains blocked on missing Android Firebase project configuration. Complete catalogue/POS/document/role/offline parity and physical printer verification remain open.
