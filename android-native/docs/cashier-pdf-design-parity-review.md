@@ -31,3 +31,14 @@ The native Android PDF currently uses A4 and retains the company heading, period
 6. Compare generated native PDFs against the original layout before claiming visual parity.
 
 No production files, records, endpoints or live services are changed by this review. No APK build or device test has been run.
+
+## Receipt PDF parity finding
+
+The original production receipt PDF uses branch-specific receipt settings and supports 58mm, 80mm, 110mm and A4 paper (defaulting to 80mm when no valid setting exists). It prints the Wimbrooke logo, configured company name/address/phone/cell/TIN, receipt/date/cashier/client/payment details, item rows, total, amount paid and credit balance due, with serrated receipt edges in the preview. The current native receipt PDF is hard-coded to A4, uses a simplified header, and does not yet reproduce the configured thermal widths, branch receipt settings, payment-history settlement/credit balance details, or serrated paper treatment. The native receipt must not be described as design-identical until those differences are resolved and compared. Preserve the existing native provisional-offline warning and do not imply an offline receipt is server verified.
+
+## Next parity tasks
+
+7. Implement branch-scoped receipt paper settings with production options (58mm, 80mm, 110mm, A4) and the production default.
+8. Adapt native receipt PDF page dimensions, typography and item columns to the selected paper width.
+9. Match the production receipt header, logo sizing, contact/TIN fields, payment and amount-paid/credit-balance calculations, and receipt edge treatment where applicable to PDF output.
+10. Compare actual rendered PDFs for each paper width against production before declaring receipt PDF parity.
