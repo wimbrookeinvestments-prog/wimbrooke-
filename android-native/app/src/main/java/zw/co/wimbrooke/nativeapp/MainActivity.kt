@@ -1570,7 +1570,7 @@ private fun parseNativeTransfers(raw:String):List<NativeTransfer> {
  }
 }
 
-private data class OfflineBranchTransferDraft(val localId:String,val fromBranch:String,val toBranch:String,val createdAt:String,val lines:List<NativeTransferLine>)
+private data class OfflineBranchTransferDraft(val localId:String,val fromBranch:String,val toBranch:String,val createdAt:String,val lines:List<NativeTransferLine>,val status:String="PENDING_LOCAL")
 private fun offlineTransferPreferences(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
  return EncryptedSharedPreferences.create(context,"wimbrooke_offline_transfers",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
@@ -1581,12 +1581,12 @@ private fun readOfflineTransferDrafts(context:android.content.Context,user:Staff
  (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->
   val ls=o.optJSONArray("lines")?:org.json.JSONArray()
   val lines=(0 until ls.length()).mapNotNull{j->ls.optJSONObject(j)?.let{x->NativeTransferLine(x.optString("name"),x.optString("type"),x.optString("quantity"),x.optString("unit"))}}
-  OfflineBranchTransferDraft(o.optString("localId"),o.optString("fromBranch"),o.optString("toBranch"),o.optString("createdAt"),lines)
+  OfflineBranchTransferDraft(o.optString("localId"),o.optString("fromBranch"),o.optString("toBranch"),o.optString("createdAt"),lines,o.optString("status","PENDING_LOCAL"))
  }}
 }catch(_:Exception){emptyList()}
 private fun writeOfflineTransferDrafts(context:android.content.Context,user:StaffUser,rows:List<OfflineBranchTransferDraft>){
  val a=org.json.JSONArray()
- rows.forEach{x->a.put(JSONObject().put("localId",x.localId).put("fromBranch",x.fromBranch).put("toBranch",x.toBranch).put("createdAt",x.createdAt).put("lines",org.json.JSONArray().also{ls->x.lines.forEach{line->ls.put(JSONObject().put("name",line.name).put("type",line.type).put("quantity",line.quantity).put("unit",line.unit))}}))}
+ rows.forEach{x->a.put(JSONObject().put("localId",x.localId).put("fromBranch",x.fromBranch).put("toBranch",x.toBranch).put("createdAt",x.createdAt).put("status",x.status).put("lines",org.json.JSONArray().also{ls->x.lines.forEach{line->ls.put(JSONObject().put("name",line.name).put("type",line.type).put("quantity",line.quantity).put("unit",line.unit))}}))}
  offlineTransferPreferences(context).edit().putString(offlineTransferKey(user),a.toString()).apply()
 }
 
@@ -1755,7 +1755,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
       } else scope.launch { busy=true;try {
        createNativeTransfer(token,fromBranch,toBranch,draft.map { it.first.id to it.second })
        draft=emptyList();transfers=loadNativeTransfers(token,context,user);onRefreshBranch(fromBranch);message="Transfer sent. It is awaiting receiving-branch confirmation."
-      } catch(e:Exception){message=(e.message ?: "Could not send transfer.")+" If the connection failed during submission, check the official transfer list before retrying."} finally{busy=false} }
+      } catch(e:Exception){val saved=OfflineBranchTransferDraft("local-transfer-"+java.util.UUID.randomUUID(),fromBranch,toBranch,java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),draft.map{NativeTransferLine(it.first.name,it.first.type,it.second.toString(),it.first.uom)},"CHECK_REQUIRED");offlineDrafts=offlineDrafts+saved;writeOfflineTransferDrafts(context,user,offlineDrafts);message=(e.message ?: "Could not confirm transfer submission.")+" A CHECK REQUIRED local record was saved. Verify official transfer history before retrying."} finally{busy=false} }
      },enabled=!busy&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(!hasValidatedNetwork(context))"SAVE TRANSFER DRAFT OFFLINE" else if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
      Text("Offline drafts do not reserve stock or create official transfers. Only the server can confirm and reserve stock.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
     }
@@ -1768,7 +1768,8 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
     Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
      Column(Modifier.padding(12.dp)) {
       Text(saved.fromBranch+"  →  "+saved.toBranch,color=Color.White,fontWeight=FontWeight.Bold)
-      Text(saved.createdAt+" · LOCAL DRAFT",color=Color(0xFF9EABC2),fontSize=10.sp)
+      Text(saved.createdAt+" · "+saved.status.replace('_',' '),color=if(saved.status=="CHECK_REQUIRED")Color(0xFFFFD180) else Color(0xFF9EABC2),fontSize=10.sp)
+      if(saved.status=="CHECK_REQUIRED")Text("Check the official transfer history before retrying. Do not submit this draft again until you confirm the official list.",color=Color(0xFFFFD180),fontSize=10.sp)
       saved.lines.forEach { line -> Text(line.name+" · "+line.quantity+" "+line.unit,color=Color(0xFFCBD5E1),fontSize=12.sp) }
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
        Button(onClick={
@@ -1779,8 +1780,8 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
          createNativeTransfer(token,saved.fromBranch,saved.toBranch,resolved)
          offlineDrafts=offlineDrafts.filterNot{it.localId==saved.localId};writeOfflineTransferDrafts(context,user,offlineDrafts)
          transfers=loadNativeTransfers(token,context,user);onRefreshBranch(saved.fromBranch);message="Saved transfer submitted and confirmed by the server."
-        } catch(e:Exception){message=(e.message ?: "Submission outcome is uncertain.")+" The local draft was kept. Check the official transfer list before trying again."} finally{busy=false} }
-       },enabled=!busy&&hasValidatedNetwork(context)){Text("SUBMIT SAVED DRAFT")}
+        } catch(e:Exception){offlineDrafts=offlineDrafts.map{if(it.localId==saved.localId)it.copy(status="CHECK_REQUIRED")else it};writeOfflineTransferDrafts(context,user,offlineDrafts);message=(e.message ?: "Submission outcome is uncertain.")+" The draft is now CHECK REQUIRED and cannot be resubmitted until the official transfer history is checked."} finally{busy=false} }
+       },enabled=!busy&&hasValidatedNetwork(context)&&saved.status=="PENDING_LOCAL"){Text("SUBMIT SAVED DRAFT")}
        TextButton(onClick={offlineDrafts=offlineDrafts.filterNot{it.localId==saved.localId};writeOfflineTransferDrafts(context,user,offlineDrafts);message="Local draft removed. No server record was changed."},enabled=!busy){Text("DELETE LOCAL DRAFT")}
       }
      }
