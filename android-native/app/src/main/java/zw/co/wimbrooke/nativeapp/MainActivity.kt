@@ -4282,6 +4282,22 @@ private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBa
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var deleteTarget by remember{mutableStateOf("")}
+ fun hasLinkedRecords(branchName:String):Boolean {
+  fun matches(value:Any?):Boolean=when(value){
+   is JSONObject -> {
+    if(value.optString("branch").equals(branchName,true)||value.optString("branchName").equals(branchName,true)) true
+    else {val keys=value.keys();var found=false;while(keys.hasNext()&&!found){found=matches(value.opt(keys.next()))};found}
+   }
+   is org.json.JSONArray -> (0 until value.length()).any{matches(value.opt(it))}
+   else -> false
+  }
+  val keys=state.keys()
+  while(keys.hasNext()){
+   val key=keys.next()
+   if(key !in listOf("receiptSettings","branchReceiptSettings") && matches(state.opt(key)))return true
+  }
+  return false
+ }
  fun load(){
   if(!hasValidatedNetwork(context)){message="Branch management requires an online connection. No changes can be made from cached data.";return}
   scope.launch{
@@ -4343,10 +4359,7 @@ private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBa
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Text("EXISTING BRANCHES · "+currentBranches.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
   currentBranches.forEach{b->
-   val used=(state.optJSONArray("sales")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)||
-    (state.optJSONArray("orders")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)||
-    (state.optJSONArray("vouchers")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)||
-    (state.optJSONArray("assets")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)
+   val used=hasLinkedRecords(b)
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
     Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
      Column(Modifier.weight(1f)){Text(b,color=Color.White,fontWeight=FontWeight.SemiBold);Text(if(used)"Has linked records — protected" else "No linked sales, orders, vouchers or assets",color=Color(0xFF9EABC2),fontSize=10.sp)}
@@ -4358,10 +4371,7 @@ private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBa
  if(deleteTarget.isNotBlank()){
   AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text("Delete unused branch?")},text={Text("Delete "+deleteTarget+"? This removes only the unused branch setup. At least one branch must remain.")},confirmButton={TextButton(enabled=!busy,onClick={
    val target=deleteTarget
-   val used=(state.optJSONArray("sales")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)||
-    (state.optJSONArray("orders")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)||
-    (state.optJSONArray("vouchers")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)||
-    (state.optJSONArray("assets")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)
+   val used=hasLinkedRecords(target)
    if(used||currentBranches.size<=1){message="This branch is protected or is the last remaining branch.";deleteTarget=""}
    else{
     val next=JSONObject(state.toString());val old=next.optJSONArray("branches")?:org.json.JSONArray();val filtered=org.json.JSONArray()
