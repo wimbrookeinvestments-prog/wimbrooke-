@@ -521,11 +521,12 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  }
  LaunchedEffect(acceptedReceipt?.id) {
   val current=acceptedReceipt ?: return@LaunchedEffect
-  receiptNumberEdit=readReceiptNumberOverride(context,user.id,current.id).ifBlank{current.id}
+  val savedReceiptNumber=readReceiptNumberOverride(context,user.id,current.id).ifBlank{current.id}
+  receiptNumberEdit=savedReceiptNumber
   if(autoPrintEnabled) {
    if(NativePrinterSession.connectedName()==null) statusMessage="Auto-print is enabled, but no Bluetooth/USB printer is connected. Connect a printer to print this receipt."
    else try {
-    val printReceipt=current.copy(id=receiptNumberEdit.trim().ifBlank{current.id})
+    val printReceipt=current.copy(id=savedReceiptNumber)
     printCashierReceiptToConnectedPrinter(context,printReceipt)
     statusMessage="Auto-print: receipt data sent to the connected thermal printer."
    } catch(e:Exception) { statusMessage=e.message ?: "Auto-print could not send this receipt." }
