@@ -2545,6 +2545,11 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
  var tab by remember{mutableStateOf("ORDERS")}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
+ var receiveTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var receiveQuantity by remember{mutableStateOf("")}
+ var voucherTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var voucherAction by remember{mutableStateOf("")}
+ var rejectionReason by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
  fun refresh(){
   if(!hasValidatedNetwork(context)){
@@ -2553,7 +2558,7 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
    orders=(0 until (saved?.optJSONArray("orders")?.length()?:0)).mapNotNull{saved?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
    vouchers=(0 until (saved?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{saved?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
    val stamp=saved?.optLong("savedAt",0L)?:0L
-   message=if(saved==null) "OFFLINE: no saved purchase-order or voucher records for this branch yet." else "OFFLINE · showing last saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+". These may be outdated."
+   message=if(saved==null) "OFFLINE: no saved purchase-order or voucher records for this branch yet." else "OFFLINE · showing last saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+". These may be outdated; actions require internet."
    return
   }
   if(branch.isBlank()){message="No branch is available.";return}
@@ -2564,20 +2569,33 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
     val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
     val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
     val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
-    fun rows(root:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(root)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
+    fun rows(root:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(root)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
     orders=rows("branchOrders");vouchers=rows("branchVouchers")
     saveAdminOrdersVouchersCache(context,branch,orders,vouchers)
     cached=readAdminOrdersVouchersCache(context,branch)
-    message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+". Saved securely for offline viewing."
+    message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+"."
    }catch(e:Exception){
     cached=readAdminOrdersVouchersCache(context,branch)
     if(cached!=null){
      orders=(0 until (cached?.optJSONArray("orders")?.length()?:0)).mapNotNull{cached?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
      vouchers=(0 until (cached?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{cached?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
      val stamp=cached?.optLong("savedAt",0L)?:0L
-     message=(e.message?:"Could not refresh.")+" Showing saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+"; they may be outdated."
+     message=(e.message?:"Could not refresh.")+" Showing saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+"; actions remain unavailable offline."
     }else message=e.message?:"Could not load orders and vouchers."
    }
+   finally{busy=false}
+  }
+ }
+ fun postAction(path:String,payload:JSONObject,success:String){
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before making this financial or stock change.";return}
+  scope.launch{
+   busy=true;message=""
+   try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+path).header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=success
+    refresh()
+   }catch(e:Exception){message=e.message?: "The server rejected this action."}
    finally{busy=false}
   }
  }
@@ -2585,7 +2603,7 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("ORDERS & VOUCHERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator-only · Server records · Read-only review",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Administrator-only · Review and process server records",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
    branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
@@ -2598,26 +2616,70 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(tab=="ORDERS"){
    orders.forEach{o->
+    val status=o.optString("status").uppercase()
+    val remaining=(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0)
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
      Text(o.optString("item","Purchase order"),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(o.optString("id")+" · "+o.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Unit cost: "+o.optDouble("unitCost"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(o.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Remaining: "+remaining+" · Unit cost: "+o.optDouble("unitCost"),color=Color(0xFFB8C2D4),fontSize=12.sp)
      Text("Supplier: "+o.optString("supplier")+" · "+o.optString("date"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(status=="PAID"||status=="PARTIALLY_RECEIVED"){
+      OutlinedButton(onClick={receiveTarget=o;receiveQuantity=remaining.toString()},enabled=!busy&&remaining>0&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){Text("RECEIVE GOODS")}
+     }
     }
     Divider(color=Color(0xFF334155))
    }
   } else {
    vouchers.forEach{v->
+    val status=v.optString("status").uppercase()
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
      Text(v.optString("payee","Payment voucher"),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(v.optString("id")+" · "+v.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(v.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
      Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
      Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
      if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(status=="PENDING_AUTHORIZATION"){
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=6.dp)){
+       Button(onClick={voucherTarget=v;voucherAction="AUTHORIZE"},enabled=!busy&&hasValidatedNetwork(context)){Text("AUTHORISE")}
+       OutlinedButton(onClick={voucherTarget=v;voucherAction="REJECT";rejectionReason=""},enabled=!busy&&hasValidatedNetwork(context)){Text("REJECT")}
+      }
+     }
     }
     Divider(color=Color(0xFF334155))
    }
   }
+ }
+ receiveTarget?.let{o->
+  AlertDialog(onDismissRequest={if(!busy)receiveTarget=null},title={Text("Receive purchase order goods")},text={
+   Column{
+    Text(o.optString("item")+" · Remaining "+(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0))
+    OutlinedTextField(value=receiveQuantity,onValueChange={receiveQuantity=it},label={Text("Quantity physically received")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+    Text("The server will update the branch stock and received quantity.",fontSize=12.sp)
+   }
+  },confirmButton={TextButton(enabled=!busy,onClick={
+   val qty=receiveQuantity.toDoubleOrNull()
+   val remaining=(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0)
+   if(qty==null||!qty.isFinite()||qty<=0||qty>remaining)message="Enter a quantity greater than zero and no more than the remaining quantity."
+   else{receiveTarget=null;postAction("api/admin/orders/"+java.net.URLEncoder.encode(o.optString("id"),"UTF-8")+"/receive",JSONObject().put("branch",branch).put("quantity",qty),"Goods received. The server has updated branch stock.")}
+  }){Text("CONFIRM RECEIPT")}},dismissButton={TextButton(onClick={receiveTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+ voucherTarget?.let{v->
+  AlertDialog(onDismissRequest={if(!busy){voucherTarget=null;voucherAction=""}},title={Text(if(voucherAction=="AUTHORIZE")"Authorise payment voucher" else "Reject payment request")},text={
+   Column{
+    Text(v.optString("payee")+" · "+v.optString("currency","USD")+" "+v.optDouble("amount"))
+    if(voucherAction=="AUTHORIZE")Text("The server checks the branch wallet balance, records the payment, updates a linked purchase order and creates the accounting journal.")
+    else OutlinedTextField(value=rejectionReason,onValueChange={rejectionReason=it},label={Text("Reason for rejection")},minLines=2)
+   }
+  },confirmButton={TextButton(enabled=!busy,onClick={
+   val action=voucherAction
+   if(action=="AUTHORIZE"){
+    voucherTarget=null;voucherAction=""
+    postAction("api/admin/vouchers/"+java.net.URLEncoder.encode(v.optString("id"),"UTF-8")+"/authorize",JSONObject().put("branch",branch),"Voucher authorised and payment processed by the server.")
+   }else{
+    voucherTarget=null;voucherAction=""
+    postAction("api/admin/vouchers/"+java.net.URLEncoder.encode(v.optString("id"),"UTF-8")+"/reject",JSONObject().put("branch",branch).put("reason",rejectionReason.trim()),"Payment request rejected.")
+   }
+  }){Text(if(voucherAction=="AUTHORIZE")"AUTHORISE PAYMENT" else "CONFIRM REJECTION")}},dismissButton={TextButton(onClick={voucherTarget=null;voucherAction=""},enabled=!busy){Text("CANCEL")}})
  }
 }
 
