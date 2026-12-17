@@ -307,8 +307,8 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  val width=595;val height=842;val left=42f;val right=553f
  var pageNumber=0
- var page:PdfDocument.Page
- var c:android.graphics.Canvas
+ lateinit var page:PdfDocument.Page
+ lateinit var c:android.graphics.Canvas
  var y=0f
  fun style(size:Float,bold:Boolean=false,color:Int=android.graphics.Color.rgb(25,30,40),align:Paint.Align=Paint.Align.LEFT) {
   paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=align
