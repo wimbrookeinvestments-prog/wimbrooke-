@@ -346,3 +346,13 @@ This is source/configuration verification only. No live push test, APK build, em
 - Removed the unused legacy workspace composable that displayed navigation-only placeholders. The active workspace remains the role-specific `NativeWorkspaceScreen`; if an unknown route is ever reached, its fallback now states plainly that the native screen is not mapped rather than implying a live workflow is connected.
 
 Source changes are committed to `native-apk-live-production-fresh`. This was a source-level navigation correction only; no APK build, Gradle compile, emulator/device test, production data write or deployment was performed. The remaining production-to-native parity audit is still required before release.
+
+
+## Account-bound offline queue hardening — 2026-12-17
+
+- Cashier sale sync jobs now carry the originating cashier ID and assigned branch, verify the live bearer token with the Worker-backed `/api/auth/me` identity before submitting, and compare the encrypted cached profile to the same identity. A different signed-in account cannot drain another cashier's queue.
+- Successful cashier sync removes only the matching idempotency request from the latest queue snapshot, preserving sales added while a worker is running. Permanently rejected sales remain on-device with a saved rejection reason and are not retried automatically on every later connection.
+- Payment-verification, manager stock-request and document-action workers now carry user/branch identity and verify the authenticated account before applying queued actions. The manager/document enqueue paths replace stale jobs created before this identity binding.
+- Payroll offline drafts now carry the creating administrator ID. Automatic and manual sync only submit drafts owned by the currently authenticated administrator. Older drafts without an owner ID are retained and marked for administrator review rather than being silently submitted under a different account.
+
+These are source-level safeguards. They have not been exercised by Gradle, an emulator or a device. Offline queues remain subject to full integration and conflict-recovery testing before release.
