@@ -775,6 +775,32 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
 
 private data class NativeNotificationRow(val id:String,val title:String,val message:String,val createdAt:String,val isRead:Boolean)
 
+private data class NativeTransferLine(val name:String,val type:String,val quantity:String,val unit:String)
+private data class NativeTransfer(val id:String,val fromBranch:String,val toBranch:String,val status:String,val createdBy:String,val createdAt:String,val receivedBy:String,val lines:List<NativeTransferLine>)
+private suspend fun loadNativeTransfers(token:String):List<NativeTransfer> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/branch-transfers").header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val array=JSONObject(raw).optJSONArray("transfers") ?: org.json.JSONArray()
+  (0 until array.length()).mapNotNull { i ->
+   val o=array.optJSONObject(i) ?: return@mapNotNull null
+   val lineArray=o.optJSONArray("lines") ?: org.json.JSONArray()
+   val lines=(0 until lineArray.length()).mapNotNull { j ->
+    val l=lineArray.optJSONObject(j) ?: return@mapNotNull null
+    NativeTransferLine(l.optString("name",l.optString("itemName","Item")),l.optString("type","STOCK"),l.optString("quantity","0"),l.optString("unit",l.optString("uom","each")))
+   }
+   NativeTransfer(o.optString("id"),o.optString("from_branch",o.optString("fromBranch")),o.optString("to_branch",o.optString("toBranch")),o.optString("status","IN_TRANSIT"),o.optString("created_by_name",o.optString("createdByName","Staff")),o.optString("created_at",o.optString("createdAt")),o.optString("received_by_name",o.optString("receivedByName")),lines)
+  }
+ }
+}
+private suspend fun updateNativeTransfer(token:String,id:String,action:String,reason:String="") = withContext(Dispatchers.IO) {
+ val encoded=java.net.URLEncoder.encode(id,"UTF-8")
+ val body=if(action=="reject") JSONObject().put("reason",reason) else JSONObject()
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/branch-transfers/"+encoded+"/"+action)
+  .header("Authorization","Bearer "+token).post(body.toString().toRequestBody(jsonType)).build()
+ request(req) { JSONObject(it) }
+}
+
+
 private suspend fun loadNativeNotifications(token:String):List<NativeNotificationRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/notifications?filter=all").header("Authorization","Bearer "+token).get().build()
  request(req) { raw ->
