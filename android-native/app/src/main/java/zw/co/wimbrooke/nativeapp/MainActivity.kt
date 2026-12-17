@@ -190,6 +190,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     identifier=""; password=""; message="You have signed out."; busy=false
    }
   })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Supplier Payment Request" && user!!.role=="worker" -> NativeSupplierPaymentRequestScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role=="admin" -> NativeDocumentsScreen(user!!.copy(branch=posSnapshot!!.branch),token!!,{activeModule="Administrator Dashboard"})
@@ -886,7 +887,7 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
-  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(Ink).padding(20.dp)) {
@@ -3836,6 +3837,50 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Button(onClick={save()},enabled=!busy&&branch.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
   OutlinedButton(onClick={load},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("RELOAD FROM SERVER")}
+ }
+}
+
+
+
+
+@Composable
+private fun NativeSupplierPaymentRequestScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val scope=rememberCoroutineScope()
+ var payee by remember{mutableStateOf("")}
+ var reference by remember{mutableStateOf("")}
+ var note by remember{mutableStateOf("")}
+ var amount by remember{mutableStateOf("")}
+ var currency by remember{mutableStateOf("USD")}
+ var mode by remember{mutableStateOf("CASH")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("Requests are submitted to management for authorisation. They do not make a payment or reduce a balance.") }
+ fun submit(){
+  val value=amount.toDoubleOrNull()
+  if(payee.trim().isBlank()||value==null||!value.isFinite()||value<=0){message="Enter a supplier name and a valid positive amount.";return}
+  val payload=JSONObject().put("payee",payee.trim()).put("reference",reference.trim()).put("note",note.trim()).put("amount",value).put("currency",currency).put("mode",mode)
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/worker/payment-requests").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+  busy=true
+  scope.launch{try{
+   val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val voucher=result.optJSONObject("voucher")
+   message="Request "+voucher?.optString("id").orEmpty()+" submitted to management for authorisation. No payment has been made."
+   payee="";reference="";note="";amount=""
+  }catch(e:Exception){message=e.message?:"Could not submit supplier payment request."}finally{busy=false}}
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO CASHIER WORKSPACE")}
+  Text("SUPPLIER PAYMENT REQUEST",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Submit a request for management approval. Cashiers cannot authorise or pay their own requests.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  OutlinedTextField(value=payee,onValueChange={payee=it},label={Text("Supplier / payee")},modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=reference,onValueChange={reference=it},label={Text("Purchase order / reference (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp))
+  OutlinedTextField(value=amount,onValueChange={amount=it},label={Text("Amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().padding(top=8.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){listOf("USD","ZWG").forEach{FilterChip(selected=currency==it,onClick={currency=it},label={Text(it)})}}
+  Text("PAYMENT METHOD",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("CASH","BANK / SWIPE","ECOCASH").forEach{FilterChip(selected=mode==it,onClick={mode=it},label={Text(it,fontSize=10.sp)})}}
+  OutlinedTextField(value=note,onValueChange={note=it},label={Text("Reason / note (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=2)
+  Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Button(onClick={submit},enabled=!busy&&payee.isNotBlank()&&amount.toDoubleOrNull()?.let{it.isFinite()&&it>0}==true,modifier=Modifier.fillMaxWidth()){Text(if(busy)"SUBMITTING…" else "SUBMIT FOR AUTHORISATION")}
  }
 }
 
