@@ -418,3 +418,11 @@ This reconciliation is based on source read-back only. It does not establish tha
 
 
 - **Duplicate-submission safeguards for branch transfers and cashier stock requests:** local drafts now persist a status. If an online submission or a manual retry has an uncertain outcome, the draft is marked `CHECK_REQUIRED` and its submit action is disabled. This also covers a connection failure after the server may already have created the official record. The user must inspect the official transfer/request history before removing the local note or creating a replacement. These operations remain manual; no unsafe automatic replay was added.
+
+
+## Branding and printer source recheck — 2026-12-17
+
+- The Android manifest points to `@mipmap/ic_launcher` for launcher and round icons. Adaptive icon resources use the Wimbrooke foreground artwork.
+- `Theme.Wimbrooke.Starting` uses the Wimbrooke logo vector as the Android splash icon. `MainActivity` installs the splash screen, holds it while initial session restoration/workspace setup completes, and applies a short fade/scale exit animation.
+- The native sign-in screen also visibly renders `R.drawable.wimbrooke_logo`; the logo is not missing from the current native sign-in source.
+- Thermal receipt printing is wired to the generated receipt PDF, rasterized to ESC/POS for connected Bluetooth/USB printers; Android system printing remains available. This is source-level confirmation only. No actual printer output or APK rendering has been tested.
