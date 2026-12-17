@@ -2551,7 +2551,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
    finally{busy=false}
   }
  }
- LaunchedEffect(branch){refresh()}
+ LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
