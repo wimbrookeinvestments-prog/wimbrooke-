@@ -359,7 +359,8 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
     val sale=(0 until sales.length()).mapNotNull{sales.optJSONObject(it)}.firstOrNull{it.optString("id")==item.optString("saleId")}
     val index=item.optInt("paymentIndex",-1)
     val legs=sale?.optJSONArray("payments")
-    val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==index}
+    if(sale==null || legs==null)return androidx.work.ListenableWorker.Result.retry()
+    val stillPending=(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==index}
     if(!stillPending){removeCompleted(item);continue}
     val body=JSONObject().put("paymentIndex",index).put("reference",item.optString("reference")).toString().toRequestBody(jsonType)
     val post=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications/"+java.net.URLEncoder.encode(item.optString("saleId"),"UTF-8")+"/verify").header("Authorization","Bearer "+token).post(body).build()
@@ -374,7 +375,8 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
       val sales=data.optJSONArray("sales")?:org.json.JSONArray()
       val sale=(0 until sales.length()).mapNotNull{sales.optJSONObject(it)}.firstOrNull{it.optString("id")==item.optString("saleId")}
       val legs=sale?.optJSONArray("payments")
-      val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==item.optInt("paymentIndex",-1)}
+      if(sale==null || legs==null)return androidx.work.ListenableWorker.Result.retry()
+      val stillPending=(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==item.optInt("paymentIndex",-1)}
       if(!stillPending)removeCompleted(item)
      }catch(_:Exception){return androidx.work.ListenableWorker.Result.retry()}
     }else if(e.statusCode in listOf(400,403,404)){
