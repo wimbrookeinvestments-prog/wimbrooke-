@@ -1277,7 +1277,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    if(action.action=="DELETE"){removeNativeBusinessDocument(token,action.id)}
    else if(action.action=="CONVERT"){
     val source=latest.firstOrNull{it.id==action.id}
-    if(source?.convertedTo.isNullOrBlank() && source!=null)convertNativeBusinessQuote(token,action.id)
+    if(source==null)remaining.add(action) else if(source.convertedTo.isBlank())convertNativeBusinessQuote(token,action.id)
    }
   }catch(e:Exception){
    val verified=try{loadBusinessDocuments(token,user.branch)}catch(_:Exception){latest}
@@ -1292,7 +1292,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  message=if(remaining.isEmpty())"Document register synchronized. All queued actions were checked." else "${remaining.size} document action(s) still need server confirmation."
  }catch(e:Exception){documents=readCachedDocumentRegister(context,user);message="Showing saved register. Sync when internet returns. "+(e.message?:"") }finally{busy=false}}}
  LaunchedEffect(token,user.branch){refresh()}
- LaunchedEffect(token,user.branch,pendingActions){if(pendingActions.isNotEmpty()){while(true){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)){refresh();break}}}}
+ LaunchedEffect(token,user.branch,pendingActions){while(pendingActions.isNotEmpty()){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)&&!busy)refresh()}}
  val subtotal=lines.sumOf{it.quantity*it.unitPrice};val discountValue=discount.toDoubleOrNull()?:0.0
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("QUOTATIONS & INVOICES",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
