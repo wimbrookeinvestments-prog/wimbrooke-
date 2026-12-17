@@ -193,6 +193,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role=="admin" -> NativeDocumentsScreen(user!!.copy(branch=posSnapshot!!.branch),token!!,{activeModule="Administrator Dashboard"})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Payment Verification" && user!!.role in listOf("admin","manager") -> NativePaymentVerificationScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
@@ -880,9 +881,9 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
 private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
-  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
+  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
-  "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports","Notifications")
+  "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
@@ -3684,6 +3685,99 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
    TextButton(onClick={selectedId=null}){Text("CANCEL")}
   }
   Text("Saving requires internet. The server checks the latest branch revision to prevent overwriting another device's changes. Calculated pay is not payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
+ }
+}
+
+
+
+
+@Composable
+private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val scope=rememberCoroutineScope()
+ var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+ var references by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+ var loading by remember { mutableStateOf(false) }
+ var busyKey by remember { mutableStateOf("") }
+ var message by remember { mutableStateOf("") }
+ var confirming by remember { mutableStateOf<Pair<String,Int>?>(null) }
+ fun key(id:String,index:Int)=id+":"+index
+ fun refresh() {
+  loading=true;message=""
+  val branch=if(user.role=="manager") user.branch else "ALL"
+  val url=BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+  val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  scope.launch {
+   try {
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val a=data.optJSONArray("sales")?:org.json.JSONArray()
+    rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    message=if(rows.isEmpty()) "There are no payments awaiting verification." else "Loaded "+rows.size+" receipt(s) awaiting verification."
+   } catch(e:Exception) { message=e.message ?: "Could not load pending payment verifications." }
+   finally { loading=false }
+  }
+ }
+ fun verify(id:String,index:Int) {
+  val ref=references[key(id,index)].orEmpty().trim()
+  if(ref.length<3){message="Enter a transaction reference of at least 3 characters.";return}
+  busyKey=key(id,index);message=""
+  val body=JSONObject().put("paymentIndex",index).put("reference",ref).toString().toRequestBody(jsonType)
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications/"+java.net.URLEncoder.encode(id,"UTF-8")+"/verify").header("Authorization","Bearer "+token).post(body).build()
+  scope.launch {
+   try {
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message="Payment verified successfully. The server updated the branch balance and accounting record."
+    confirming=null
+    refresh()
+   } catch(e:Exception) { message=e.message ?: "Payment verification failed." }
+   finally { busyKey="" }
+  }
+ }
+ LaunchedEffect(user.id,user.branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK")}
+  Text("PAYMENT VERIFICATION",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text(if(user.role=="manager") "Assigned branch: "+user.branch else "All branches · Administrator review",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Check the payment proof and enter its transaction reference before confirming. Only the selected payment leg is verified.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(top=8.dp,bottom=12.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Text(rows.size.toString()+" pending receipt(s)",color=Color.White,fontWeight=FontWeight.SemiBold)
+   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+  }
+  if(message.isNotBlank()) Text(message,color=if(message.contains("successfully"))Color(0xFF8ED6A5) else Color(0xFFFFC66D),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  rows.forEach { sale ->
+   val id=sale.optString("id")
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(id,color=Color.White,fontWeight=FontWeight.Bold)
+      Text("PENDING",color=Color(0xFFFFC66D),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text(sale.optString("branch")+" · "+sale.optString("customer","Walk-in Customer"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text("Cashier: "+sale.optString("cashierName")+" · "+sale.optString("date"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     val payments=sale.optJSONArray("payments")?:org.json.JSONArray()
+     (0 until payments.length()).forEach { n ->
+      val leg=payments.optJSONObject(n)?:return@forEach
+      val index=leg.optInt("paymentIndex",n)
+      val mode=leg.optString("mode")
+      val amount=leg.optDouble("amount",0.0)
+      Column(Modifier.fillMaxWidth().padding(top=10.dp)) {
+       Text(mode+" · "+sale.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",amount),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+       OutlinedTextField(value=references[key(id,index)].orEmpty(),onValueChange={v->references=references+(key(id,index) to v)},label={Text("Transaction reference")},singleLine=true,modifier=Modifier.fillMaxWidth())
+       Button(onClick={confirming=id to index},enabled=busyKey.isBlank()&&references[key(id,index)].orEmpty().trim().length>=3,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
+        Text(if(busyKey==key(id,index))"VERIFYING…" else "VERIFY THIS PAYMENT")
+       }
+      }
+     }
+    }
+   }
+  }
+  if(rows.isEmpty()&&!loading) Text("No pending electronic payments.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+ }
+ val pending=confirming
+ if(pending!=null) {
+  val sale=rows.firstOrNull{it.optString("id")==pending.first}
+  val legs=sale?.optJSONArray("payments")
+  val leg=legs?.optJSONObject((0 until (legs?.length()?:0)).firstOrNull{legs.optJSONObject(it)?.optInt("paymentIndex",it)==pending.second}?:-1)
+  AlertDialog(onDismissRequest={if(busyKey.isBlank())confirming=null},title={Text("Confirm payment verification?")},text={Text("Verify only "+(leg?.optString("mode")?:"selected payment")+" for receipt "+pending.first+"? The production server will update the matching virtual balance and accounting entry.")},confirmButton={TextButton(onClick={verify(pending.first,pending.second)},enabled=busyKey.isBlank()){Text("CONFIRM")}},dismissButton={TextButton(onClick={confirming=null},enabled=busyKey.isBlank()){Text("CANCEL")}})
  }
 }
 
