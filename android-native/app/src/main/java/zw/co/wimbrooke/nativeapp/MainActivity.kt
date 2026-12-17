@@ -326,21 +326,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  LaunchedEffect(user.id,user.branch,token) {
   while(true) {
    onlineAvailable=hasValidatedNetwork(context)
-   if(onlineAvailable && offlineQueue.isNotEmpty()) {
-    val remaining=offlineQueue.toMutableList()
-    val iterator=remaining.iterator()
-    while(iterator.hasNext()) {
-     val saved=iterator.next()
-     try {
-      val id=JSONObject(saved).optString("clientRequestId")
-      if(id.isBlank()) throw IOException("An offline sale is missing its unique request ID; manual review is required.")
-      submitNativeCashierSale(token,saved,id)
-      iterator.remove()
-      writeOfflineCashierQueue(context,user,remaining)
-      offlineQueue=remaining.toList()
-     } catch(_:Exception) { break }
-    }
-   }
+   val savedQueue=readOfflineCashierQueue(context,user)
+   if(savedQueue!=offlineQueue) offlineQueue=savedQueue
+   if(onlineAvailable && savedQueue.isNotEmpty()) enqueueOfflineCashierSync(context,user)
    kotlinx.coroutines.delay(5000)
   }
  }
