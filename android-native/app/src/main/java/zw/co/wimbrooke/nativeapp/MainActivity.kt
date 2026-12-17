@@ -242,6 +242,8 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 @Composable
 private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSaleAccepted:()->Unit,onNotifications:()->Unit,onSignOut:()->Unit) {
  val scope= rememberCoroutineScope()
+ val context=LocalContext.current
+ var pendingSaleJson by remember { mutableStateOf(readPendingCashierSale(context,user)) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var checkout by remember { mutableStateOf(false) }
@@ -254,7 +256,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var splitAmount by remember { mutableStateOf("0.00") }
  var submitting by remember { mutableStateOf(false) }
  var statusMessage by remember { mutableStateOf<String?>(null) }
- var requestId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+ var requestId by remember { mutableStateOf(runCatching { JSONObject(pendingSaleJson ?: "{}").optString("clientRequestId") }.getOrNull()?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()) }
  var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
  val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
  val rate=snapshot.exchangeRate
@@ -273,6 +275,15 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
    TextButton(onClick=onNotifications){Text("🔔")}
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
+  }
+  if(pendingSaleJson!=null) {
+   Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Text("PENDING SALE — NOT YET CONFIRMED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
+     Text("A saved sale request is waiting for a connection or confirmation. It has not been marked paid.",color=Color.White,fontSize=12.sp)
+     Button(onClick={scope.launch{if(!hasValidatedNetwork(context)){statusMessage="Connect to the internet before checking this pending sale."}else{submitting=true;try{val saved=JSONObject(pendingSaleJson!!);val savedId=saved.optString("clientRequestId");acceptedReceipt=submitNativeCashierSale(token,pendingSaleJson!!,savedId);clearPendingCashierSale(context,user);pendingSaleJson=null;statusMessage="Sale confirmed by production. Receipt "+(acceptedReceipt?.id ?: "")+".";onSaleAccepted()}catch(e:Exception){statusMessage=e.message ?: "The sale is still awaiting confirmation. Reuse this saved request; do not create a new sale."}finally{submitting=false}}}},enabled=!submitting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CHECK / RESUME PENDING SALE")}
+    }
+   }
   }
   Spacer(Modifier.height(18.dp))
   Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
@@ -357,7 +368,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(splitMode!="NONE" && split>0.0)legs.add(splitMode to split)
      scope.launch {
       try {
-       acceptedReceipt=submitNativeCashierSale(token,cart,currency,rate,customerName,customerPhone,customerAddress,legs,requestId)
+       val exactPayload=pendingSaleJson ?: buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId).also { savePendingCashierSale(context,user,it);pendingSaleJson=it }
+       acceptedReceipt=submitNativeCashierSale(token,exactPayload,requestId)
+       clearPendingCashierSale(context,user);pendingSaleJson=null
        statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
        cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
       } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
@@ -506,15 +519,31 @@ private data class NativeReceiptPayment(val mode:String,val amount:Double)
 private data class NativeReceipt(val id:String,val date:String,val customer:String,val branch:String,val currency:String,val total:Double,val status:String,val cashier:String,val lines:List<NativeReceiptLine>,val payments:List<NativeReceiptPayment>,val customerPhone:String="",val customerAddress:String="",val subtotal:Double=0.0,val exchangeRate:Double=1.0)
 
 
-private suspend fun submitNativeCashierSale(token:String,cart:List<Pair<CatalogueItem,Double>>,currency:String,exchangeRate:Double,customerName:String,customerPhone:String,customerAddress:String,payments:List<Pair<String,Double>>,requestId:String):NativeReceipt = withContext(Dispatchers.IO) {
+private fun buildCashierSalePayload(cart:List<Pair<CatalogueItem,Double>>,currency:String,customerName:String,customerPhone:String,customerAddress:String,payments:List<Pair<String,Double>>,requestId:String):String {
  if(cart.isEmpty()) throw IOException("Add sale items before checkout.")
  if(payments.isEmpty() || payments.size>2) throw IOException("Select one or two payment methods.")
  val lines=org.json.JSONArray()
  cart.forEach { (item,qty) -> lines.put(JSONObject().put("id",item.id).put("qty",qty)) }
  val legs=org.json.JSONArray()
  payments.forEach { (mode,amount) -> legs.put(JSONObject().put("mode",mode).put("amount",Math.round(amount*100.0)/100.0)) }
- val payload=JSONObject().put("lines",lines).put("payments",legs).put("customerName",customerName.trim()).put("customerPhone",customerPhone.trim()).put("customerAddress",customerAddress.trim()).put("currency",currency).put("docType","CASH RECEIPT").put("clientRequestId",requestId)
- val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).header("Idempotency-Key",requestId).post(payload.toString().toRequestBody(jsonType)).build()
+ return JSONObject().put("lines",lines).put("payments",legs).put("customerName",customerName.trim()).put("customerPhone",customerPhone.trim()).put("customerAddress",customerAddress.trim()).put("currency",currency).put("docType","CASH RECEIPT").put("clientRequestId",requestId).toString()
+}
+private fun pendingCashierSalePrefs(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_pending_cashier_sales",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun pendingCashierSaleKey(user:StaffUser)="pending:"+user.id+":"+user.branch
+private fun readPendingCashierSale(context:android.content.Context,user:StaffUser):String?=pendingCashierSalePrefs(context).getString(pendingCashierSaleKey(user),null)
+private fun savePendingCashierSale(context:android.content.Context,user:StaffUser,payload:String){pendingCashierSalePrefs(context).edit().putString(pendingCashierSaleKey(user),payload).apply()}
+private fun clearPendingCashierSale(context:android.content.Context,user:StaffUser){pendingCashierSalePrefs(context).edit().remove(pendingCashierSaleKey(user)).apply()}
+
+private suspend fun submitNativeCashierSale(token:String,requestPayload:String,requestId:String):NativeReceipt = withContext(Dispatchers.IO) {
+ val payload=JSONObject(requestPayload)
+ val currency=payload.optString("currency","USD")
+ val customerName=payload.optString("customerName")
+ val customerPhone=payload.optString("customerPhone")
+ val customerAddress=payload.optString("customerAddress")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/sales").header("Authorization","Bearer "+token).header("Idempotency-Key",requestId).post(requestPayload.toRequestBody(jsonType)).build()
  request(req) { raw ->
   val root=JSONObject(raw)
   val sale=root.optJSONObject("sale") ?: throw IOException("The server did not return a confirmed sale receipt.")
