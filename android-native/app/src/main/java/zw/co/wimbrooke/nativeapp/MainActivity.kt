@@ -1737,7 +1737,7 @@ private suspend fun submitBusinessDocumentDraft(token:String,branch:String,draft
 @Composable
 private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val context=LocalContext.current;val scope= rememberCoroutineScope()
- var documents by remember { mutableStateOf<List<NativeBusinessDocument>>(emptyList()) }
+ var documents by remember { mutableStateOf(readCachedDocumentRegister(context,user)) }
  var drafts by remember { mutableStateOf(readDocumentDrafts(context,user)) }
  var busy by remember { mutableStateOf(false) };var showForm by remember { mutableStateOf(false) }
  var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) };var pendingDelete by remember { mutableStateOf<NativeBusinessDocument?>(null) };var pendingActions by remember { mutableStateOf(readPendingDocumentActions(context,user)) }
