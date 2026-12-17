@@ -3595,6 +3595,7 @@ private fun createFinalAccountingReportPdf(context:android.content.Context,repor
 @Composable
 private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=LocalContext.current;val scope=rememberCoroutineScope()
+ val finalCacheScope=remember(token){java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString(""){(it.toInt() and 0xff).toString(16).padStart(2,'0')}}
  val today=remember{java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())}
  var from by remember{mutableStateOf(today.take(4)+"-01-01")}
  var to by remember{mutableStateOf(today)}
@@ -3619,7 +3620,7 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
  }
  fun exportFinalReport(id:String,reference:String){
   scope.launch{busy=true;try{
-   val payloadKey="admin-final-accounting-payload:"+id
+   val payloadKey="admin-final-accounting-payload:"+finalCacheScope+":"+id
    val payload=if(hasValidatedNetwork(context)){
     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).get().build()
     val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
@@ -3645,7 +3646,7 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    savedAt=root.optLong("savedAt");offline=true;true
   }catch(_:Exception){false}
  }
- val finalIndexCacheKey="admin-final-accounting-index"
+ val finalIndexCacheKey="admin-final-accounting-index:"+finalCacheScope
  fun loadFinalReports(){
   if(!hasValidatedNetwork(context)){
    try{val cached=offlineCachePrefs(context).getString(finalIndexCacheKey,null);if(cached!=null){val rows=org.json.JSONArray(cached);finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="OFFLINE: showing previously saved final report index."}else message="OFFLINE: no saved final report index is available on this device."}catch(_:Exception){message="OFFLINE: saved final report index could not be opened."}
@@ -3757,7 +3758,7 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
     val savedReport=result.optJSONObject("report")?:throw IOException("The server saved no report payload.")
     val reportId=savedReport.optString("id")
     val reportRef=savedReport.optString("reportRef")
-    offlineCachePrefs(context).edit().putString("admin-final-accounting-payload:"+reportId,savedReport.toString()).apply()
+    offlineCachePrefs(context).edit().putString("admin-final-accounting-payload:"+finalCacheScope+":"+reportId,savedReport.toString()).apply()
     val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,savedReport)}
     pendingFinalPdf=bytes
     message="Final report saved: "+reportRef
