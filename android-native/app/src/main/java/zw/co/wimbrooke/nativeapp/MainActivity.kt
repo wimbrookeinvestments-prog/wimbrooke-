@@ -4586,23 +4586,27 @@ private fun savePayrollPending(context:android.content.Context,branch:String,pen
 }
 
 
-private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String){
+private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String,userId:String){
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
- val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setInputData(androidx.work.workDataOf("branch" to branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
- WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+branch.trim().lowercase(),ExistingWorkPolicy.KEEP,work)
+ val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setInputData(androidx.work.workDataOf("branch" to branch,"userId" to userId)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+userId+"-"+branch.trim().lowercase(),ExistingWorkPolicy.KEEP,work)
 }
 class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
  override suspend fun doWork():Result{
   val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
   val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val branch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()}
+  if(authenticated.role!="admin" || authenticated.id!=expectedUserId)return Result.retry()
   val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
-  if(staff.role!="admin")return Result.success()
-  val branch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.success()
+  if(staff.role!="admin" || staff.id!=expectedUserId)return Result.retry()
   val queue=readPayrollPending(applicationContext,branch)
   if(queue.length()==0)return Result.success()
   val retained=org.json.JSONArray()
   for(i in 0 until queue.length()){
    val draft=queue.optJSONObject(i)?:continue
+   if(draft.optString("ownerId")!=expectedUserId){if(!draft.has("ownerId"))draft.put("status","REVIEW").put("lastError","Saved before account-bound sync was introduced. Kept for administrator review; not submitted automatically.");retained.put(draft);continue}
    if(draft.optString("status")=="CONFLICT"){retained.put(draft);continue}
    try{
     val id=draft.optString("employeeId")
@@ -4637,7 +4641,7 @@ private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
 }
 
 @Composable
-private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Unit) {
+private fun NativePayrollScreen(token:String,userId:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
  var employees by remember{mutableStateOf(readPayrollCache(context,branch))}
@@ -4688,6 +4692,7 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
     var retained=org.json.JSONArray()
     for(i in 0 until queue.length()){
      val draft=queue.optJSONObject(i)?:continue
+     if(draft.optString("ownerId")!=userId){if(!draft.has("ownerId"))draft.put("status","REVIEW").put("lastError","Saved before account-bound sync was introduced. Kept for administrator review; not submitted automatically.");retained.put(draft);continue}
      val id=draft.optString("employeeId")
      val baseline=draft.optJSONObject("baseline")?:JSONObject()
      val proposed=draft.optJSONObject("proposed")?:JSONObject()
@@ -4733,9 +4738,9 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
    proposed.put("period",month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+month.year)
    val queue=readPayrollPending(context,branch)
    val existing=(0 until queue.length()).firstOrNull{queue.optJSONObject(it)?.optString("employeeId")==id}
-   val draft=JSONObject().put("employeeId",id).put("baseline",original).put("proposed",proposed).put("status","PENDING_SYNC").put("createdAt",System.currentTimeMillis())
+   val draft=JSONObject().put("employeeId",id).put("ownerId",userId).put("baseline",original).put("proposed",proposed).put("status","PENDING_SYNC").put("createdAt",System.currentTimeMillis())
    if(existing!=null)queue.put(existing,draft) else queue.put(draft)
-   savePayrollPending(context,branch,queue);pendingCount=queue.length();enqueuePayrollDraftSync(context,branch);selectedId=null
+   savePayrollPending(context,branch,queue);pendingCount=queue.length();enqueuePayrollDraftSync(context,branch,userId);selectedId=null
    message="Saved securely on this device · PENDING SYNC. Not yet saved to the server."
    return
   }
