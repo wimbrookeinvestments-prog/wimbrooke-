@@ -328,7 +328,6 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    onlineAvailable=hasValidatedNetwork(context)
    val savedQueue=readOfflineCashierQueue(context,user)
    if(savedQueue!=offlineQueue) offlineQueue=savedQueue
-   if(onlineAvailable && savedQueue.isNotEmpty()) enqueueOfflineCashierSync(context,user)
    kotlinx.coroutines.delay(5000)
   }
  }
