@@ -1177,8 +1177,10 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   if(staff.role!="worker" || staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true)) return Result.retry()
   val queued=readOfflineCashierQueue(applicationContext,staff)
   if(queued.isEmpty()) return Result.success()
-  val remaining=queued.toMutableList()
-  for(payload in queued) {
+  val rejected=readOfflineCashierRejections(applicationContext,staff)
+  val pending=queued.filterNot { saved -> runCatching { rejected.containsKey(JSONObject(saved).optString("clientRequestId")) }.getOrDefault(false) }
+  if(pending.isEmpty()) return Result.success()
+  for(payload in pending) {
    val requestId=try{JSONObject(payload).optString("clientRequestId")}catch(_:Exception){""}
    if(requestId.isBlank()) { saveOfflineCashierRejection(applicationContext,staff,"UNKNOWN-REQUEST-ID","Saved sale has no request ID. It was kept on this device and was not submitted.");return Result.failure() }
    try {
@@ -1188,13 +1190,14 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
      runCatching { JSONObject(saved).optString("clientRequestId")==requestId }.getOrDefault(false)
     }
     writeOfflineCashierQueue(applicationContext,staff,updatedQueue)
-    remaining.remove(payload)
    } catch(e:Exception) {
     if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved and will not be retried automatically.");return Result.failure() }
     return Result.retry()
    }
   }
-  return if(readOfflineCashierQueue(applicationContext,staff).isEmpty()) Result.success() else Result.retry()
+  val rejectedAfterSync=readOfflineCashierRejections(applicationContext,staff)
+  val unsent=readOfflineCashierQueue(applicationContext,staff).any { saved -> runCatching { !rejectedAfterSync.containsKey(JSONObject(saved).optString("clientRequestId")) }.getOrDefault(true) }
+  return if(unsent) Result.retry() else Result.success()
  }
 }
 
@@ -1202,7 +1205,7 @@ private fun enqueueOfflineManagerStockRequestSync(context:android.content.Contex
  if(user.role!="manager" || user.id.isBlank() || user.branch.isBlank())return
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
  val work=OneTimeWorkRequestBuilder<OfflineManagerStockRequestSyncWorker>().setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
- WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-manager-stock-requests-"+user.id+"-"+user.branch,ExistingWorkPolicy.KEEP,work)
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-manager-stock-requests-"+user.id+"-"+user.branch,ExistingWorkPolicy.REPLACE,work)
 }
 class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
  override suspend fun doWork():Result {
@@ -2032,7 +2035,7 @@ private fun writePendingDocumentActions(context:android.content.Context,user:Sta
 private fun enqueueOfflineDocumentActionsSync(context:android.content.Context,user:StaffUser){
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
  val work=OneTimeWorkRequestBuilder<OfflineDocumentActionsSyncWorker>().setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
- WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-document-actions-"+user.id+"-"+user.branch,ExistingWorkPolicy.KEEP,work)
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-document-actions-"+user.id+"-"+user.branch,ExistingWorkPolicy.REPLACE,work)
 }
 class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
  override suspend fun doWork():Result{
