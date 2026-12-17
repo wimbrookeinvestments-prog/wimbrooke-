@@ -393,3 +393,19 @@ The native app therefore keeps branch-transfer, cashier-stock-request and suppli
 
 
 - **Supplier payment request offline capture:** Cashiers can now save the request fields in encrypted local storage while offline, review saved drafts, and submit them manually once connected. An uncertain submission is retained as CHECK REQUIRED and the app blocks another submit until the official authorisation queue has been checked. This is intentionally not automatic replay because the current Worker endpoint does not support a client idempotency key.
+
+
+## Reconciliation of the earlier missing-feature checklist — 2026-12-17
+
+A second read-back of the current native source shows that several entries in the historical consolidated audit above were implemented in later commits. They should not be treated as still missing:
+
+- **Fixed Asset Register:** native Fixed Assets & Depreciation screen is present, including add/edit/delete/clear actions and offline read cache.
+- **Branch Management:** administrator-only Branch Management screen is present, with add branch, protected deletion of branches with linked records, last-branch protection, optimistic revision writes and workspace branch refresh.
+- **Credit receipt settlement:** Customer/Supplier Database screen calls the Worker credit-receipt payment endpoint, validates positive amount against outstanding balance, supports Cash/EcoCash/Bank-Swipe/Direct Deposit and uses a unique request ID. Worker returns the remaining balance and draft journal status.
+- **Purchase order receiving:** Orders & Vouchers screen contains the dedicated order receiving endpoint and Manager access is scoped to the assigned branch.
+- **Voucher authorise/reject and Payment Authorisations:** dedicated Worker endpoint calls and an Administrator-only authorisation tab are present. Manager/Cashier authorisation controls are not exposed.
+- **Saved accounting reports:** native code calls the final-report list, save/finalise, fetch/export and delete endpoints; previously retrieved snapshots can be exported offline.
+- **Trial Balance deletion:** native code calls the Worker trial-balance deletion endpoint with confirmation flow.
+- **Push notification lifecycle:** Firebase Messaging dependency, matching Android client configuration, manifest service, Android 13+ notification permission request, registration after sign-in/permission grant, token refresh registration and best-effort unregistration during logout are present in source.
+
+This reconciliation is based on source read-back only. It does not establish that these flows compile, that the Cloudflare Firebase service-account secret is valid, that FCM delivery succeeds, or that server role/branch rules behave correctly at runtime. The first-admin setup endpoint remains intentionally unimplemented pending confirmation that the production deployment exposes first-time setup to normal app users. Do not enable an alternate administrator-creation path without verifying the Worker security gates.
