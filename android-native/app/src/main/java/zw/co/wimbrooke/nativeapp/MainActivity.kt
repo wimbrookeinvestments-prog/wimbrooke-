@@ -3314,6 +3314,9 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
  var offline by remember{mutableStateOf(false)}
  var savedAt by remember{mutableLongStateOf(0L)}
  var message by remember{mutableStateOf("")}
+ var finalReports by remember{mutableStateOf(listOf<JSONObject>())}
+ var finaliseConfirm by remember{mutableStateOf(false)}
+ var deleteFinalTarget by remember{mutableStateOf("")}
  val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()+":"+from+":"+to
  fun restore():Boolean {
   return try{
@@ -3323,6 +3326,15 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    details=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
    savedAt=root.optLong("savedAt");offline=true;true
   }catch(_:Exception){false}
+ }
+ fun loadFinalReports(){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: saved final reports cannot be refreshed or changed.";return}
+  scope.launch{try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports").header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val rows=root.optJSONArray("reports")?:org.json.JSONArray()
+   finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+  }catch(e:Exception){message=e.message?:"Could not load saved final reports."}}
  }
  fun load(){
   if(from.length()!=10||to.length()!=10||from>to){message="Enter a valid date range (YYYY-MM-DD).";return}
@@ -3344,7 +3356,7 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    finally{busy=false}
   }
  }
- LaunchedEffect(branch){load()}
+ LaunchedEffect(branch){load();loadFinalReports()}
  val currencies=report.optJSONArray("currencies")?:org.json.JSONArray()
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
@@ -3364,6 +3376,8 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    OutlinedTextField(value=to,onValueChange={to=it},label={Text("To (YYYY-MM-DD)")},singleLine=true,modifier=Modifier.weight(1f))
   }
   Button(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"LOADING…" else "APPLY DATE RANGE / REFRESH")}
+  Button(onClick={finaliseConfirm=true},enabled=!busy&&!offline&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("FINALISE & SAVE LOCKED REPORT")}
+  OutlinedButton(onClick={loadFinalReports()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("REFRESH SAVED FINAL REPORTS")}
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(offline&&savedAt>0)Text("Saved: "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFFFFC66D),fontSize=11.sp)
   if(currencies.length()==0)Text("No financial summary is available for this saved report.",color=Color(0xFF9EABC2),modifier=Modifier.padding(top=12.dp))
@@ -3392,6 +3406,40 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    }
   }
   if(details.size>200)Text("Showing first 200 detail rows.",color=Color(0xFF9EABC2),fontSize=10.sp)
+  Text("SAVED FINAL FINANCIAL REPORTS · "+finalReports.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=20.dp))
+  Text("Finalising creates a locked server snapshot. Deleting a saved snapshot does not delete accounting journals.",color=Color(0xFF9EABC2),fontSize=11.sp)
+  finalReports.forEach{saved->
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+    Column(Modifier.padding(10.dp)){
+     Text(saved.optString("report_ref"),color=Color.White,fontWeight=FontWeight.Bold)
+     Text((if(saved.optString("branch")=="ALL")"All branches — consolidated" else saved.optString("branch"))+" · "+saved.optString("date_from")+" to "+saved.optString("date_to"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text("Finalised by "+saved.optString("created_by_name")+" · "+saved.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     TextButton(onClick={deleteFinalTarget=saved.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE SAVED SNAPSHOT",color=Color(0xFFFF8A80))}
+    }
+   }
+  }
+ }
+ if(finaliseConfirm){
+  AlertDialog(onDismissRequest={if(!busy)finaliseConfirm=false},title={Text("Finalise financial report?")},text={Text("Save a locked "+(if(branch=="ALL")"consolidated company report" else branch+" report")+" for "+from+" to "+to+". The snapshot is based on posted accounting journals.")},confirmButton={TextButton(enabled=!busy,onClick={
+   if(from.length!=10||to.length!=10||from>to)message="Choose a valid reporting date range."
+   else scope.launch{busy=true;try{
+    val payload=JSONObject().put("branch",branch).put("from",from).put("to",to)
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message="Final report saved: "+result.optJSONObject("report")?.optString("reportRef").orEmpty()
+    finaliseConfirm=false;loadFinalReports()
+   }catch(e:Exception){message=e.message?:"Could not finalise the financial report."}finally{busy=false}}
+  }){Text("FINALISE REPORT")}},dismissButton={TextButton(onClick={finaliseConfirm=false},enabled=!busy){Text("CANCEL")}})
+ }
+ if(deleteFinalTarget.isNotBlank()){
+  AlertDialog(onDismissRequest={if(!busy)deleteFinalTarget=""},title={Text("Delete saved report?")},text={Text("This deletes only the saved final statement snapshot. Underlying accounting entries remain unchanged.")},confirmButton={TextButton(enabled=!busy,onClick={
+   val id=deleteFinalTarget
+   scope.launch{busy=true;try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=result.optInt("deletedCount").toString()+" saved financial report deleted.";deleteFinalTarget="";loadFinalReports()
+   }catch(e:Exception){message=e.message?:"Could not delete the saved report."}finally{busy=false}}
+  }){Text("DELETE SNAPSHOT")}},dismissButton={TextButton(onClick={deleteFinalTarget=""},enabled=!busy){Text("CANCEL")}})
  }
 }
 
