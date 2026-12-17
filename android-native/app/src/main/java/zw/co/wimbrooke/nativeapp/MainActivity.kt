@@ -2644,8 +2644,8 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
     val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
     val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
     val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
-    fun rows(root:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(root)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
-    orders=rows("branchOrders");vouchers=rows("branchVouchers")
+    fun rows(root:String,projectedKey:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(projectedKey)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
+    orders=rows("branchOrders","orders");vouchers=rows("branchVouchers","vouchers")
     saveAdminOrdersVouchersCache(context,branch,orders,vouchers)
     cached=readAdminOrdersVouchersCache(context,branch)
     message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+"."
@@ -2672,7 +2672,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    val state=root.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
    val baseline=JSONObject(state.toString())
    val map=state.optJSONObject("branchVouchers")?:JSONObject()
-   val rows=map.optJSONArray(branch)?:org.json.JSONArray()
+   val rows=map.optJSONArray(branch)?:state.optJSONArray("vouchers")?:org.json.JSONArray()
    var found=false
    for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==voucher.optString("id")&&row.optString("status")=="PENDING_AUTHORIZATION"){row.put("mode",mode);found=true}}
    if(!found)throw IOException("This voucher is no longer pending. Refresh the authorisation queue.")
