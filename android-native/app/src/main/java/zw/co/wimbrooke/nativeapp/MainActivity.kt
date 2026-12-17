@@ -3605,6 +3605,56 @@ private fun createFinalAccountingReportPdf(context:android.content.Context,repor
  doc.finishPage(page);val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
 }
 
+private fun createPaymentVoucherPdf(context:android.content.Context,voucher:JSONObject,order:JSONObject?):ByteArray {
+ val width=595;val height=842;val left=45f;val right=550f
+ val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ var pageNo=0;var y=0f;lateinit var page:PdfDocument.Page;lateinit var canvas:android.graphics.Canvas
+ val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238);val muted=android.graphics.Color.rgb(95,105,125);val pale=android.graphics.Color.rgb(242,245,250);val green=android.graphics.Color.rgb(5,125,85)
+ fun style(size:Float,bold:Boolean=false,color:Int=ink,align:Paint.Align=Paint.Align.LEFT){paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=align}
+ fun newPage(){
+  pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNo).create());canvas=page.canvas
+  try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(45,15,81,39);logo.draw(canvas)}}catch(_:Exception){}
+  style(13f,true);canvas.drawText("WIMBROOKE INVESTMENTS",94f,23f,paint)
+  style(8f,false,muted);canvas.drawText("PVT LTD",94f,35f,paint)
+  style(15f,true,blue,Paint.Align.RIGHT);canvas.drawText("PAYMENT VOUCHER",right,25f,paint)
+  paint.color=android.graphics.Color.rgb(220,225,233);paint.strokeWidth=1f;canvas.drawLine(left,52f,right,52f,paint);y=78f
+ }
+ fun ensure(space:Float=20f){if(y+space>height-50f){doc.finishPage(page);newPage()}}
+ fun labelValue(label:String,value:String){
+  ensure(35f);style(7.5f,true,muted);canvas.drawText(label.uppercase(),left,y,paint)
+  style(10f,false);val words=value.ifBlank{"—"};canvas.drawText(words.take(75),left,y+14f,paint);y+=34f
+ }
+ fun section(name:String){ensure(24f);paint.color=pale;canvas.drawRoundRect(left,y-11f,right,y+5f,4f,4f,paint);style(8.5f,true);canvas.drawText(name,left+8f,y,paint);y+=18f}
+ fun detail(label:String,value:String){ensure(19f);style(8f,true,muted);canvas.drawText(label.uppercase(),left,y,paint);style(9f,false);canvas.drawText(value.ifBlank{"—"}.take(90),left+160f,y,paint);y+=17f}
+ newPage()
+ style(7.5f,true,muted);canvas.drawText("VOUCHER REFERENCE",left,y,paint);y+=18f
+ style(14f,true);canvas.drawText(voucher.optString("id","—"),left,y,paint)
+ val status=voucher.optString("status","PENDING").uppercase().replace("_"," ")
+ paint.color=if(status=="PAID")android.graphics.Color.rgb(230,248,240) else android.graphics.Color.rgb(255,245,225)
+ canvas.drawRoundRect(420f,y-17f,right,y+2f,5f,5f,paint)
+ style(8.5f,true,if(status=="PAID")green else android.graphics.Color.rgb(160,95,20),Paint.Align.CENTER);canvas.drawText(status,485f,y-4f,paint);y+=30f
+ section("PAYMENT DETAILS")
+ labelValue("Payee / Supplier",voucher.optString("payee",voucher.optString("supplier",order?.optString("supplier").orEmpty())))
+ labelValue("Purchase Order",voucher.optString("poId"))
+ labelValue("Amount",voucher.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%,.2f",voucher.optDouble("amount")))
+ labelValue("Payment Method",voucher.optString("mode"))
+ labelValue("Branch",voucher.optString("branch",order?.optString("branch").orEmpty()))
+ labelValue("Invoice / Reference",voucher.optString("invoiceRef",voucher.optString("invoice",order?.optString("invoiceRef").orEmpty())))
+ section("AUTHORISATION & AUDIT DETAILS")
+ detail("Requested by",voucher.optString("requested_by"))
+ detail("Requested at",voucher.optString("requested_at",voucher.optString("created_at")))
+ detail("Authorised by",voucher.optString("authorized_by"))
+ detail("Authorised at",voucher.optString("authorized_at"))
+ detail("Rejected by",voucher.optString("rejected_by"))
+ detail("Rejected at",voucher.optString("rejected_at"))
+ val note=voucher.optString("note",voucher.optString("notes",voucher.optString("description")))
+ if(note.isNotBlank()){section("NOTES");labelValue("Request note",note)}
+ ensure(30f);paint.color=android.graphics.Color.rgb(220,225,233);canvas.drawLine(left,y,right,y,paint);y+=18f
+ style(7.5f,false,muted);canvas.drawText("Generated "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),left,y,paint)
+ paint.textAlign=Paint.Align.RIGHT;canvas.drawText("Wimbrooke Investments Pvt Ltd",right,y,paint);paint.textAlign=Paint.Align.LEFT
+ doc.finishPage(page);val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+}
+
 @Composable
 private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=LocalContext.current;val scope=rememberCoroutineScope()
