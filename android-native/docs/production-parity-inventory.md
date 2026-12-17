@@ -317,3 +317,6 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Active workspace navigation:** The actual `NativeWorkspaceScreen` menu (not the older unused workspace composable) now exposes Catalogue Management, Fixed Assets, Branch Management, Payment Verification and Document Settings to administrators; Payment Verification and branch-scoped purchase receiving to managers; and Supplier Payment Request to cashiers. This closes the menu/route visibility gap for those screens.
+
+
+- **Payment verification refresh cadence:** The native pending-payment queue now refreshes every five seconds while the screen is open, refreshes when connectivity returns, and schedules queued offline references through network-constrained WorkManager for background completion.
