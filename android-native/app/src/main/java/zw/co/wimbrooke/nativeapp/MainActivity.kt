@@ -3571,16 +3571,21 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
   pendingFinalPdf=null
  }
  fun exportFinalReport(id:String,reference:String){
-  if(!hasValidatedNetwork(context)){message="Connect to the internet to download the saved locked report.";return}
   scope.launch{busy=true;try{
-   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).get().build()
-   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
-   val payload=root.optJSONObject("payload")?:throw IOException("The server did not return the saved report snapshot.")
+   val payloadKey="admin-final-accounting-payload:"+id
+   val payload=if(hasValidatedNetwork(context)){
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    (root.optJSONObject("payload")?:throw IOException("The server did not return the saved report snapshot.")).also{offlineCachePrefs(context).edit().putString(payloadKey,it.toString()).apply()}
+   }else{
+    val cached=offlineCachePrefs(context).getString(payloadKey,null)?:throw IOException("This report PDF has not been cached on this device. Connect to download it once.")
+    JSONObject(cached)
+   }
    val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,payload)}
    pendingFinalPdf=bytes
    val safe=reference.replace(Regex("[^A-Za-z0-9_-]"),"_").ifBlank{"Wimbrooke-Final-Report"}
    finalPdfLauncher.launch(safe+".pdf")
-   message="Saved report retrieved. Choose where to save its PDF."
+   message=if(hasValidatedNetwork(context))"Saved report retrieved. Choose where to save its PDF." else "OFFLINE: saved report PDF opened from the encrypted device cache."
   }catch(e:Exception){message=e.message?:"Could not download the saved final report."}finally{busy=false}}
  }
  val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()+":"+from+":"+to
@@ -3593,14 +3598,21 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    savedAt=root.optLong("savedAt");offline=true;true
   }catch(_:Exception){false}
  }
+ val finalIndexCacheKey="admin-final-accounting-index"
  fun loadFinalReports(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: saved final reports cannot be refreshed or changed.";return}
+  if(!hasValidatedNetwork(context)){
+   try{val cached=offlineCachePrefs(context).getString(finalIndexCacheKey,null);if(cached!=null){val rows=org.json.JSONArray(cached);finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="OFFLINE: showing previously saved final report index."}else message="OFFLINE: no saved final report index is available on this device."}catch(_:Exception){message="OFFLINE: saved final report index could not be opened."}
+   return
+  }
   scope.launch{try{
    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports").header("Authorization","Bearer "+token).get().build()
    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
    val rows=root.optJSONArray("reports")?:org.json.JSONArray()
    finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
-  }catch(e:Exception){message=e.message?:"Could not load saved final reports."}}
+   offlineCachePrefs(context).edit().putString(finalIndexCacheKey,rows.toString()).apply()
+  }catch(e:Exception){
+   try{val cached=offlineCachePrefs(context).getString(finalIndexCacheKey,null);if(cached!=null){val rows=org.json.JSONArray(cached);finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="Refresh failed. Showing saved final reports."}else message=e.message?:"Could not load saved final reports."}catch(_:Exception){message=e.message?:"Could not load saved final reports."}
+  }}
  }
  fun load(){
   if(from.length()!=10||to.length()!=10||from>to){message="Enter a valid date range (YYYY-MM-DD).";return}
@@ -3698,6 +3710,7 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
     val savedReport=result.optJSONObject("report")?:throw IOException("The server saved no report payload.")
     val reportId=savedReport.optString("id")
     val reportRef=savedReport.optString("reportRef")
+    offlineCachePrefs(context).edit().putString("admin-final-accounting-payload:"+reportId,savedReport.toString()).apply()
     val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,savedReport)}
     pendingFinalPdf=bytes
     message="Final report saved: "+reportRef
