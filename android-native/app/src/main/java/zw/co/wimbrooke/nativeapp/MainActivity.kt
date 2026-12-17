@@ -4450,7 +4450,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
    if(name.isBlank()||amount==null||!amount.isFinite()||amount<=0)message="Enter an asset name and a valid positive cost."
    else{
     val next=JSONObject(state.toString());val a=next.optJSONArray("assets")?:org.json.JSONArray()
-    a.put(JSONObject().put("id","AST-"+System.currentTimeMillis()).put("name",name.trim()).put("category","Fixed Asset").put("cost",amount).put("residual",kotlin.math.round(amount*0.1*100)/100.0).put("rate",20).put("method",method).put("acquiredYear",2026))
+    a.put(JSONObject().put("id","AST-"+System.currentTimeMillis()).put("name",name.trim()).put("category","Fixed Asset").put("cost",amount).put("residual",kotlin.math.round(amount*0.1*100)/100.0).put("rate",20).put("method",method).put("acquiredYear",java.time.LocalDate.now().year))
     next.put("assets",a);name="";cost="";save(next,"Fixed asset added to the company register.")
    }
   },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text("SAVE ASSET")}
@@ -4461,7 +4461,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   assets.forEach{a->
    val assetCost=a.optDouble("cost");val residual=a.optDouble("residual");val rate=a.optDouble("rate",20.0)/100.0
-   val years=(2026-a.optInt("acquiredYear",2025)).coerceAtLeast(1)
+   val years=(java.time.LocalDate.now().year-a.optInt("acquiredYear",java.time.LocalDate.now().year)).coerceAtLeast(0)
    val depreciation=if(a.optString("method")=="STRAIGHT_LINE")minOf(assetCost-residual,(assetCost-residual)*rate*years) else minOf(assetCost-residual,assetCost*(1.0-Math.pow(1.0-rate,years.toDouble())))
    val nbv=maxOf(residual,assetCost-depreciation)
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
