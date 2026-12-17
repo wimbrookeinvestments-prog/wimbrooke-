@@ -2607,6 +2607,66 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
  var voucherTarget by remember{mutableStateOf<JSONObject?>(null)}
  var voucherAction by remember{mutableStateOf("")}
  var rejectionReason by remember{mutableStateOf("")}
+ var showNewOrder by remember{mutableStateOf(false)}
+ var newSupplier by remember{mutableStateOf("")}
+ var newItem by remember{mutableStateOf("")}
+ var newInvoiceRef by remember{mutableStateOf("")}
+ var newQuantity by remember{mutableStateOf("")}
+ var newUnitCost by remember{mutableStateOf("")}
+ var invoiceTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var invoiceReference by remember{mutableStateOf("")}
+ var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var clearTarget by remember{mutableStateOf("")}
+ fun applyProjection(state:JSONObject){
+  val orderRows=state.optJSONArray("orders")?:org.json.JSONArray()
+  val voucherRows=state.optJSONArray("vouchers")?:org.json.JSONArray()
+  orders=(0 until orderRows.length()).mapNotNull{orderRows.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+  vouchers=(0 until voucherRows.length()).mapNotNull{voucherRows.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+  saveAdminOrdersVouchersCache(context,branch,orders,vouchers);cached=readAdminOrdersVouchersCache(context,branch)
+ }
+ fun mutateProjection(success:String,change:(JSONObject)->Unit){
+  if(user.role!="admin"){message="Administrator access required.";return}
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before changing purchase orders or vouchers.";return}
+  scope.launch{busy=true;message="";try{
+   val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+   val get=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val state=root.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+   val baseline=JSONObject(state.toString())
+   change(state)
+   val payload=JSONObject().put("state",state).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+   val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val fresh=latest.optJSONObject("state")?:throw IOException("The change was saved, but the register could not be refreshed. Refresh before retrying.")
+   applyProjection(fresh);message=success
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Business records changed on another device. Refresh and review before retrying." else e.message?:"The server rejected the change."}
+  catch(e:Exception){message=e.message?:"Could not save the change. Refresh to check the server state."}
+  finally{busy=false}}
+ }
+ fun createPurchaseOrder(){
+  val supplier=newSupplier.trim();val item=newItem.trim();val qty=newQuantity.toDoubleOrNull();val cost=newUnitCost.toDoubleOrNull()
+  if(supplier.isBlank()||item.isBlank()||qty==null||!qty.isFinite()||qty<=0||cost==null||!cost.isFinite()||cost<=0){message="Enter supplier, item, a positive quantity and a positive USD unit cost.";return}
+  val id="PO-"+java.lang.Long.toString(System.currentTimeMillis(),36).uppercase()
+  mutateProjection("Purchase order "+id+" created and saved for administrator approval."){state->
+   val rows=state.optJSONArray("orders")?:org.json.JSONArray()
+   rows.put(JSONObject().put("id",id).put("supplier",supplier).put("branch",branch).put("item",item).put("invoiceRef",newInvoiceRef.trim()).put("qty",qty).put("uom","each").put("unitCost",cost).put("total",Math.round(qty*cost*100.0)/100.0).put("status","PENDING_APPROVAL").put("created_at",java.time.Instant.now().toString()))
+   state.put("orders",rows)
+  }
+  showNewOrder=false;newSupplier="";newItem="";newInvoiceRef="";newQuantity="";newUnitCost=""
+ }
+ fun approvePurchaseOrder(order:JSONObject){
+  if(order.optString("status")!="PENDING_APPROVAL")return
+  mutateProjection("Purchase order approved. Its supplier payment voucher is awaiting administrator authorisation."){state->
+   val rows=state.optJSONArray("orders")?:org.json.JSONArray()
+   var found=false
+   for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==order.optString("id")){row.put("status","APPROVED_UNPAID");found=true}}
+   if(!found)throw IOException("This purchase order is no longer pending.")
+   val vouchers=state.optJSONArray("vouchers")?:org.json.JSONArray()
+   vouchers.put(0,JSONObject().put("id","PV-"+java.util.UUID.randomUUID().toString().replace("-","").take(8).uppercase()).put("poId",order.optString("id")).put("payee",order.optString("supplier")).put("branch",branch).put("amount",order.optDouble("total")).put("mode","CASH").put("status","PENDING_AUTHORIZATION").put("note","Payment request for "+order.optString("id")).put("invoiceRef",order.optString("invoiceRef")).put("created_at",java.time.Instant.now().toString()))
+   state.put("orders",rows).put("vouchers",vouchers)
+  }
+ }
  val scope=rememberCoroutineScope()
  var pendingVoucherPdf by remember{mutableStateOf<ByteArray?>(null)}
  val voucherPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
@@ -2717,6 +2777,12 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
   }
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(tab=="ORDERS"){
+   if(user.role=="admin"){
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)){
+     Button(onClick={showNewOrder=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("+ CREATE PURCHASE ORDER")}
+     OutlinedButton(onClick={clearTarget="ORDERS"},enabled=!busy&&orders.isNotEmpty()&&hasValidatedNetwork(context)){Text("CLEAR REGISTER")}
+    }
+   }
    orders.forEach{o->
     val status=o.optString("status").uppercase()
     val remaining=(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0)
@@ -2724,7 +2790,16 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
      Text(o.optString("item","Purchase order"),color=Color.White,fontWeight=FontWeight.SemiBold)
      Text(o.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
      Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Remaining: "+remaining+" · Unit cost: "+o.optDouble("unitCost"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text("Supplier: "+o.optString("supplier")+" · "+o.optString("date"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("Supplier: "+o.optString("supplier")+" · "+o.optString("created_at"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(user.role=="admin"){
+      Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+       OutlinedButton(onClick={invoiceTarget=o;invoiceReference=o.optString("invoiceRef")},enabled=!busy&&hasValidatedNetwork(context)){Text("INVOICE REF")}
+       if(status=="PENDING_APPROVAL"){
+        Button(onClick={approvePurchaseOrder(o)},enabled=!busy&&hasValidatedNetwork(context)){Text("APPROVE")}
+        TextButton(onClick={deleteTarget=o},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE")}
+       }
+      }
+     }
      if(status=="PAID"||status=="PARTIALLY_RECEIVED"){
       OutlinedButton(onClick={receiveTarget=o;receiveQuantity=remaining.toString()},enabled=!busy&&remaining>0&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){Text("RECEIVE GOODS")}
      }
@@ -2732,6 +2807,9 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
     Divider(color=Color(0xFF334155))
    }
   } else {
+   if(user.role=="admin"&&tab=="VOUCHERS"){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){OutlinedButton(onClick={clearTarget="VOUCHERS"},enabled=!busy&&vouchers.isNotEmpty()&&hasValidatedNetwork(context)){Text("CLEAR VOUCHER REGISTER")}}
+   }
    val visibleVouchers=if(tab=="AUTHORISATIONS")vouchers.filter{it.optString("status").uppercase() in listOf("PENDING_AUTHORIZATION","PAID")} else vouchers
    visibleVouchers.forEach{v->
     val status=v.optString("status").uppercase()
@@ -2741,7 +2819,12 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
      Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
      Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
      if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     if(user.role=="admin")OutlinedButton(onClick={exportVoucherPdf(v)},enabled=!busy,modifier=Modifier.padding(top=6.dp)){Text("DOWNLOAD VOUCHER PDF")}
+     if(user.role=="admin"){
+      Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+       OutlinedButton(onClick={exportVoucherPdf(v)},enabled=!busy){Text("DOWNLOAD VOUCHER PDF")}
+       if(status=="PENDING_AUTHORIZATION")TextButton(onClick={deleteTarget=v},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE PENDING")}
+      }
+     }
      if(status=="PENDING_AUTHORIZATION"&&user.role=="admin"){
       var modeExpanded by remember(v.optString("id")){mutableStateOf(false)}
       OutlinedButton(onClick={modeExpanded=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){
