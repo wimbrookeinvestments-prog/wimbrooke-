@@ -1161,6 +1161,27 @@ private fun parseNativeTransfers(raw:String):List<NativeTransfer> {
   NativeTransfer(o.optString("id"),o.optString("from_branch",o.optString("fromBranch")),o.optString("to_branch",o.optString("toBranch")),o.optString("status","IN_TRANSIT"),o.optString("created_by_name",o.optString("createdByName","Staff")),o.optString("created_at",o.optString("createdAt")),o.optString("received_by_name",o.optString("receivedByName")),o.optString("archived_at",o.optString("archivedAt")),lines)
  }
 }
+
+private data class OfflineBranchTransferDraft(val localId:String,val fromBranch:String,val toBranch:String,val createdAt:String,val lines:List<NativeTransferLine>)
+private fun offlineTransferPreferences(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_offline_transfers",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun offlineTransferKey(user:StaffUser)="drafts:"+user.id+":"+user.role+":"+user.branch
+private fun readOfflineTransferDrafts(context:android.content.Context,user:StaffUser):List<OfflineBranchTransferDraft> = try {
+ val a=org.json.JSONArray(offlineTransferPreferences(context).getString(offlineTransferKey(user),"[]")?:"[]")
+ (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->
+  val ls=o.optJSONArray("lines")?:org.json.JSONArray()
+  val lines=(0 until ls.length()).mapNotNull{j->ls.optJSONObject(j)?.let{x->NativeTransferLine(x.optString("name"),x.optString("type"),x.optString("quantity"),x.optString("unit"))}}
+  OfflineBranchTransferDraft(o.optString("localId"),o.optString("fromBranch"),o.optString("toBranch"),o.optString("createdAt"),lines)
+ }}
+}catch(_:Exception){emptyList()}
+private fun writeOfflineTransferDrafts(context:android.content.Context,user:StaffUser,rows:List<OfflineBranchTransferDraft>){
+ val a=org.json.JSONArray()
+ rows.forEach{x->a.put(JSONObject().put("localId",x.localId).put("fromBranch",x.fromBranch).put("toBranch",x.toBranch).put("createdAt",x.createdAt).put("lines",org.json.JSONArray().also{ls->x.lines.forEach{line->ls.put(JSONObject().put("name",line.name).put("type",line.type).put("quantity",line.quantity).put("unit",line.unit))}}))}
+ offlineTransferPreferences(context).edit().putString(offlineTransferKey(user),a.toString()).apply()
+}
+
 private fun transferCachePreferences(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
  return EncryptedSharedPreferences.create(context,"wimbrooke_transfer_cache",key,
@@ -1241,6 +1262,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
  var transfers by remember { mutableStateOf<List<NativeTransfer>>(emptyList()) }
+ var offlineDrafts by remember { mutableStateOf(readOfflineTransferDrafts(context,user)) }
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Transfers are loaded using your production role and branch permissions.") }
  var rejecting by remember { mutableStateOf<String?>(null) }
@@ -1311,12 +1333,42 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
      Button(onClick={
       if(fromBranch.isBlank()||toBranch.isBlank()||fromBranch==toBranch) message="Choose two different branches."
       else if(draft.isEmpty()) message="Add at least one item."
-      else scope.launch { busy=true;try {
+      else if(!hasValidatedNetwork(context)) {
+       val saved=OfflineBranchTransferDraft("local-transfer-"+java.util.UUID.randomUUID(),fromBranch,toBranch,java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),draft.map{NativeTransferLine(it.first.name,it.first.type,it.second.toString(),it.first.uom)})
+       offlineDrafts=offlineDrafts+saved;writeOfflineTransferDrafts(context,user,offlineDrafts);draft=emptyList()
+       message="Transfer draft saved securely on this device. It has NOT been sent and no stock has moved."
+      } else scope.launch { busy=true;try {
        createNativeTransfer(token,fromBranch,toBranch,draft.map { it.first.id to it.second })
        draft=emptyList();transfers=loadNativeTransfers(token,context,user);onRefreshBranch(fromBranch);message="Transfer sent. It is awaiting receiving-branch confirmation."
-      } catch(e:Exception){message=e.message ?: "Could not send transfer."} finally{busy=false} }
-     },enabled=!busy&&hasValidatedNetwork(context)&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
-     Text("Stock is reserved by the production system when the transfer is accepted. No offline stock movement is created.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
+      } catch(e:Exception){message=(e.message ?: "Could not send transfer.")+" If the connection failed during submission, check the official transfer list before retrying."} finally{busy=false} }
+     },enabled=!busy&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(!hasValidatedNetwork(context))"SAVE TRANSFER DRAFT OFFLINE" else if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
+     Text("Offline drafts do not reserve stock or create official transfers. Only the server can confirm and reserve stock.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
+    }
+   }
+  }
+  if(offlineDrafts.isNotEmpty()) {
+   Text("SAVED TRANSFER DRAFTS — NOT SENT",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
+   Text("These drafts are stored only on this device. They have no official transfer number and have not moved stock.",color=Color(0xFFFFD180),fontSize=11.sp)
+   offlineDrafts.forEach { saved ->
+    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
+     Column(Modifier.padding(12.dp)) {
+      Text(saved.fromBranch+"  →  "+saved.toBranch,color=Color.White,fontWeight=FontWeight.Bold)
+      Text(saved.createdAt+" · LOCAL DRAFT",color=Color(0xFF9EABC2),fontSize=10.sp)
+      saved.lines.forEach { line -> Text(line.name+" · "+line.quantity+" "+line.unit,color=Color(0xFFCBD5E1),fontSize=12.sp) }
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+       Button(onClick={
+        if(!hasValidatedNetwork(context)){message="Connect to the internet before submitting this saved transfer.";return@Button}
+        scope.launch { busy=true;try {
+         val matched=snapshot.transferItems.associateBy{it.name.trim().lowercase()}
+         val resolved=saved.lines.map { line -> val item=matched[line.name.trim().lowercase()] ?: throw IOException("Item '"+line.name+"' is not available in the current catalogue. Keep this draft for review.");item.id to (line.quantity.toDoubleOrNull() ?: throw IOException("Invalid saved quantity.")) }
+         createNativeTransfer(token,saved.fromBranch,saved.toBranch,resolved)
+         offlineDrafts=offlineDrafts.filterNot{it.localId==saved.localId};writeOfflineTransferDrafts(context,user,offlineDrafts)
+         transfers=loadNativeTransfers(token,context,user);onRefreshBranch(saved.fromBranch);message="Saved transfer submitted and confirmed by the server."
+        } catch(e:Exception){message=(e.message ?: "Submission outcome is uncertain.")+" The local draft was kept. Check the official transfer list before trying again."} finally{busy=false} }
+       },enabled=!busy&&hasValidatedNetwork(context)){Text("SUBMIT SAVED DRAFT")}
+       TextButton(onClick={offlineDrafts=offlineDrafts.filterNot{it.localId==saved.localId};writeOfflineTransferDrafts(context,user,offlineDrafts);message="Local draft removed. No server record was changed."},enabled=!busy){Text("DELETE LOCAL DRAFT")}
+      }
+     }
     }
    }
   }
