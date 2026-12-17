@@ -281,6 +281,9 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Text("PRINTER TEST SECTION", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Text("Test paper only · FX DEVELOPMENT · +263784552452", color = Color(0xFFB8C2D4), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = connected != null, onClick = {
                 NativePrinterSession.disconnect()
@@ -292,7 +295,7 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
                     busy = true
                     try {
                         NativePrinterSession.send(byteArrayOf(0x1B, 0x40, 0x1B, 0x61, 0x01) +
-                            "WIMBROOKE INVESTMENTS\nPRINTER TEST\n\n".toByteArray(Charsets.UTF_8) +
+                            "FX DEVELOPMENT\n+263784552452\nWIMBROOKE INVESTMENTS\nPRINTER TEST ONLY\n\n".toByteArray(Charsets.UTF_8) +
                             byteArrayOf(0x1B, 0x61, 0x00, 0x1D, 0x56, 0x00))
                         message = "Data sent to the printer. This confirms transfer, not physical paper output."
                     } catch (e: Exception) { message = e.message ?: "Printer test failed." }
