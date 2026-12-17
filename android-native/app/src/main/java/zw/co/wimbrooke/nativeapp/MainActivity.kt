@@ -784,21 +784,41 @@ private data class NativeNotificationRow(val id:String,val title:String,val mess
 
 private data class NativeTransferLine(val name:String,val type:String,val quantity:String,val unit:String)
 private data class NativeTransfer(val id:String,val fromBranch:String,val toBranch:String,val status:String,val createdBy:String,val createdAt:String,val receivedBy:String,val archivedAt:String,val lines:List<NativeTransferLine>)
-private suspend fun loadNativeTransfers(token:String):List<NativeTransfer> = withContext(Dispatchers.IO) {
- val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/branch-transfers").header("Authorization","Bearer "+token).get().build()
- request(req) { raw ->
-  val array=JSONObject(raw).optJSONArray("transfers") ?: org.json.JSONArray()
-  (0 until array.length()).mapNotNull { i ->
-   val o=array.optJSONObject(i) ?: return@mapNotNull null
-   val lineArray=o.optJSONArray("lines") ?: org.json.JSONArray()
-   val lines=(0 until lineArray.length()).mapNotNull { j ->
-    val l=lineArray.optJSONObject(j) ?: return@mapNotNull null
-    NativeTransferLine(l.optString("name",l.optString("itemName","Item")),l.optString("type","STOCK"),l.optString("quantity","0"),l.optString("unit",l.optString("uom","each")))
-   }
-   NativeTransfer(o.optString("id"),o.optString("from_branch",o.optString("fromBranch")),o.optString("to_branch",o.optString("toBranch")),o.optString("status","IN_TRANSIT"),o.optString("created_by_name",o.optString("createdByName","Staff")),o.optString("created_at",o.optString("createdAt")),o.optString("received_by_name",o.optString("receivedByName")),o.optString("archived_at",o.optString("archivedAt")),lines)
+
+private fun parseNativeTransfers(raw:String):List<NativeTransfer> {
+ val array=JSONObject(raw).optJSONArray("transfers") ?: org.json.JSONArray()
+ return (0 until array.length()).mapNotNull { i ->
+  val o=array.optJSONObject(i) ?: return@mapNotNull null
+  val lineArray=o.optJSONArray("lines") ?: org.json.JSONArray()
+  val lines=(0 until lineArray.length()).mapNotNull { j ->
+   val l=lineArray.optJSONObject(j) ?: return@mapNotNull null
+   NativeTransferLine(l.optString("name",l.optString("itemName","Item")),l.optString("type","STOCK"),l.optString("quantity","0"),l.optString("unit",l.optString("uom","each")))
   }
+  NativeTransfer(o.optString("id"),o.optString("from_branch",o.optString("fromBranch")),o.optString("to_branch",o.optString("toBranch")),o.optString("status","IN_TRANSIT"),o.optString("created_by_name",o.optString("createdByName","Staff")),o.optString("created_at",o.optString("createdAt")),o.optString("received_by_name",o.optString("receivedByName")),o.optString("archived_at",o.optString("archivedAt")),lines)
  }
 }
+private fun transferCachePreferences(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_transfer_cache",key,
+  EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+  EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private suspend fun loadNativeTransfers(token:String,context:android.content.Context,user:StaffUser):List<NativeTransfer> = withContext(Dispatchers.IO) {
+ val branch=user.branch.ifBlank{"all"}
+ val cacheKey="transfers_"+user.id+"_"+user.role+"_"+branch
+ if(hasValidatedNetwork(context)) {
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/branch-transfers").header("Authorization","Bearer "+token).get().build()
+  request(req) { raw ->
+   transferCachePreferences(context).edit().putString(cacheKey,raw).apply()
+   parseNativeTransfers(raw)
+  }
+ } else {
+  val cached=transferCachePreferences(context).getString(cacheKey,null)
+   ?: throw IOException("No saved transfer history is available offline. Open this section while online once to cache it.")
+  parseNativeTransfers(cached)
+ }
+}
+
 private suspend fun updateNativeTransfer(token:String,id:String,action:String,reason:String="") = withContext(Dispatchers.IO) {
  val encoded=java.net.URLEncoder.encode(id,"UTF-8")
  val body=if(action=="reject") JSONObject().put("reason",reason) else JSONObject()
@@ -861,13 +881,13 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  var message by remember { mutableStateOf("Transfers are loaded using your production role and branch permissions.") }
  var rejecting by remember { mutableStateOf<String?>(null) }
  var reason by remember { mutableStateOf("") }
- fun refresh() { if(!hasValidatedNetwork(context)){message="Connect to the internet to refresh branch transfers. No transfer action is queued offline.";return};scope.launch { busy=true;try { transfers=loadNativeTransfers(token);message="Transfer history updated." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
+ fun refresh() { scope.launch { busy=true;try { transfers=loadNativeTransfers(token,context,user);message=if(hasValidatedNetwork(context)) "Transfer history updated." else "Showing saved transfer history. Actions are disabled offline." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-   TextButton(onClick={refresh()},enabled=!busy&&hasValidatedNetwork(context)){Text("REFRESH")}
+   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
   }
   Text(user.branch.ifBlank{"All permitted branches"},color=Color(0xFF9EABC2),fontSize=12.sp)
   Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
