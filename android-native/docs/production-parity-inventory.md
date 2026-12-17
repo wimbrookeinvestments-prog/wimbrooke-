@@ -94,3 +94,39 @@ These are paths referenced by the production UI/client source. The HTTP method a
 3. Confirm the native login request against the read-only route implementation; do not send test mutations to production.
 4. Define local persistence, outbox/idempotency keys, sync conflict policy and offline receipt generation.
 5. Implement and test each role's full workflow before declaring feature parity.
+
+
+## Deployed Cloudflare source audit — 2026-12-17
+
+A read-only inspection of the connected Cloudflare account on 2026-12-17 confirmed that the deployed Worker is `wimbrooke-enterprise-api`, with a 100% production deployment and a D1 binding named `DB` connected to `wimbrooke_enterprise`. This is a current deployment/configuration inspection, unlike the 2026-12-11 source backup referenced above. The Worker source was retrieved through the Cloudflare API for static review only; no request was sent to the application API and no production data was changed.
+
+The deployed Worker source contains route handlers and client references for these functional areas:
+
+- Setup and authentication: setup status/first-admin setup, login, current-user session, logout.
+- Shared POS state: revision checks and branch-scoped POS state read/write.
+- Cashier sales: sales list/create, receipt edit/void/reprint, credit receipt payment.
+- Payment verification: pending payment-verification list and verify action.
+- Stock requests: cashier create/list/clear-approved; administrator list/update/delete/clear-approved.
+- Branch transfers: list/create, archive, receive and reject.
+- Orders and vouchers: order list/clear/delete/receive; voucher list/clear/delete/authorize/reject; worker payment requests.
+- Staff and activity: staff list/create/update/delete and activity.
+- Documents: list/create/update/delete/convert and document settings read/update.
+- Accounting: bootstrap, accounts create/update/delete, journals create/delete/post, trial-balance operations, reports and final reports create/list/delete.
+- Exchange rate, notifications, notification read state and device-token registration.
+
+These are source-observed route families; each action still requires a separate contract/permission review. A route appearing in the Worker does not by itself prove that every role can use it or that the native app already implements it.
+
+## Native API coverage snapshot — 2026-12-17
+
+A static scan of the current native `MainActivity.kt` found direct API references for authentication, POS/shared state, cashier sales/receipts, branch transfers, notifications, cashier/admin stock requests, documents, exchange rate, staff/activity, and accounting bootstrap/accounts/journals/reports.
+
+The following deployed route families are not currently represented as direct native API calls in that source scan and therefore remain parity items to inspect: payment verification list/verify; worker payment requests; credit-receipt settlement; order and voucher action endpoints; document-settings read/write; accounting final-report and trial-balance actions; notification device-token registration; and setup/first-admin endpoints. Some visible native screens may display cached/shared POS state instead of calling the dedicated route, so these are marked as unverified/partial rather than automatically classified as missing.
+
+Other areas needing a screen/action-level audit include branch management, asset register, debtor/customer settlement, full catalogue administration, split-payment verification, payroll operations, and the exact role/branch permissions for every action. The presence of a native menu or screen is not sufficient evidence of full workflow parity.
+
+## Audit safety and limits
+
+- This audit used Cloudflare's read-only Worker architecture inspection and Worker source retrieval on 2026-12-17, plus static reading of the native source branch.
+- No live application endpoint was called; no production records, users, balances, settings, D1 rows, Worker code, routes or deployments were changed.
+- No APK build, GitHub build, CI pipeline or deployment was started.
+- This is a stronger source audit than the 2026-12-11 backup-only inventory, but it is not yet a completed one-to-one functional parity sign-off. Request/response schemas, role gates, UI flows and offline replay behavior still need to be reconciled action by action.
