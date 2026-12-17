@@ -1872,7 +1872,7 @@ private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Uni
 
 
 private data class StockRequestRow(val id:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val status:String)
-private data class OfflineCashierStockRequest(val localId:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val reason:String)
+private data class OfflineCashierStockRequest(val localId:String,val itemName:String,val quantity:Double,val unit:String,val priority:String,val reason:String,val status:String="PENDING_LOCAL")
 private fun cashierStockRequestPrefs(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
  return EncryptedSharedPreferences.create(context,"wimbrooke_cashier_stock_requests",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
@@ -1880,10 +1880,10 @@ private fun cashierStockRequestPrefs(context:android.content.Context):android.co
 private fun cashierStockRequestKey(user:StaffUser)="queue:"+user.id+":"+user.branch
 private fun readOfflineCashierStockRequests(context:android.content.Context,user:StaffUser):List<OfflineCashierStockRequest> = try {
  val a=org.json.JSONArray(cashierStockRequestPrefs(context).getString(cashierStockRequestKey(user),"[]")?:"[]")
- (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->OfflineCashierStockRequest(o.optString("localId"),o.optString("itemName"),o.optDouble("quantity"),o.optString("unit"),o.optString("priority"),o.optString("reason"))}}
+ (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->OfflineCashierStockRequest(o.optString("localId"),o.optString("itemName"),o.optDouble("quantity"),o.optString("unit"),o.optString("priority"),o.optString("reason"),o.optString("status","PENDING_LOCAL"))}}
 }catch(_:Exception){emptyList()}
 private fun writeOfflineCashierStockRequests(context:android.content.Context,user:StaffUser,rows:List<OfflineCashierStockRequest>){
- val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("localId",x.localId).put("itemName",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("priority",x.priority).put("reason",x.reason))}
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("localId",x.localId).put("itemName",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("priority",x.priority).put("reason",x.reason).put("status",x.status))}
  cashierStockRequestPrefs(context).edit().putString(cashierStockRequestKey(user),a.toString()).apply()
 }
 
@@ -1955,8 +1955,9 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
   offlineDrafts=offlineDrafts+draft;writeOfflineCashierStockRequests(context,user,offlineDrafts);message="Request saved securely on this device. It has NOT been sent to management."
  }
  fun submitDraft(draft:OfflineCashierStockRequest){
+  if(draft.status=="CHECK_REQUIRED"){message="Check MY OFFICIAL REQUESTS first. This request may already have reached management.";return}
   if(!hasValidatedNetwork(context)){message="Connect to the internet before submitting this saved request.";return}
-  scope.launch{busy=true;try{createCashierStockRequest(token,draft.itemName,draft.quantity,draft.unit,draft.priority,draft.reason);offlineDrafts=offlineDrafts.filterNot{it.localId==draft.localId};writeOfflineCashierStockRequests(context,user,offlineDrafts);rows=loadCashierStockRequests(token);message="Request submitted and confirmed by the server."}catch(e:Exception){message=(e.message?:"Submission outcome is uncertain.")+" The saved draft was kept; check the official request list before trying again."}finally{busy=false}}
+  scope.launch{busy=true;try{createCashierStockRequest(token,draft.itemName,draft.quantity,draft.unit,draft.priority,draft.reason);offlineDrafts=offlineDrafts.filterNot{it.localId==draft.localId};writeOfflineCashierStockRequests(context,user,offlineDrafts);rows=loadCashierStockRequests(token);message="Request submitted and confirmed by the server."}catch(e:Exception){offlineDrafts=offlineDrafts.map{if(it.localId==draft.localId)it.copy(status="CHECK_REQUIRED")else it};writeOfflineCashierStockRequests(context,user,offlineDrafts);message=(e.message?:"Submission outcome is uncertain.")+" The draft is now CHECK REQUIRED. Verify the official request list before retrying."}finally{busy=false}}
  }
  LaunchedEffect(token,user.id,user.branch){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
@@ -1972,15 +1973,16 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
    val qty=quantity.toDoubleOrNull()
    if(itemName.trim().length<2||qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0)message="Enter an item name and a valid quantity."
    else if(!hasValidatedNetwork(context)){saveDraft(itemName,qty,unit,priority,reason);itemName="";quantity="1";reason=""}
-   else scope.launch{busy=true;try{createCashierStockRequest(token,itemName,qty,unit,priority,reason);itemName="";quantity="1";reason="";rows=loadCashierStockRequests(token);message="Stock request submitted and confirmed by the server."}catch(e:Exception){message=(e.message?:"Submission outcome is uncertain.")+" Save a local draft or check the official list before retrying."}finally{busy=false}}
+   else scope.launch{busy=true;try{createCashierStockRequest(token,itemName,qty,unit,priority,reason);itemName="";quantity="1";reason="";rows=loadCashierStockRequests(token);message="Stock request submitted and confirmed by the server."}catch(e:Exception){saveDraft(itemName,qty,unit,priority,reason);offlineDrafts=offlineDrafts.map{if(it.localId==offlineDrafts.lastOrNull()?.localId)it.copy(status="CHECK_REQUIRED")else it};writeOfflineCashierStockRequests(context,user,offlineDrafts);message=(e.message?:"Submission outcome is uncertain.")+" A CHECK REQUIRED local draft was saved. Check official requests before retrying."}finally{busy=false}}
   },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE REQUEST OFFLINE" else "SUBMIT STOCK REQUEST")}
   Spacer(Modifier.height(16.dp))
   if(offlineDrafts.isNotEmpty()){
    Text("SAVED ON THIS DEVICE — NOT SUBMITTED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
    offlineDrafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(12.dp)){
-    Text(draft.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(draft.quantity.toString()+" "+draft.unit+" · "+draft.priority,color=Color(0xFFB8C2D4),fontSize=12.sp)
+    Text(draft.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(draft.quantity.toString()+" "+draft.unit+" · "+draft.priority+" · "+draft.status.replace('_',' '),color=if(draft.status=="CHECK_REQUIRED")Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp)
+    if(draft.status=="CHECK_REQUIRED")Text("Check official request history before retrying. Delete this local note only after confirming whether the request exists.",color=Color(0xFFFFD180),fontSize=10.sp)
     if(draft.reason.isNotBlank())Text(draft.reason,color=Color(0xFF9EABC2),fontSize=11.sp)
-    Button(onClick={submitDraft(draft)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("SUBMIT THIS SAVED REQUEST")}
+    Button(onClick={submitDraft(draft)},enabled=!busy&&hasValidatedNetwork(context)&&draft.status=="PENDING_LOCAL",modifier=Modifier.fillMaxWidth()){Text("SUBMIT THIS SAVED REQUEST")}
    }}}
   }
   Spacer(Modifier.height(14.dp))
