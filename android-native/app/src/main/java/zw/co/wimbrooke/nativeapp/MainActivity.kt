@@ -1179,7 +1179,7 @@ private suspend fun submitNativeCashierSale(token:String,requestPayload:String,r
   val creditPrincipal=receiptPayments.filter{it.mode.uppercase()=="CREDIT"}.sumOf{it.amount}
   val history=sale.optJSONArray("paymentHistory")?:org.json.JSONArray()
   val creditPaid=(0 until history.length()).sumOf{history.optJSONObject(it)?.optDouble("amount")?:0.0}
-  val paymentVerificationPending=sale.optBoolean("paymentVerificationPending")||sale.optString("status").contains("PENDING PAYMENT VERIFICATION",true)
+  val saleStatusForVerification=sale.optString("status");val paymentVerificationPending=sale.optBoolean("paymentVerificationPending")||saleStatusForVerification.contains("PENDING PAYMENT VERIFICATION",true)||saleStatusForVerification.contains("PAYMENT VERIFICATION PENDING",true)
   val amountPaid=receiptPayments.filter{mode->val normalized=mode.mode.uppercase();if(paymentVerificationPending)normalized=="CASH" else normalized!="CREDIT"}.sumOf{it.amount}+creditPaid
   val balanceDue=(creditPrincipal-creditPaid).coerceAtLeast(0.0)
   NativeReceipt(sale.optString("id"),sale.optString("date"),sale.optString("customer",customerName.ifBlank{"Walk-in Customer"}),sale.optString("branch"),sale.optString("currency",currency),sale.optDouble("total"),sale.optString("status","PAID"),sale.optString("cashierName",sale.optString("cashierUsername")),receiptLines,receiptPayments,sale.optString("customerPhone",customerPhone),sale.optString("customerAddress",customerAddress),sale.optDouble("subtotal",receiptLines.sumOf{it.total}),sale.optDouble("exchangeRate",1.0),amountPaid,creditPrincipal,creditPaid,balanceDue)
