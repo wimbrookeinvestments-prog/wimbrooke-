@@ -12,6 +12,7 @@ import android.net.*;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
