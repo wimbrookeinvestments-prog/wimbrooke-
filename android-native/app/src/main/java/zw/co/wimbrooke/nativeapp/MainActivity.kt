@@ -203,6 +203,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Accounting & Finance" && user!!.role=="admin" -> NativeAccountingFinanceReportsScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule in listOf("Customer Database","Supplier Database") && user!!.role=="admin" -> NativeCustomerSupplierDatabaseScreen(token!!,posSnapshot!!.branch,activeModule!!,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Document Settings" && user!!.role=="admin" -> NativeDocumentSettingsScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Bluetooth Devices" && user!!.role in listOf("admin","worker") -> NativePrinterScreen({activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
@@ -881,7 +882,7 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
 private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
-  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
+  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
@@ -3779,6 +3780,62 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
   val legIndex=if(legs==null) -1 else (0 until legs.length()).firstOrNull{legs.optJSONObject(it)?.optInt("paymentIndex",it)==pending.second}?:-1
   val leg=if(legIndex>=0) legs?.optJSONObject(legIndex) else null
   AlertDialog(onDismissRequest={if(busyKey.isBlank())confirming=null},title={Text("Confirm payment verification?")},text={Text("Verify only "+(leg?.optString("mode")?:"selected payment")+" for receipt "+pending.first+"? The production server will update the matching virtual balance and accounting entry.")},confirmButton={TextButton(onClick={verify(pending.first,pending.second)},enabled=busyKey.isBlank()){Text("CONFIRM")}},dismissButton={TextButton(onClick={confirming=null},enabled=busyKey.isBlank()){Text("CANCEL")}})
+ }
+}
+
+
+
+
+@Composable
+private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val scope=rememberCoroutineScope()
+ var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
+ var settings by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var bank by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ val fields=listOf("phone" to "Branch telephone","tin" to "TIN","address" to "Branch address","accountName" to "Bank account name","bankName" to "Bank name","usdBankName" to "USD bank name","zigBankName" to "ZiG bank name","usdAccount" to "USD account number","zwgAccount" to "ZiG account number","branchCode" to "Branch code")
+ fun load(){
+  if(branch.isBlank()){message="No active branch is available.";return}
+  busy=true
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/document-settings").header("Authorization","Bearer "+token).get().build()
+  scope.launch{try{
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val a=root.optJSONArray("settings")?:org.json.JSONArray()
+   val row=(0 until a.length()).mapNotNull{a.optJSONObject(it)}.firstOrNull{it.optString("branch")==branch}?:JSONObject()
+   val b=root.optJSONArray("banking")?:org.json.JSONArray()
+   val br=(0 until b.length()).mapNotNull{b.optJSONObject(it)}.firstOrNull{it.optString("branch")==branch}?:JSONObject()
+   settings=fields.take(3).associate{it.first to row.optString(it.first)}
+   bank=fields.drop(3).associate{it.first to br.optString(it.first)}
+   message="Loaded official document and banking details for "+branch+"."
+  }catch(e:Exception){message=e.message?:"Could not load document settings."}finally{busy=false}}
+ }
+ fun save(){
+  if(branch.isBlank()){message="Choose a branch.";return}
+  val payload=JSONObject().put("branch",branch)
+  fields.forEach{(key,_)->payload.put(key,(settings[key]?:bank[key]).orEmpty().trim())}
+  busy=true;message=""
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/document-settings").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+  scope.launch{try{
+   withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   message="Branch document and banking settings saved on the Wimbrooke server."
+   load()
+  }catch(e:Exception){message=e.message?:"Could not save document settings."}finally{busy=false}}
+ }
+ LaunchedEffect(branch){load()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("BRANCH DOCUMENT SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · These details appear on official business documents.",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("SELECT BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  branches.forEach{b->FilterChip(selected=branch==b,onClick={branch=b},label={Text(b)},modifier=Modifier.padding(end=5.dp))}
+  fields.forEach{(key,label)->
+   val value=if(key in fields.take(3).map{it.first}) settings[key].orEmpty() else bank[key].orEmpty()
+   OutlinedTextField(value=value,onValueChange={v->if(key in fields.take(3).map{it.first})settings=settings+(key to v) else bank=bank+(key to v)},label={Text(label)},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=if(key=="address")2 else 1)
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Button(onClick={save()},enabled=!busy&&branch.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
+  OutlinedButton(onClick={load},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("RELOAD FROM SERVER")}
  }
 }
 
