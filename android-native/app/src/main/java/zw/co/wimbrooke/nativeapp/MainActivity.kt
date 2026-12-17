@@ -78,12 +78,12 @@ class MainActivity : ComponentActivity() {
  }
  override fun onCreate(savedInstanceState:Bundle?) {
   val splashScreen=installSplashScreen()
+  super.onCreate(savedInstanceState)
   splashScreen.setKeepOnScreenCondition { !startupReady }
   splashScreen.setOnExitAnimationListener { splashProvider ->
    splashProvider.view.animate().alpha(0f).scaleX(1.025f).scaleY(1.025f)
     .setDuration(350L).withEndAction { splashProvider.remove() }.start()
   }
-  super.onCreate(savedInstanceState)
   setContent {
    MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Ink,surface=Card,onSurface=Color.White)) {
     WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()},{startupReady=true})
