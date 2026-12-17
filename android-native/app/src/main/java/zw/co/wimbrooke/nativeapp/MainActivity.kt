@@ -717,7 +717,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
     Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
    }
-   if(user.role=="admin") TextButton(onClick=onWorkspace){Text("MENU")}
+   TextButton(onClick=onWorkspace){Text("MENU")}
    TextButton(onClick=onNotifications){Text("🔔")}
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
   }
