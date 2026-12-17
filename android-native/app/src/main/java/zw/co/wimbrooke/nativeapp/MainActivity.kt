@@ -182,6 +182,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,!hasValidatedNetwork(appContext),{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
@@ -241,6 +242,12 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
   val receiptSettings=NativeReceiptSettings(settingsObject.optString("name"),settingsObject.optString("address"),settingsObject.optString("phone"),settingsObject.optString("cell"),settingsObject.optString("tin"),settingsObject.optString("paperWidth","80").ifBlank{"80"},settingsObject.optString("footer"))
   PosSnapshot(activeBranch,branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems,receiptSettings)
  }
+}
+
+private suspend fun updateProductionExchangeRate(token:String,rate:Double)=withContext(Dispatchers.IO) {
+ val body=JSONObject().put("rate",rate).toString().toRequestBody(jsonType)
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pos/exchange-rate").header("Authorization","Bearer "+token).post(body).build()
+ request(req){raw->JSONObject(raw)}
 }
 
 private fun offlineCachePrefs(context:android.content.Context):android.content.SharedPreferences {
@@ -2393,6 +2400,39 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   }
   if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+ }
+}
+
+@Composable
+private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()->Unit,onRefresh:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var value by remember(snapshot.exchangeRate){mutableStateOf(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf(if(!hasValidatedNetwork(context)) "OFFLINE: rate changes require a live server connection." else "")}
+ val scope=rememberCoroutineScope()
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("CURRENCY & EXCHANGE RATE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Active branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=13.sp)
+  Spacer(Modifier.height(18.dp))
+  Text("Current ZiG per USD rate",color=Color(0xFFB8C2D4),fontSize=13.sp)
+  Text(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "Not available",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+  Spacer(Modifier.height(16.dp))
+  OutlinedTextField(value=value,onValueChange={value=it;message=""},label={Text("New rate (ZiG for 1 USD)")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
+  Text("Allowed range: 0.01 to 100,000,000. Changes are saved by the production server and apply to POS currency calculations.",color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
+  Button(onClick={
+   val rate=value.trim().toDoubleOrNull()
+   if(rate==null || !rate.isFinite() || rate !in 0.01..100000000.0){message="Enter a valid rate between 0.01 and 100,000,000."}
+   else if(!hasValidatedNetwork(context)){message="You are offline. Reconnect before saving the exchange rate."}
+   else scope.launch {
+    busy=true;message=""
+    try { updateProductionExchangeRate(token,rate);message="The production server accepted the exchange rate.";onRefresh() }
+    catch(e:ApiHttpException){message=if(e.statusCode==409) "The rate changed elsewhere. Refresh the POS state and review the current rate before trying again." else e.message ?: "The server rejected the rate."}
+    catch(e:Exception){message=e.message ?: "Could not save the exchange rate. Check the current server rate before retrying."}
+    finally{busy=false}
+   }
+  },enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=18.dp)){Text(if(busy)"SAVING…" else "SAVE EXCHANGE RATE")}
+  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
  }
 }
 
