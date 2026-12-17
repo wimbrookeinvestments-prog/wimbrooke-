@@ -1830,6 +1830,15 @@ private fun savePendingStockRequestUpdates(context:android.content.Context,user:
  val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("quantity",x.quantity).put("note",x.note).put("status",x.status?: ""))}
  stockRequestCache(context).edit().putString("pending:"+user.id+":"+user.branch,a.toString()).apply()
 }
+private fun readCachedManagedStockRequests(context:android.content.Context,user:StaffUser):List<NativeManagedStockRequest> = try {
+ val raw=stockRequestCache(context).getString(stockRequestCacheKey(user),null) ?: return emptyList()
+ val a=org.json.JSONArray(raw)
+ (0 until a.length()).mapNotNull{i->
+  val o=a.optJSONObject(i)?:return@mapNotNull null
+  NativeManagedStockRequest(o.optString("id"),o.optString("item_name"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("branch",user.branch),o.optString("requested_by_name"),o.optString("created_at"),o.optString("priority","NORMAL"),o.optString("reason"),o.optString("status","PENDING"),o.optString("management_note"))
+ }
+} catch(_:Exception){emptyList()}
+
 private suspend fun loadManagedStockRequests(context:android.content.Context,user:StaffUser,token:String):Pair<List<NativeManagedStockRequest>,Boolean> = withContext(Dispatchers.IO) {
  val prefs=stockRequestCache(context)
  try {
@@ -1853,7 +1862,7 @@ private suspend fun updateManagedStockRequest(token:String,id:String,quantity:Do
 @Composable
 private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:()->Unit){
  val context=LocalContext.current;val scope= rememberCoroutineScope()
- var rows by remember{mutableStateOf<List<NativeManagedStockRequest>>(emptyList())};var quantities by remember{mutableStateOf<Map<String,String>>(emptyMap())};var notes by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var rows by remember{mutableStateOf(readCachedManagedStockRequests(context,user))};var quantities by remember{mutableStateOf<Map<String,String>>(emptyMap())};var notes by remember{mutableStateOf<Map<String,String>>(emptyMap())}
  var pending by remember{mutableStateOf(pendingStockRequestUpdates(context,user))}
  var busy by remember{mutableStateOf(false)};var offline by remember{mutableStateOf(!hasValidatedNetwork(context))};var message by remember{mutableStateOf("Requests are restricted to your assigned branch.")}
  fun refresh(){scope.launch{busy=true;try{
