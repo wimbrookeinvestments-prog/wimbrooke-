@@ -2002,7 +2002,17 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var error by remember { mutableStateOf("") }
  var offline by remember { mutableStateOf(false) }
  var savedAt by remember { mutableStateOf(0L) }
- LaunchedEffect(user.id,user.branch) {
+ var reloadKey by remember { mutableIntStateOf(0) }
+ fun chooseDate(current:String,onSelected:(String)->Unit) {
+  val calendar=java.util.Calendar.getInstance()
+  if(current.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) try {
+   val parts=current.split("-");calendar.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt())
+  } catch(_:Exception) {}
+  android.app.DatePickerDialog(context,{_,year,month,day ->
+   onSelected(String.format(java.util.Locale.US,"%04d-%02d-%02d",year,month+1,day))
+  },calendar.get(java.util.Calendar.YEAR),calendar.get(java.util.Calendar.MONTH),calendar.get(java.util.Calendar.DAY_OF_MONTH)).show()
+ }
+ LaunchedEffect(user.id,user.branch,reloadKey) {
   readCachedReportState(context,user)?.let { cached ->
    savedAt=cached.second
    try {
@@ -2028,10 +2038,17 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    offline=true
   } finally { loading=false }
  }
+ val invalidRange=from.isNotBlank()&&to.isNotBlank()&&from>to
  val filtered=rows.filter { sale ->
-  if(sale.voided) false else {
-   val day=sale.date.take(10)
-   (from.isBlank() || day>=from) && (to.isBlank() || day<=to)
+  if(sale.voided||invalidRange) false else {
+   val day=try {
+    val value=sale.date.trim()
+    when {
+     value.matches(Regex("\\d{4}-\\d{2}-\\d{2}.*")) -> value.take(10)
+     else -> java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(value.toLong()))
+    }
+   } catch(_:Exception) { "" }
+   day.isNotBlank()&&(from.isBlank()||day>=from)&&(to.isBlank()||day<=to)
   }
  }
  val usd=filtered.filter{it.currency!="ZiG"}.sumOf{it.total}
@@ -2047,17 +2064,23 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     if(savedAt>0L) Text("Last saved: "+java.text.SimpleDateFormat("dd MMM yyyy, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFF9EABC2),fontSize=11.sp)
     if(loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
     if(error.isNotBlank()) Text(error,color=Color(0xFFFFC66D),fontSize=12.sp)
+    TextButton(enabled=!loading,onClick={reloadKey++}){Text("↻ REFRESH REPORT")}
    }
   }
   Spacer(Modifier.height(12.dp))
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   OutlinedTextField(from,{from=it},label={Text("From (YYYY-MM-DD)")},modifier=Modifier.weight(1f),singleLine=true)
-   OutlinedTextField(to,{to=it},label={Text("To (YYYY-MM-DD)")},modifier=Modifier.weight(1f),singleLine=true)
+  Text("Filter completed sales by date",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+   OutlinedButton(onClick={chooseDate(from){from=it}},modifier=Modifier.weight(1f)){Text(if(from.isBlank())"FROM DATE" else from)}
+   OutlinedButton(onClick={chooseDate(to){to=it}},modifier=Modifier.weight(1f)){Text(if(to.isBlank())"TO DATE" else to)}
+  }
+  Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
+   TextButton(onClick={from="";to=""}){Text("CLEAR DATES")}
+   if(invalidRange) Text("End date is before start date",color=Color(0xFFFF8A80),fontSize=11.sp)
   }
   Spacer(Modifier.height(10.dp))
   Text("Completed sales",color=Color.White,fontWeight=FontWeight.SemiBold)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
-   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("\$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
   }
   Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
@@ -2066,7 +2089,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     Column(Modifier.padding(12.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
       Text(sale.customer,color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "\$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
+      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
      }
      Text(sale.date+"  •  "+sale.status,color=Color(0xFF9EABC2),fontSize=11.sp)
     }
