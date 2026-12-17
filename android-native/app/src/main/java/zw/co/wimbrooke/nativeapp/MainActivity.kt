@@ -1499,6 +1499,16 @@ private fun writeOfflineCashierStockRequests(context:android.content.Context,use
  cashierStockRequestPrefs(context).edit().putString(cashierStockRequestKey(user),a.toString()).apply()
 }
 
+
+private fun saveOfficialCashierStockRequests(context:android.content.Context,user:StaffUser,rows:List<StockRequestRow>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("itemName",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("priority",x.priority).put("status",x.status))}
+ cashierStockRequestPrefs(context).edit().putString("official:"+user.id+":"+user.branch,a.toString()).apply()
+}
+private fun readOfficialCashierStockRequests(context:android.content.Context,user:StaffUser):List<StockRequestRow> = try {
+ val a=org.json.JSONArray(cashierStockRequestPrefs(context).getString("official:"+user.id+":"+user.branch,null)?:return emptyList())
+ (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->StockRequestRow(o.optString("id"),o.optString("itemName"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("priority","NORMAL"),o.optString("status","PENDING"))}}
+}catch(_:Exception){emptyList()}
+
 private suspend fun loadCashierStockRequests(token:String):List<StockRequestRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/stock-requests").header("Authorization","Bearer "+token).get().build()
  request(req) { raw ->
@@ -1550,7 +1560,7 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
  var itemName by remember { mutableStateOf(initialItemName) };var quantity by remember { mutableStateOf("1") };var unit by remember { mutableStateOf("each") };var priority by remember { mutableStateOf("NORMAL") };var reason by remember { mutableStateOf("") }
  var busy by remember { mutableStateOf(false) };var offline by remember{mutableStateOf(!hasValidatedNetwork(context))}
  var message by remember { mutableStateOf("Your requests are linked to your assigned branch.") }
- fun refresh() { scope.launch { busy=true;offline=!hasValidatedNetwork(context);try {if(!offline){rows=loadCashierStockRequests(token);message="Official requests updated. Offline drafts remain separate until submitted."}else message="Offline: showing saved drafts. New requests can be saved on this device."} catch(e:Exception) {message=e.message?:"Could not load requests."}finally{offlineDrafts=readOfflineCashierStockRequests(context,user);busy=false} } }
+ fun refresh() { scope.launch { busy=true;offline=!hasValidatedNetwork(context);try {if(!offline){rows=loadCashierStockRequests(token);saveOfficialCashierStockRequests(context,user,rows);message="Official requests updated. Offline drafts remain separate until submitted."}else {rows=readOfficialCashierStockRequests(context,user);message=if(rows.isEmpty())"Offline: no previously cached official request history. New requests can be saved on this device." else "OFFLINE: showing previously loaded official requests. New drafts are listed separately."}} catch(e:Exception) {rows=readOfficialCashierStockRequests(context,user);message=(e.message?:"Could not refresh requests.")+" Showing saved official history if available."}finally{offlineDrafts=readOfflineCashierStockRequests(context,user);busy=false} } }
  fun saveDraft(name:String,qty:Double,u:String,p:String,why:String){
   val draft=OfflineCashierStockRequest(java.util.UUID.randomUUID().toString(),name.trim(),qty,u.trim().ifBlank{"each"},p,why.trim())
   offlineDrafts=offlineDrafts+draft;writeOfflineCashierStockRequests(context,user,offlineDrafts);message="Request saved securely on this device. It has NOT been sent to management."
