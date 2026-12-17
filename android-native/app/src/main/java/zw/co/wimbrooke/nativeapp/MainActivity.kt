@@ -197,7 +197,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     }
    }, {
     scope.launch {
-     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+     try { withContext(Dispatchers.IO){logout(appContext,token!!)} } catch(_:Exception) {}
      withContext(Dispatchers.IO){clearToken()}
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
@@ -205,7 +205,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule="Administrator Dashboard"},{activeModule="Notifications"},{ 
    scope.launch {
     busy=true
-    try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+    try { withContext(Dispatchers.IO){logout(appContext,token!!)} } catch(_:Exception) {}
     withContext(Dispatchers.IO){clearToken()}
     token=null; user=null; branches=emptyList(); selectedBranch=null
     identifier=""; password=""; message="You have signed out."; busy=false
@@ -232,7 +232,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Fixed Assets & Depreciation" && user!!.role=="admin" -> NativeFixedAssetsScreen(token!!,{activeModule="Ledgers & Accounts"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Bluetooth Devices" && user!!.role in listOf("admin","worker") -> NativePrinterScreen({activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
-  user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(appContext,token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,!hasValidatedNetwork(appContext),{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
@@ -242,7 +242,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{
    scope.launch {
     busy=true
-    try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+    try { withContext(Dispatchers.IO){logout(appContext,token!!)} } catch(_:Exception) {}
     withContext(Dispatchers.IO){clearToken()}
     token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null; activeModule=null
     identifier=""; password=""; message="You have signed out."; busy=false
@@ -452,7 +452,8 @@ private suspend fun getCurrentUser(token:String):StaffUser=withContext(Dispatche
   parseUser(profile)
  }
 }
-private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
+private suspend fun logout(context:android.content.Context,token:String)=withContext(Dispatchers.IO) {
+ try { unregisterCurrentWimbrookeFcmToken(context,token) } catch(_:Exception) { }
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/auth/logout").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
  request(req){Unit}
 }
