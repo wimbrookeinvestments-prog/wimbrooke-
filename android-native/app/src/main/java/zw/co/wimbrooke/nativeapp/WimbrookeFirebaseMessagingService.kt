@@ -34,6 +34,21 @@ private val pushHttp by lazy {
     OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 }
 
+suspend fun unregisterCurrentWimbrookeFcmToken(context: Context, accessToken: String) {
+    withContext(Dispatchers.IO) {
+        val deviceToken = Tasks.await(FirebaseMessaging.getInstance().token)
+        val payload = JSONObject().put("token", deviceToken).toString()
+        val request = Request.Builder()
+            .url(WIMBROOKE_API + "api/notifications/device-token")
+            .header("Authorization", "Bearer " + accessToken)
+            .delete(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        pushHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Push unregistration failed: HTTP ${response.code}")
+        }
+    }
+}
+
 suspend fun registerCurrentWimbrookeFcmToken(context: Context, accessToken: String) {
     withContext(Dispatchers.IO) {
         val deviceToken = Tasks.await(FirebaseMessaging.getInstance().token)
@@ -110,8 +125,8 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        NotificationManagerCompat.from(this).notify(
+        runCatching { NotificationManagerCompat.from(this).notify(
             (data["notification_id"] ?: System.currentTimeMillis().toString()).hashCode(), notification
-        )
+        ) }
     }
 }
