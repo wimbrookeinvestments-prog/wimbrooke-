@@ -487,7 +487,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   Spacer(Modifier.height(18.dp))
   if(checkout) {
    TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
-   Text("PAYMENT CONFIRMATION",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   Text("PAYMENT DETAILS",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
    Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
    Text("1 USD = "+String.format(java.util.Locale.US,"%.2f",rate)+" ZiG · administrator rate",color=Color(0xFF9EABC2),fontSize=11.sp)
    Spacer(Modifier.height(10.dp))
@@ -568,7 +568,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    },enabled=!submitting && (currency!="ZiG" || rate>0.0),modifier=Modifier.fillMaxWidth().height(50.dp)) {
-    Text(if(submitting)"PLEASE WAIT…" else "VERIFY PAYMENT & COMPLETE SALE",fontWeight=FontWeight.Bold)
+    Text(if(submitting)"PLEASE WAIT…" else "COMPLETE SALE",fontWeight=FontWeight.Bold)
    }
   } else {
   Divider(color=Color(0xFF334155))
