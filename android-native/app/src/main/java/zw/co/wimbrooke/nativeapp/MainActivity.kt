@@ -502,7 +502,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val companyName=receiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"}
  val paperMm=receiptPaperWidthMm(receiptSettings)
  val width=if(paperMm==210)595 else (paperMm*72f/25.4f).toInt().toInt()
- val height=if(paperMm==210)842 else (220f*72f/25.4f).toInt()
+ val height=if(paperMm==210)842 else (140f*72f/25.4f).toInt()
  val margin=if(paperMm==210)42f else maxOf(6f,width*0.045f)
  val contentWidth=width-2*margin
  val qtyX=margin+contentWidth*0.57f
@@ -719,7 +719,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
-  Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+  if(user.role=="admin") Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
    Column(Modifier.padding(12.dp)){
     Text("VIRTUAL PAYMENT BALANCES"+if(onlineAvailable)" · LIVE" else " · LAST SAVED",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold)
     val walletModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT")
@@ -946,7 +946,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Text("Cart subtotal",color=Color.White,fontWeight=FontWeight.Bold)
    Text(String.format(java.util.Locale.US,"%.2f",total),color=Color.White,fontWeight=FontWeight.Bold)
   }
-  if(user.role=="worker") {
+  if(user.role=="worker"||user.role=="admin") {
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
     Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty()&&pendingSaleJson==null,modifier=Modifier.weight(1f)){Text(if(pendingSaleJson==null)"CHECKOUT" else "PENDING SALE")}
