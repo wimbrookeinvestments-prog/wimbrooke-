@@ -2107,12 +2107,45 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
  fun table(headers:List<String>,rows:List<List<String>>,widths:List<Float>) {
   ensure(24f)
   fun header(){var x=34f;headers.forEachIndexed{i,h->p.color=blue;c!!.drawRect(x,y,x+widths[i],22f+y,p);text(h,x+5f,y+15f,8f,android.graphics.Color.WHITE,true);x+=widths[i]};y+=22f}
+  fun wrapCell(value:String,maxWidth:Float):List<String> {
+   p.textSize=7.5f
+   p.typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
+   val result=mutableListOf<String>()
+   var line=""
+   value.ifBlank{"—"}.split(Regex("\\s+")).forEach { word ->
+    val candidate=if(line.isEmpty())word else "$line $word"
+    if(p.measureText(candidate)<=maxWidth) line=candidate
+    else {
+     if(line.isNotEmpty()){result.add(line);line=""}
+     if(p.measureText(word)<=maxWidth) line=word
+     else {
+      var part=""
+      word.forEach { ch ->
+       if(part.isNotEmpty()&&p.measureText(part+ch)>maxWidth){result.add(part);part=""}
+       part+=ch
+      }
+      line=part
+     }
+    }
+   }
+   if(line.isNotEmpty())result.add(line)
+   return result.ifEmpty{listOf("—")}
+  }
   header()
   val data=if(rows.isEmpty()) listOf(headers.indices.map{if(it==0)"—" else if(it==headers.lastIndex)"No records found" else "—"}) else rows
   data.forEachIndexed{idx,row->
-   if(y+27f>785f){finishPage();newPage();text(currentTableTitle,34f,y,13f,ink,true);y+=20f;header()}
-   val h=24f;var x=34f
-   row.forEachIndexed{i,v->p.color=if(idx%2==0)android.graphics.Color.rgb(246,248,252) else android.graphics.Color.WHITE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.color=line;p.style=Paint.Style.STROKE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.style=Paint.Style.FILL;text(v,x+5f,y+15f,7.5f,ink);x+=widths[i]}
+   val cells=headers.indices.map{i->wrapCell(row.getOrElse(i){"—"},(widths[i]-12f).coerceAtLeast(12f))}
+   val lineCount=cells.maxOfOrNull{it.size}?:1
+   val h=maxOf(24f,12f+lineCount*10f)
+   if(y+h+3f>785f){finishPage();newPage();text(currentTableTitle,34f,y,13f,ink,true);y+=20f;header()}
+   var x=34f
+   cells.forEachIndexed{i,cell->
+    p.color=if(idx%2==0)android.graphics.Color.rgb(246,248,252) else android.graphics.Color.WHITE
+    c!!.drawRect(x,y,x+widths[i],y+h,p)
+    p.color=line;p.style=Paint.Style.STROKE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.style=Paint.Style.FILL
+    cell.forEachIndexed{lineIndex,value->text(value,x+5f,y+13f+lineIndex*10f,7.5f,ink)}
+    x+=widths[i]
+   }
    y+=h
   }
   y+=18f
