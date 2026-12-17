@@ -645,7 +645,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
      if(receiptContacts.isNotBlank())Text(receiptContacts,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     Text("PAPER: "+previewReceiptSettings.paperWidth+"mm",color=Color(0xFF9EABC2),fontSize=9.sp)
+     Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=Color(0xFF9EABC2),fontSize=9.sp)
      Text("RECEIPT #: "+r.id,color=Color(0xFFCBD5E1),fontSize=11.sp)
      if(r.date.isNotBlank()) Text("DATE: "+r.date,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
