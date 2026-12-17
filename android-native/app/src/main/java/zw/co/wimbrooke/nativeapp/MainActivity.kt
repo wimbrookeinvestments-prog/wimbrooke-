@@ -1651,6 +1651,47 @@ private fun writePendingDocumentActions(context:android.content.Context,user:Sta
  val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("action",x.action).put("id",x.id).put("number",x.number))}
  documentPreferences(context).edit().putString(documentActionsKey(user),a.toString()).apply()
 }
+
+
+private fun enqueueOfflineDocumentActionsSync(context:android.content.Context,user:StaffUser){
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val work=OneTimeWorkRequestBuilder<OfflineDocumentActionsSyncWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-document-actions-"+user.id+"-"+user.branch,ExistingWorkPolicy.KEEP,work)
+}
+class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
+ override suspend fun doWork():Result{
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
+  if(staff.branch.isBlank())return Result.success()
+  var pending=readPendingDocumentActions(applicationContext,staff)
+  if(pending.isEmpty())return Result.success()
+  for(action in pending.toList()){
+   try{
+    var register=loadBusinessDocuments(token,staff.branch)
+    if(action.action=="DELETE"){
+     if(register.any{it.id==action.id})removeNativeBusinessDocument(token,action.id)
+     register=loadBusinessDocuments(token,staff.branch)
+     if(register.any{it.id==action.id})return Result.retry()
+    }else if(action.action=="CONVERT"){
+     val source=register.firstOrNull{it.id==action.id}?:return Result.retry()
+     if(source.convertedTo.isBlank()){
+      try{convertNativeBusinessQuote(token,action.id)}catch(_:Exception){
+       register=loadBusinessDocuments(token,staff.branch)
+       if(register.firstOrNull{it.id==action.id}?.convertedTo.isNullOrBlank())return Result.retry()
+      }
+     }
+     register=loadBusinessDocuments(token,staff.branch)
+     if(register.firstOrNull{it.id==action.id}?.convertedTo.isNullOrBlank())return Result.retry()
+    }
+    pending=pending.filterNot{it.action==action.action&&it.id==action.id}
+    writePendingDocumentActions(applicationContext,staff,pending)
+    cacheDocumentRegister(applicationContext,staff,register)
+   }catch(_:Exception){return Result.retry()}
+  }
+  return Result.success()
+ }
+}
 private suspend fun convertNativeBusinessQuote(token:String,id:String):NativeBusinessDocument = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents/"+java.net.URLEncoder.encode(id,"UTF-8")+"/convert").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
  request(req){raw->val root=JSONObject(raw);val o=root.optJSONObject("document")?:root;val payload=o.optJSONObject("payload")?:o
@@ -1723,7 +1764,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
    Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp));if(pendingActions.isNotEmpty())Text(pendingActions.size.toString()+" action(s) queued securely for automatic sync when internet returns.",color=Color(0xFFFFD180),fontSize=11.sp)
    if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
-   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFFFFD180),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
+   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFFFFD180),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
    Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
    if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
    drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
@@ -1748,7 +1789,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
   }
  }
- if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text(if(hasValidatedNetwork(context))"This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone." else "This queues the removal securely. The server document remains until the removal is confirmed after internet returns.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{if(hasValidatedNetwork(context)){removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};cacheDocumentRegister(context,user,documents);message="Document "+target.number+" was removed by the server."}else{val next=pendingActions+NativeDocumentPendingAction("DELETE",target.id,target.number);pendingActions=next;writePendingDocumentActions(context,user,next);message="REMOVAL QUEUED — PENDING SYNC. The document remains on the server until confirmed online."}}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text(if(hasValidatedNetwork(context))"REMOVE" else "QUEUE REMOVAL")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
+ if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text(if(hasValidatedNetwork(context))"This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone." else "This queues the removal securely. The server document remains until the removal is confirmed after internet returns.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{if(hasValidatedNetwork(context)){removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};cacheDocumentRegister(context,user,documents);message="Document "+target.number+" was removed by the server."}else{val next=pendingActions+NativeDocumentPendingAction("DELETE",target.id,target.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="REMOVAL QUEUED — PENDING SYNC. The document remains on the server until confirmed online."}}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text(if(hasValidatedNetwork(context))"REMOVE" else "QUEUE REMOVAL")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
 
 }
 
