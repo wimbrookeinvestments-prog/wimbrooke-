@@ -2770,7 +2770,9 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  }
 }
 
-private fun readPosSnapshotSavedAt(context:android.content.Context,branch:String):Long=try{JSONObject(offlineCachePrefs(context).getString(posCacheKey(branch),null)?:return 0L).optLong("_savedAt",0L)}catch(_:Exception){0L}
+private fun readPosSnapshotSavedAt(context:android.content.Context,branch:String):Long {
+ return try { val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null); if(raw.isNullOrBlank()) 0L else JSONObject(raw).optLong("_savedAt",0L) } catch(_:Exception) { 0L }
+}
 
 @Composable
 private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()->Unit,onRefresh:()->Unit) {
