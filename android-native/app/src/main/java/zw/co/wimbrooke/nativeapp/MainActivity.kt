@@ -2407,18 +2407,38 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  }
 }
 
+private fun adminOrdersVouchersCacheKey(branch:String)="admin-orders-vouchers:"+branch.trim().lowercase()
+private fun saveAdminOrdersVouchersCache(context:android.content.Context,branch:String,orders:List<JSONObject>,vouchers:List<JSONObject>){
+ val a=org.json.JSONArray();orders.forEach{a.put(JSONObject(it.toString()))}
+ val b=org.json.JSONArray();vouchers.forEach{b.put(JSONObject(it.toString()))}
+ val saved=JSONObject().put("orders",a).put("vouchers",b).put("savedAt",System.currentTimeMillis())
+ offlineCachePrefs(context).edit().putString(adminOrdersVouchersCacheKey(branch),saved.toString()).apply()
+}
+private fun readAdminOrdersVouchersCache(context:android.content.Context,branch:String):JSONObject?=try{
+ offlineCachePrefs(context).getString(adminOrdersVouchersCacheKey(branch),null)?.let{JSONObject(it)}
+}catch(_:Exception){null}
+
 @Composable
 private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
- var orders by remember{mutableStateOf(listOf<JSONObject>())}
- var vouchers by remember{mutableStateOf(listOf<JSONObject>())}
+ var cached by remember(branch){mutableStateOf(readAdminOrdersVouchersCache(context,branch))}
+ var orders by remember(branch){mutableStateOf((0 until (cached?.optJSONArray("orders")?.length()?:0)).mapNotNull{cached?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}})}
+ var vouchers by remember(branch){mutableStateOf((0 until (cached?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{cached?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}})}
  var tab by remember{mutableStateOf("ORDERS")}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
  fun refresh(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: purchase orders and vouchers must be refreshed from the production server.";return}
+  if(!hasValidatedNetwork(context)){
+   cached=readAdminOrdersVouchersCache(context,branch)
+   val saved=cached
+   orders=(0 until (saved?.optJSONArray("orders")?.length()?:0)).mapNotNull{saved?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+   vouchers=(0 until (saved?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{saved?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+   val stamp=saved?.optLong("savedAt",0L)?:0L
+   message=if(saved==null) "OFFLINE: no saved purchase-order or voucher records for this branch yet." else "OFFLINE · showing last saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+". These may be outdated."
+   return
+  }
   if(branch.isBlank()){message="No branch is available.";return}
   scope.launch {
    busy=true;message=""
@@ -2429,8 +2449,18 @@ private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack
     val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
     fun rows(root:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(root)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
     orders=rows("branchOrders");vouchers=rows("branchVouchers")
-    message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+"."
-   }catch(e:Exception){message=e.message?:"Could not load orders and vouchers."}
+    saveAdminOrdersVouchersCache(context,branch,orders,vouchers)
+    cached=readAdminOrdersVouchersCache(context,branch)
+    message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+". Saved securely for offline viewing."
+   }catch(e:Exception){
+    cached=readAdminOrdersVouchersCache(context,branch)
+    if(cached!=null){
+     orders=(0 until (cached?.optJSONArray("orders")?.length()?:0)).mapNotNull{cached?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+     vouchers=(0 until (cached?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{cached?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+     val stamp=cached?.optLong("savedAt",0L)?:0L
+     message=(e.message?:"Could not refresh.")+" Showing saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+"; they may be outdated."
+    }else message=e.message?:"Could not load orders and vouchers."
+   }
    finally{busy=false}
   }
  }
