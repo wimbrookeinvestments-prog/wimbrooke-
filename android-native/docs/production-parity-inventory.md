@@ -412,3 +412,6 @@ This reconciliation is based on source read-back only. It does not establish tha
 
 
 - **Branch deletion safety refinement:** the administrator branch register now scans all nested business-record collections for branch-linked records before enabling or confirming deletion, rather than checking only sales, orders, vouchers and assets. It still protects the last remaining branch and uses the Worker shared-state revision check. This is a source-level guard; runtime and concurrent-device validation remain outstanding.
+
+
+- Orders & Vouchers history protection: native clear actions now target only purchase orders still awaiting approval and vouchers still awaiting authorisation. Approved, paid, received and rejected history is retained. This prevents a convenience clear action from erasing completed purchasing/audit history. The server revision guard remains in place; verify the flow on a staging dataset before release.
