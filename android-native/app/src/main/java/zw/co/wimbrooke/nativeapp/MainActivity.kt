@@ -690,6 +690,18 @@ private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:Strin
  return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),java.time.OffsetDateTime.now().toString(),o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,"PROVISIONAL — NOT SERVER VERIFIED",user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},exchangeRate)
 }
 
+private fun offlineCashierRows(context:android.content.Context,user:StaffUser):List<CashierSaleRow> {
+ val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate ?: 1.0
+ return readOfflineCashierQueue(context,user).mapNotNull { payload ->
+  try {
+   val receipt=offlineReceiptFromPayload(payload,user,user.branch,rate)
+   CashierSaleRow(receipt.id,receipt.date,receipt.customer,receipt.branch,receipt.total,receipt.currency,receipt.status,
+    receipt.payments.joinToString(" + ") { it.mode+" "+String.format(java.util.Locale.US,"%.2f",it.amount) },
+    receipt.lines.joinToString(", ") { it.name+" × "+it.quantity },receipt.lines)
+  } catch(_:Exception){null}
+ }
+}
+
 private fun pendingCashierSalePrefs(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
  return EncryptedSharedPreferences.create(context,"wimbrooke_pending_cashier_sales",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
@@ -952,8 +964,8 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
   val bytes=pendingPdf;pendingPdf=null
   if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
  }
- fun refresh() { scope.launch { busy=true;try{sales=loadCashierSales(token);message="Sales history updated."}catch(e:Exception){message=e.message?:"Could not load sales history."}finally{busy=false} } }
- fun export(period:String,dayMillis:Long?=null) { scope.launch { busy=true;try { val fresh=loadCashierSales(token);sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
+ fun refresh() { scope.launch { busy=true;try{val official=loadCashierSales(token);sales=official+offlineCashierRows(context,user);message="Sales history updated. Provisional offline sales are listed separately."}catch(e:Exception){sales=offlineCashierRows(context,user);message=(e.message?: "Could not load server sales.")+" Showing saved provisional offline sales where available."}finally{busy=false} } }
+ fun export(period:String,dayMillis:Long?=null) { scope.launch { busy=true;try { val fresh=loadCashierSales(token)+offlineCashierRows(context,user);sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
@@ -988,7 +1000,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
     Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
     if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
-    OutlinedButton(onClick={scope.launch{busy=true;try{receipt=reprintCashierReceipt(token,sale.id);message="Receipt retrieved from production and recorded in the audit history."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved. Reconnect and try again."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "REPRINT RECEIPT")}
+    OutlinedButton(onClick={scope.launch{busy=true;try{receipt=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT")}
    } } }
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
