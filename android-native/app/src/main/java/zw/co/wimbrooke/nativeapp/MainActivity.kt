@@ -305,42 +305,51 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 private fun createCashierReceiptPdf(context:android.content.Context,receipt:NativeReceipt):ByteArray {
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
- val width=595;val height=842;val page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,1).create());val c=page.canvas
- val left=42f;val right=553f;var y=48f
+ val width=595;val height=842;val left=42f;val right=553f
+ var pageNumber=0
+ var page:PdfDocument.Page
+ var c:android.graphics.Canvas
+ var y=0f
  fun style(size:Float,bold:Boolean=false,color:Int=android.graphics.Color.rgb(25,30,40),align:Paint.Align=Paint.Align.LEFT) {
   paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=align
  }
- fun line(text:String,size:Float=10f,bold:Boolean=false,color:Int=android.graphics.Color.rgb(25,30,40),x:Float=left) {
-  style(size,bold,color);c.drawText(text.take(100),x,y,paint);y+=size+7f
- }
- try {
-  val logo=context.getDrawable(R.drawable.wimbrooke_logo)
-  if(logo!=null){val logoWidth=96;val logoHeight=64;val x=(width-logoWidth)/2;logo.setBounds(x, y.toInt(), x+logoWidth, y.toInt()+logoHeight);logo.draw(c);y+=logoHeight+8f}
- } catch(_:Exception) {}
- style(17f,true,android.graphics.Color.rgb(9,13,22));c.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",left,y,paint);y+=24f
- style(12f,true,android.graphics.Color.rgb(0,34,120));c.drawText(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL CASH RECEIPT" else "CASH RECEIPT",left,y,paint);y+=22f
- line("RECEIPT #: "+receipt.id,10f,true);line("DATE: "+receipt.date);line("BRANCH: "+receipt.branch);line("CASHIER: "+receipt.cashier)
- line("CLIENT: "+receipt.customer);if(receipt.customerPhone.isNotBlank())line("PHONE: "+receipt.customerPhone);if(receipt.customerAddress.isNotBlank())line("ADDRESS: "+receipt.customerAddress)
- y+=5f;paint.color=android.graphics.Color.rgb(0,34,120);paint.strokeWidth=1.2f;c.drawLine(left,y,right,y,paint);y+=18f
- style(9f,true);c.drawText("ITEM / SERVICE",left,y,paint);c.drawText("QTY",350f,y,paint);c.drawText("UNIT PRICE",425f,y,paint);c.drawText("LINE TOTAL",right,y,paint);y+=17f
- receipt.lines.forEach { item ->
-  if(y>height-180){style(9f);c.drawText("Additional items omitted from this page.",left,y,paint);y+=14f}
-  else {
-   style(9f);c.drawText(item.name.take(42),left,y,paint);c.drawText(item.quantity.take(10),350f,y,paint)
-   c.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),425f,y,paint)
-   c.drawText(String.format(java.util.Locale.US,"%.2f",item.total),right,y,paint);y+=16f
+ fun beginPage(continued:Boolean) {
+  pageNumber++
+  page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNumber).create());c=page.canvas;y=48f
+  if(!continued) {
+   try { val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){val w=96;val h=64;val x=(width-w)/2;logo.setBounds(x,y.toInt(),x+w,y.toInt()+h);logo.draw(c);y+=h+8f} } catch(_:Exception) {}
+   style(17f,true,android.graphics.Color.rgb(9,13,22));c.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",left,y,paint);y+=24f
+   style(12f,true,android.graphics.Color.rgb(0,34,120));c.drawText(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL CASH RECEIPT" else "CASH RECEIPT",left,y,paint);y+=22f
+   fun headerLine(label:String,value:String){style(10f,true);c.drawText(label,left,y,paint);style(10f);c.drawText(value.take(85),left+92f,y,paint);y+=17f}
+   headerLine("RECEIPT #:",receipt.id);headerLine("DATE:",receipt.date);headerLine("BRANCH:",receipt.branch);headerLine("CASHIER:",receipt.cashier)
+   headerLine("CLIENT:",receipt.customer)
+   if(receipt.customerPhone.isNotBlank())headerLine("PHONE:",receipt.customerPhone)
+   if(receipt.customerAddress.isNotBlank())headerLine("ADDRESS:",receipt.customerAddress)
+  } else {
+   style(12f,true,android.graphics.Color.rgb(0,34,120));c.drawText("CASH RECEIPT — CONTINUED",left,y,paint);y+=24f
+   style(9f);c.drawText("RECEIPT #: "+receipt.id,left,y,paint);y+=18f
   }
+  paint.color=android.graphics.Color.rgb(0,34,120);paint.strokeWidth=1.2f;c.drawLine(left,y,right,y,paint);y+=18f
+  style(9f,true);c.drawText("ITEM / SERVICE",left,y,paint);c.drawText("QTY",350f,y,paint);c.drawText("UNIT PRICE",425f,y,paint);c.drawText("LINE TOTAL",right,y,paint);y+=17f
  }
+ fun finishPage() { doc.finishPage(page) }
+ beginPage(false)
+ receipt.lines.forEach { item ->
+  if(y>height-90f){finishPage();beginPage(true)}
+  style(9f);c.drawText(item.name.take(42),left,y,paint);c.drawText(item.quantity.take(10),350f,y,paint)
+  c.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),425f,y,paint)
+  c.drawText(String.format(java.util.Locale.US,"%.2f",item.total),right,y,paint);y+=16f
+ }
+ val totalsHeight=120f+receipt.payments.size*17f+(if(receipt.status.startsWith("PROVISIONAL"))28f else 0f)
+ if(y+totalsHeight>height-45f){finishPage();beginPage(true)}
  y+=4f;paint.color=android.graphics.Color.rgb(0,34,120);c.drawLine(left,y,right,y,paint);y+=18f
- line("SUBTOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.subtotal),10f,true)
- receipt.payments.forEach{line(it.mode+": "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount))}
- y+=5f;line("TOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.total),15f,true)
- line("STATUS: "+receipt.status,9f,true,if(receipt.status.startsWith("PROVISIONAL"))android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40))
- if(receipt.status.startsWith("PROVISIONAL")) {
-  y+=8f;style(9f,true,android.graphics.Color.rgb(170,75,20));c.drawText("NOT SERVER VERIFIED — PENDING SAFE SYNCHRONISATION",left,y,paint);y+=16f
- }
- style(8f,false,android.graphics.Color.GRAY);c.drawText("Thank you for your business.",left,y+10f,paint)
- doc.finishPage(page);val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+ style(10f,true);c.drawText("SUBTOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.subtotal),left,y,paint);y+=17f
+ receipt.payments.forEach{style(9f);c.drawText(it.mode+": "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount),left,y,paint);y+=17f}
+ y+=5f;style(15f,true);c.drawText("TOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.total),left,y,paint);y+=23f
+ style(9f,true,if(receipt.status.startsWith("PROVISIONAL"))android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40));c.drawText("STATUS: "+receipt.status.take(80),left,y,paint);y+=18f
+ if(receipt.status.startsWith("PROVISIONAL")){style(9f,true,android.graphics.Color.rgb(170,75,20));c.drawText("NOT SERVER VERIFIED — PENDING SAFE SYNCHRONISATION",left,y,paint);y+=18f}
+ style(8f,false,android.graphics.Color.GRAY);c.drawText("Thank you for your business.",left,y+8f,paint)
+ finishPage();val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
 }
 private fun printCashierReceipt(context:android.content.Context,receipt:NativeReceipt) {
  val manager=context.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
@@ -348,7 +357,8 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
  val adapter=object:android.print.PrintDocumentAdapter() {
   override fun onLayout(oldAttributes:android.print.PrintAttributes?,newAttributes:android.print.PrintAttributes?,cancellationSignal:android.os.CancellationSignal,callback:LayoutResultCallback,extras:android.os.Bundle?) {
    if(cancellationSignal.isCanceled){callback.onLayoutCancelled();return}
-   callback.onLayoutFinished(android.print.PrintDocumentInfo.Builder("Wimbrooke-Receipt-"+receipt.id+".pdf").setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(1).build(),true)
+   val pageCount=runCatching{android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(java.io.File.createTempFile("wimbrooke-receipt",".pdf",context.cacheDir).apply{writeBytes(bytes)},java.io.File.READ_ONLY)).pageCount}.getOrDefault(1)
+   callback.onLayoutFinished(android.print.PrintDocumentInfo.Builder("Wimbrooke-Receipt-"+receipt.id+".pdf").setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(pageCount).build(),true)
   }
   override fun onWrite(pages:Array<out android.print.PageRange>,destination:android.os.ParcelFileDescriptor,cancellationSignal:android.os.CancellationSignal,callback:WriteResultCallback) {
    try { java.io.FileOutputStream(destination.fileDescriptor).use{it.write(bytes)};callback.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES)) }
