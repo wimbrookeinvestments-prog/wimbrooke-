@@ -807,6 +807,17 @@ private suspend fun updateNativeTransfer(token:String,id:String,action:String,re
  request(req) { JSONObject(it) }
 }
 
+private suspend fun createNativeTransfer(token:String,fromBranch:String,toBranch:String,lines:List<Pair<String,Double>>) = withContext(Dispatchers.IO) {
+ val payload=JSONObject().put("fromBranch",fromBranch).put("toBranch",toBranch)
+ val rows=org.json.JSONArray()
+ lines.forEach { (itemId,quantity) -> rows.put(JSONObject().put("itemId",itemId).put("quantity",quantity)) }
+ payload.put("lines",rows)
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/branch-transfers")
+  .header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+ request(req) { JSONObject(it) }
+}
+
+
 
 private suspend fun loadNativeNotifications(token:String):List<NativeNotificationRow> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/notifications?filter=all").header("Authorization","Bearer "+token).get().build()
@@ -860,6 +871,69 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
   }
   Text(user.branch.ifBlank{"All permitted branches"},color=Color(0xFF9EABC2),fontSize=12.sp)
   Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  val canCreate=user.role=="admin"||user.role=="manager"||user.role=="worker"
+  var fromBranch by remember(user.id,snapshot.branch) { mutableStateOf(if(user.role=="admin") snapshot.branch else user.branch) }
+  var toBranch by remember(user.id,snapshot.branch) { mutableStateOf("") }
+  var fromExpanded by remember { mutableStateOf(false) }
+  var toExpanded by remember { mutableStateOf(false) }
+  var itemExpanded by remember { mutableStateOf(false) }
+  var selectedItem by remember { mutableStateOf(snapshot.transferItems.firstOrNull()) }
+  var quantity by remember { mutableStateOf("1") }
+  var draft by remember { mutableStateOf<List<Pair<CatalogueItem,Double>>>(emptyList()) }
+  val destinations=snapshot.branches.filter { it!=fromBranch }
+  if(toBranch !in destinations) toBranch=destinations.firstOrNull().orEmpty()
+  if(canCreate) {
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Text("NEW TRANSFER",color=Color.White,fontWeight=FontWeight.Bold)
+     Text("Send goods to another branch for receiving confirmation.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=3.dp,bottom=10.dp))
+     Box {
+      OutlinedTextField(value=fromBranch,onValueChange={},readOnly=true,label={Text("From branch")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={fromExpanded=true},enabled=user.role=="admin"){Text("CHANGE")}})
+      DropdownMenu(expanded=fromExpanded,onDismissRequest={fromExpanded=false}) {
+       snapshot.branches.forEach { b -> DropdownMenuItem(text={Text(b)},onClick={fromBranch=b;fromExpanded=false;toBranch=""}) }
+      }
+     }
+     Box {
+      OutlinedTextField(value=toBranch,onValueChange={},readOnly=true,label={Text("To branch")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={toExpanded=true}){Text("SELECT")}})
+      DropdownMenu(expanded=toExpanded,onDismissRequest={toExpanded=false}) {
+       destinations.forEach { b -> DropdownMenuItem(text={Text(b)},onClick={toBranch=b;toExpanded=false}) }
+      }
+     }
+     Box {
+      OutlinedTextField(value=selectedItem?.name.orEmpty(),onValueChange={},readOnly=true,label={Text("Item / goods")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={itemExpanded=true}){Text("SELECT")}})
+      DropdownMenu(expanded=itemExpanded,onDismissRequest={itemExpanded=false}) {
+       snapshot.transferItems.forEach { item -> DropdownMenuItem(text={Text(item.name+" · "+item.type)},onClick={selectedItem=item;itemExpanded=false}) }
+      }
+     }
+     OutlinedTextField(value=quantity,onValueChange={quantity=it},label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+     Button(onClick={
+      val q=quantity.toDoubleOrNull()
+      if(selectedItem==null) message="Select an item."
+      else if(q==null||!q.isFinite()||q<=0.0) message="Enter a valid quantity greater than zero."
+      else {
+       val old=draft.indexOfFirst { it.first.id==selectedItem!!.id }
+       draft=if(old>=0) draft.mapIndexed { i,row -> if(i==old) row.first to (row.second+q) else row } else draft+(selectedItem!! to q)
+       quantity="1";message="Item added to transfer draft."
+      }
+     },enabled=selectedItem!=null&&snapshot.transferItems.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("ADD ITEM")}
+     draft.forEachIndexed { index,row ->
+      Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+       Text(row.first.name+" · "+row.first.type+" · "+row.second+" "+row.first.uom,color=Color.White,fontSize=11.sp,modifier=Modifier.weight(1f))
+       TextButton(onClick={draft=draft.filterIndexed { i,_->i!=index }}){Text("REMOVE")}
+      }
+     }
+     Button(onClick={
+      if(fromBranch.isBlank()||toBranch.isBlank()||fromBranch==toBranch) message="Choose two different branches."
+      else if(draft.isEmpty()) message="Add at least one item."
+      else scope.launch { busy=true;try {
+       createNativeTransfer(token,fromBranch,toBranch,draft.map { it.first.id to it.second })
+       draft=emptyList();transfers=loadNativeTransfers(token);message="Transfer sent. It is awaiting receiving-branch confirmation."
+      } catch(e:Exception){message=e.message ?: "Could not send transfer."} finally{busy=false} }
+     },enabled=!busy&&hasValidatedNetwork(context)&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
+     Text("Stock is reserved by the production system when the transfer is accepted. No offline stock movement is created.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
+    }
+   }
+  }
   if(transfers.isEmpty()&&!busy) Text("No transfers found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(16.dp))
   transfers.forEach { transfer ->
    val status=transfer.status.uppercase()
