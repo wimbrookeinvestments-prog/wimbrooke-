@@ -404,6 +404,69 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  style(bodySize,false,android.graphics.Color.GRAY);c.drawText(receiptSettings.footer.ifBlank{"Thank you for your business."}.take(nameLimit+20),left,y+4f,paint)
  finishPage();val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
 }
+private suspend fun printCashierReceiptToConnectedPrinter(context:android.content.Context,receipt:NativeReceipt) {
+ val settings=readCachedReceiptSettings(context,receipt.branch)
+ val paperMm=receiptPaperWidthMm(settings)
+ val pixelWidth=when(paperMm){58->384;110->832;210->1200;else->576}
+ val margin=if(pixelWidth<=384)12f else 20f
+ val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.BLACK;textSize=if(pixelWidth<=384)20f else 25f;typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.NORMAL)}
+ val bold=Paint(paint).apply{typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD)}
+ val lineHeight=paint.textSize*1.45f
+ val lines=mutableListOf<Pair<String,Boolean>>()
+ fun add(value:String,b:Boolean=false){ if(value.isNotBlank()) lines.add(value to b) }
+ fun wrap(value:String,maxChars:Int,b:Boolean=false) {
+  var rest=value
+  while(rest.length>maxChars){var cut=rest.lastIndexOf(' ',maxChars);if(cut<maxChars/2)cut=maxChars;add(rest.substring(0,cut).trim(),b);rest=rest.substring(cut).trim()}
+  if(rest.isNotBlank())add(rest,b)
+ }
+ val maxChars=when(paperMm){58->30;110->68;210->96;else->46}
+ val logo=context.getDrawable(R.drawable.wimbrooke_logo)
+ val logoHeight=if(logo!=null) (pixelWidth*0.40f).toInt() else 0
+ add(settings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},true)
+ wrap(settings.address,maxChars);wrap(listOf(settings.phone,settings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "),maxChars)
+ if(settings.tin.isNotBlank())add("TIN: "+settings.tin)
+ add(if(receipt.status.startsWith("PROVISIONAL"))"PROVISIONAL RECEIPT" else "CASH RECEIPT",true)
+ add("RECEIPT: "+receipt.id);add("DATE: "+receipt.date);add("BRANCH: "+receipt.branch);add("CASHIER: "+receipt.cashier)
+ wrap("CLIENT: "+receipt.customer,maxChars);if(receipt.customerPhone.isNotBlank())wrap("PHONE: "+receipt.customerPhone,maxChars);if(receipt.customerAddress.isNotBlank())wrap("ADDRESS: "+receipt.customerAddress,maxChars)
+ add("-".repeat(maxChars))
+ add("ITEM / QTY / PRICE / TOTAL",true)
+ receipt.lines.forEach { item ->
+  wrap(item.name,maxChars,true)
+  add("${item.quantity} ${item.unit} x ${String.format(java.util.Locale.US,"%.2f",item.unitPrice)} = ${String.format(java.util.Locale.US,"%.2f",item.total)}")
+ }
+ add("-".repeat(maxChars));add("SUBTOTAL: ${receipt.currency} ${String.format(java.util.Locale.US,"%.2f",receipt.subtotal)}",true)
+ receipt.payments.forEach{add("${it.mode}: ${receipt.currency} ${String.format(java.util.Locale.US,"%.2f",it.amount)}")}
+ add("TOTAL: ${receipt.currency} ${String.format(java.util.Locale.US,"%.2f",receipt.total)}",true)
+ add("STATUS: "+receipt.status,true)
+ if(receipt.status.startsWith("PROVISIONAL")){add("NOT SERVER VERIFIED",true);add("PROVISIONAL - NOT A FINAL POSTED RECEIPT",true)}
+ wrap(settings.footer.ifBlank{"Thank you for your business."},maxChars)
+ val height=(logoHeight+32+lines.size*lineHeight+80).toInt().coerceAtLeast(256)
+ val bitmap=android.graphics.Bitmap.createBitmap(pixelWidth,height,android.graphics.Bitmap.Config.ARGB_8888)
+ val canvas=android.graphics.Canvas(bitmap);canvas.drawColor(android.graphics.Color.WHITE)
+ var y=margin
+ if(logo!=null){val w=(pixelWidth*0.46f).toInt();val h=(w*160f/240f).toInt();logo.setBounds((pixelWidth-w)/2,y.toInt(),(pixelWidth+w)/2,y.toInt()+h);logo.draw(canvas);y+=h+14}
+ lines.forEachIndexed { index,pair ->
+  val p=if(pair.second)bold else paint
+  if(pair.first.startsWith("---")||pair.first.startsWith("----")){canvas.drawLine(margin,y,pixelWidth-margin,y,p);y+=lineHeight}
+  else {canvas.drawText(pair.first.take(maxChars+8),margin,y,p);y+=lineHeight}
+ }
+ val usedHeight=(y+24).toInt().coerceAtMost(height)
+ val cropped=android.graphics.Bitmap.createBitmap(bitmap,0,0,pixelWidth,usedHeight)
+ val bytes=java.io.ByteArrayOutputStream()
+ bytes.write(byteArrayOf(0x1B,0x40,0x1B,0x61,0x00))
+ val widthBytes=(pixelWidth+7)/8
+ val rowData=ByteArray(widthBytes*usedHeight)
+ for(yy in 0 until usedHeight) for(xx in 0 until pixelWidth) {
+  val color=cropped.getPixel(xx,yy)
+  val luminance=(android.graphics.Color.red(color)*299+android.graphics.Color.green(color)*587+android.graphics.Color.blue(color)*114)/1000
+  if(luminance<160){val offset=yy*widthBytes+xx/8;rowData[offset]=(rowData[offset].toInt() or (0x80 ushr (xx%8))).toByte()}
+ }
+ bytes.write(byteArrayOf(0x1D,0x76,0x30,0x00,(widthBytes and 0xFF).toByte(),((widthBytes shr 8) and 0xFF).toByte(),(usedHeight and 0xFF).toByte(),((usedHeight shr 8) and 0xFF).toByte()))
+ bytes.write(rowData);bytes.write(byteArrayOf(0x0A,0x0A,0x0A))
+ NativePrinterSession.send(bytes.toByteArray())
+ bitmap.recycle();cropped.recycle()
+}
+
 private fun printCashierReceipt(context:android.content.Context,receipt:NativeReceipt) {
  val manager=context.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
  val bytes=createCashierReceiptPdf(context,receipt)
@@ -691,7 +754,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      Text("Receipt printing and PDF export",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
       OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,r);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
-      Button(onClick={try{printCashierReceipt(context,r);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("PRINT RECEIPT")}
+      Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,r);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
      }
      statusMessage?.let{Text(it,color=Color(0xFFB8C8FF),fontSize=10.sp)}
     }
@@ -1226,7 +1289,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     Text("STATUS: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      OutlinedButton(onClick={try{pendingHistoryReceiptPdf=createCashierReceiptPdf(context,r);historyReceiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){message=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
-     Button(onClick={try{printCashierReceipt(context,r);message="Receipt sent to Android print service."}catch(e:Exception){message=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("PRINT RECEIPT")}
+     Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,r);message="Receipt data sent to connected thermal printer."}catch(e:Exception){message=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
     }
    }} }
   }
