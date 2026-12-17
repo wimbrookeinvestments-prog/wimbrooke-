@@ -409,3 +409,6 @@ A second read-back of the current native source shows that several entries in th
 - **Push notification lifecycle:** Firebase Messaging dependency, matching Android client configuration, manifest service, Android 13+ notification permission request, registration after sign-in/permission grant, token refresh registration and best-effort unregistration during logout are present in source.
 
 This reconciliation is based on source read-back only. It does not establish that these flows compile, that the Cloudflare Firebase service-account secret is valid, that FCM delivery succeeds, or that server role/branch rules behave correctly at runtime. The first-admin setup endpoint remains intentionally unimplemented pending confirmation that the production deployment exposes first-time setup to normal app users. Do not enable an alternate administrator-creation path without verifying the Worker security gates.
+
+
+- **Branch deletion safety refinement:** the administrator branch register now scans all nested business-record collections for branch-linked records before enabling or confirming deletion, rather than checking only sales, orders, vouchers and assets. It still protects the last remaining branch and uses the Worker shared-state revision check. This is a source-level guard; runtime and concurrent-device validation remain outstanding.
