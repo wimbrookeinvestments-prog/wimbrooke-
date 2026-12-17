@@ -442,7 +442,9 @@ private fun parseUser(o:JSONObject)=StaffUser(
 )
 private class ApiHttpException(val statusCode:Int,message:String):IOException(message)
 private fun <T> request(req:Request,parse:(String)->T):T {
- http.newCall(req).execute().use { res ->
+ // Native Android POST/PUT requests must carry the same trusted Origin accepted by the API.
+ val trustedRequest=if(req.method=="POST"||req.method=="PUT") req.newBuilder().header("Origin",BuildConfig.API_BASE_URL.trimEnd('/')).build() else req
+ http.newCall(trustedRequest).execute().use { res ->
   val body=res.body?.string().orEmpty()
   if(!res.isSuccessful) {
    val error=try{JSONObject(body).optString("error")}catch(_:Exception){""}
