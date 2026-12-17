@@ -462,6 +462,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
          val item=itemMap[line.optString("id")]?:throw IOException("An item is missing from the saved branch catalogue.")
          line.put("name",item.name).put("uom",item.uom).put("unitPrice",item.price).put("total",Math.round(item.price*line.optDouble("qty")*100.0)/100.0)
         }
+        payloadObject.put("localCreatedAt",java.time.OffsetDateTime.now().toString())
         val saved=payloadObject.toString()
         offlineQueue=offlineQueue+saved
         writeOfflineCashierQueue(context,user,offlineQueue)
@@ -687,7 +688,7 @@ private fun offlineReceiptFromPayload(payload:String,user:StaffUser,branch:Strin
  val legs=o.optJSONArray("payments")?:org.json.JSONArray()
  val payments=(0 until legs.length()).mapNotNull{i->legs.optJSONObject(i)?.let{NativeReceiptPayment(it.optString("mode"),it.optDouble("amount"))}}
  val total=payments.sumOf{it.amount}
- return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),java.time.OffsetDateTime.now().toString(),o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,"PROVISIONAL — NOT SERVER VERIFIED",user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},exchangeRate)
+ return NativeReceipt("LOCAL-"+o.optString("clientRequestId").take(8),o.optString("localCreatedAt").ifBlank{java.time.OffsetDateTime.now().toString()},o.optString("customerName").ifBlank{"Walk-in Customer"},branch,currency,total,"PROVISIONAL — NOT SERVER VERIFIED",user.fullName.ifBlank{user.username},receiptLines,payments,o.optString("customerPhone"),o.optString("customerAddress"),receiptLines.sumOf{it.total},exchangeRate)
 }
 
 private fun offlineCashierRows(context:android.content.Context,user:StaffUser):List<CashierSaleRow> {
