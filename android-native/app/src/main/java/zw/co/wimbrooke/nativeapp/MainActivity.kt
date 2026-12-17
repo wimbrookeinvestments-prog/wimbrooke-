@@ -1456,6 +1456,18 @@ private fun createCashierTransactionsPdf(rows:List<CashierSaleRow>,period:String
 }
 
 @Composable
+private fun cashierSaleDateMillis(value:String):Long? {
+ val raw=value.trim()
+ if(raw.isBlank()) return null
+ try { return java.time.Instant.parse(raw).toEpochMilli() } catch(_:Exception) {}
+ try { return java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() } catch(_:Exception) {}
+ try { return java.time.LocalDateTime.parse(raw).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() } catch(_:Exception) {}
+ try { return java.time.LocalDate.parse(raw.take(10)).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() } catch(_:Exception) {}
+ val patterns=listOf("yyyy-MM-dd HH:mm:ss","yyyy-MM-dd'T'HH:mm:ss","dd/MM/yyyy HH:mm:ss","dd/MM/yyyy","MM/dd/yyyy")
+ for(pattern in patterns) try { return java.text.SimpleDateFormat(pattern,java.util.Locale.US).apply{isLenient=false}.parse(raw)?.time } catch(_:Exception) {}
+ return null
+}
+
 private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:()->Unit,onNewSale:()->Unit) {
  val scope= rememberCoroutineScope();val context= LocalContext.current
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
@@ -1468,6 +1480,8 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
   if(uri!=null&&bytes!=null) scope.launch { try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="Receipt PDF saved." } catch(e:Exception){message=e.message?:"Receipt PDF could not be saved."} }
  }
  var view by remember { mutableStateOf("home") };var pendingPdf by remember { mutableStateOf<ByteArray?>(null) };var selectedDayMillis by remember { mutableStateOf<Long?>(null) }
+ var fromDateMillis by remember { mutableStateOf<Long?>(null) };var toDateMillis by remember { mutableStateOf<Long?>(null) }
+ var appliedFromMillis by remember { mutableStateOf<Long?>(null) };var appliedToMillis by remember { mutableStateOf<Long?>(null) }
  val pdfLauncher= rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingPdf;pendingPdf=null
   if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
@@ -1499,9 +1513,34 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    Text("Each report contains only your transactions in that period. Your original sales remain unchanged.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
   } else {
    OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH TRANSACTIONS")}
-   Text("VISIBLE TRANSACTIONS: "+sales.size,color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=10.dp))
-   if(sales.isEmpty()) Text("No sales transactions found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-   sales.forEach { sale -> Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) { Column(Modifier.padding(14.dp)) {
+   fun chooseRangeDate(isFrom:Boolean) {
+    val current=if(isFrom)fromDateMillis else toDateMillis
+    val calendar=java.util.Calendar.getInstance().apply{timeInMillis=current?:System.currentTimeMillis()}
+    android.app.DatePickerDialog(context,{_,year,month,day->
+     val picked=java.util.Calendar.getInstance().apply{set(java.util.Calendar.YEAR,year);set(java.util.Calendar.MONTH,month);set(java.util.Calendar.DAY_OF_MONTH,day);set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}.timeInMillis
+     if(isFrom)fromDateMillis=picked else toDateMillis=picked
+    },calendar.get(java.util.Calendar.YEAR),calendar.get(java.util.Calendar.MONTH),calendar.get(java.util.Calendar.DAY_OF_MONTH)).apply{datePicker.maxDate=System.currentTimeMillis()}.show()
+   }
+   fun rangeLabel(value:Long?):String = value?.let{java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault()).format(java.util.Date(it))} ?: "SELECT DATE"
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    OutlinedButton(onClick={chooseRangeDate(true)},enabled=!busy,modifier=Modifier.weight(1f)){Text("FROM: "+rangeLabel(fromDateMillis),fontSize=11.sp)}
+    OutlinedButton(onClick={chooseRangeDate(false)},enabled=!busy,modifier=Modifier.weight(1f)){Text("TO: "+rangeLabel(toDateMillis),fontSize=11.sp)}
+   }
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    Button(onClick={
+     if(fromDateMillis==null||toDateMillis==null)message="Select both From and To dates."
+     else if(fromDateMillis!!>toDateMillis!!)message="The From date must not be after the To date."
+     else {appliedFromMillis=fromDateMillis;appliedToMillis=toDateMillis;message="Showing transactions from "+rangeLabel(fromDateMillis)+" to "+rangeLabel(toDateMillis)+"."}
+    },enabled=!busy,modifier=Modifier.weight(1f)){Text("APPLY FILTER")}
+    OutlinedButton(onClick={fromDateMillis=null;toDateMillis=null;appliedFromMillis=null;appliedToMillis=null;message="Date filter cleared. Showing all your transactions."},enabled=!busy,modifier=Modifier.weight(1f)){Text("CLEAR")}
+   }
+   val visibleSales=if(appliedFromMillis==null||appliedToMillis==null)sales else sales.filter{sale->
+    val time=cashierSaleDateMillis(sale.date)
+    time!=null&&time>=appliedFromMillis!!&&time<appliedToMillis!!+24L*60L*60L*1000L
+   }
+   Text("VISIBLE TRANSACTIONS: "+visibleSales.size+" / "+sales.size,color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=10.dp))
+   if(visibleSales.isEmpty()) Text(if(sales.isEmpty())"No sales transactions found." else "No transactions match this date range.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+   visibleSales.forEach { sale -> Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) { Column(Modifier.padding(14.dp)) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(sale.id,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(sale.status,color=Color(0xFF9CB5FF),fontSize=10.sp) }
     Text(sale.customer,color=Color(0xFFB8C2D4),fontSize=13.sp);if(sale.date.isNotBlank())Text(sale.date,color=Color(0xFF8491A8),fontSize=10.sp)
     if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
