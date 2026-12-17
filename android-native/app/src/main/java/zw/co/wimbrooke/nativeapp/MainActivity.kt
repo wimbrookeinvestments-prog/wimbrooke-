@@ -2027,8 +2027,22 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
 }
 
 
-private fun xlsxEscape(value:String):String = value
- .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"),"")
+private fun xlsxXmlSafe(value:String):String {
+ val out=StringBuilder(value.length)
+ var index=0
+ while(index<value.length) {
+  val ch=value[index]
+  when {
+   ch=='\\t'||ch=='\\n'||ch=='\\r'||ch in '\\u0020'..'\\uD7FF'||ch in '\\uE000'..'\\uFFFD' -> out.append(ch)
+   ch in '\\uD800'..'\\uDBFF' && index+1<value.length && value[index+1] in '\\uDC00'..'\\uDFFF' -> {
+    out.append(ch);out.append(value[index+1]);index++
+   }
+  }
+  index++
+ }
+ return out.toString()
+}
+private fun xlsxEscape(value:String):String = xlsxXmlSafe(value)
  .replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
 private fun xlsxColumn(index:Int):String {
  var n=index+1;var out=""
