@@ -1,5 +1,8 @@
 package zw.co.wimbrooke.nativeapp
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.graphics.Paint
@@ -10,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
@@ -109,6 +113,23 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
  var activeModule by remember { mutableStateOf<String?>(null) }
  var selectedStockItem by remember { mutableStateOf("") }
+
+  val pushPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+   val activeToken=token
+   if(granted && activeToken!=null) scope.launch {
+    runCatching { registerCurrentWimbrookeFcmToken(appContext,activeToken) }
+   }
+  }
+  LaunchedEffect(user?.id,token) {
+   if(user!=null && token!=null) {
+    if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(appContext,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+     pushPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+     val activeToken=token!!
+     scope.launch { runCatching { registerCurrentWimbrookeFcmToken(appContext,activeToken) } }
+    }
+   }
+  }
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   cacheStaffUser(appContext,staff)
