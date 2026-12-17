@@ -1229,6 +1229,13 @@ private fun transferCachePreferences(context:android.content.Context):android.co
   EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
   EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
 }
+private fun readCachedNativeTransfers(context:android.content.Context,user:StaffUser):List<NativeTransfer> {
+ val branch=user.branch.ifBlank{"all"}
+ val cacheKey="transfers_"+user.id+"_"+user.role+"_"+branch
+ val raw=transferCachePreferences(context).getString(cacheKey,null) ?: return emptyList()
+ return runCatching { parseNativeTransfers(raw) }.getOrDefault(emptyList())
+}
+
 private suspend fun loadNativeTransfers(token:String,context:android.content.Context,user:StaffUser):List<NativeTransfer> = withContext(Dispatchers.IO) {
  val branch=user.branch.ifBlank{"all"}
  val cacheKey="transfers_"+user.id+"_"+user.role+"_"+branch
@@ -1302,7 +1309,7 @@ private fun hasValidatedNetwork(context:android.content.Context):Boolean {
 private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:PosSnapshot,onBack:()->Unit,onRefreshBranch:(String)->Unit) {
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
- var transfers by remember { mutableStateOf<List<NativeTransfer>>(emptyList()) }
+ var transfers by remember { mutableStateOf(readCachedNativeTransfers(context,user)) }
  var offlineDrafts by remember { mutableStateOf(readOfflineTransferDrafts(context,user)) }
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Transfers are loaded using your production role and branch permissions.") }
