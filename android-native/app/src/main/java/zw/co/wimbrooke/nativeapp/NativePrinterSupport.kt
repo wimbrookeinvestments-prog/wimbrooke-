@@ -90,17 +90,23 @@ internal object NativePrinterSession {
         if (!manager.hasPermission(device)) throw SecurityException("USB permission has not been granted for this printer.")
         var chosenInterface: android.hardware.usb.UsbInterface? = null
         var outEndpoint: android.hardware.usb.UsbEndpoint? = null
-        for (i in 0 until device.interfaceCount) {
-            val candidate = device.getInterface(i)
-            for (e in 0 until candidate.endpointCount) {
-                val endpoint = candidate.getEndpoint(e)
-                if (endpoint.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
-                    endpoint.direction == UsbConstants.USB_DIR_OUT
-                ) {
-                    chosenInterface = candidate
-                    outEndpoint = endpoint
-                    break
+        // Prefer standard USB Printer class (class code 7), then generic ESC/POS bulk OUT.
+        for (pass in 0..1) {
+            for (i in 0 until device.interfaceCount) {
+                val candidate = device.getInterface(i)
+                val isPrinterClass = candidate.interfaceClass == 7
+                if ((pass == 0 && !isPrinterClass) || (pass == 1 && isPrinterClass)) continue
+                for (e in 0 until candidate.endpointCount) {
+                    val endpoint = candidate.getEndpoint(e)
+                    if (endpoint.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
+                        endpoint.direction == UsbConstants.USB_DIR_OUT
+                    ) {
+                        chosenInterface = candidate
+                        outEndpoint = endpoint
+                        break
+                    }
                 }
+                if (outEndpoint != null) break
             }
             if (outEndpoint != null) break
         }
@@ -163,16 +169,16 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         mutableStateOf(Build.VERSION.SDK_INT < 31 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
     }
+    // The screen lists paired devices only; it does not perform Bluetooth scanning.
     val btPermissions = remember {
-        if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
-        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
+        else emptyArray()
     }
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        hasBtPermission = if (Build.VERSION.SDK_INT >= 31)
-            result[Manifest.permission.BLUETOOTH_CONNECT] == true && result[Manifest.permission.BLUETOOTH_SCAN] == true
-        else result[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        hasBtPermission = Build.VERSION.SDK_INT < 31 ||
+            result[Manifest.permission.BLUETOOTH_CONNECT] == true
         if (hasBtPermission) {
             try { paired = adapter?.bondedDevices?.toList()?.sortedBy { it.name ?: it.address } ?: emptyList() }
             catch (e: Exception) { message = e.message ?: "Could not read paired Bluetooth devices." }
@@ -210,7 +216,7 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Button(onClick = {
-            if (!hasBtPermission) permissionLauncher.launch(btPermissions)
+            if (!hasBtPermission && btPermissions.isNotEmpty()) permissionLauncher.launch(btPermissions)
             else refreshDevices()
         }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH PRINTERS") }
         OutlinedButton(onClick = {
