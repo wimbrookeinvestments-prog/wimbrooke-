@@ -15,7 +15,7 @@ It is not a replacement backend. It must continue using the existing live sign-i
 - Separate manual-only GitHub Actions workflow; pushes do not start APK builds.
 
 ## Important before release
-The original logo is embedded for the Android launcher icon and splash. The sign-in page logo is part of the existing hosted web app and is not changed by this wrapper branch. The sign-in and scoped offline queue/cache bridge names and data contracts have been inspected against the live web-app JavaScript. The wrapper bridge still requires full compile and device compatibility testing. Bluetooth printer compatibility, 58/80/110mm receipt fidelity, offline login/sync, and PDF behavior require compile and device testing before release. The wrapper splash/icon does not alter the sign-in page hosted by the existing web app.
+The original logo is embedded for the Android launcher icon and splash. The sign-in page logo is part of the existing hosted web app and is not changed by this wrapper branch. The sign-in and scoped offline queue/cache bridge names and data contracts have been inspected against the live web-app JavaScript. The wrapper bridge still requires full compile and device compatibility testing. The Android bridge exposes both live web-app bridge names for offline storage and Bluetooth, including the expected `printReceipt` call. Bluetooth printer compatibility, 58/80/110mm receipt fidelity, offline login/sync, and PDF behavior still require compile and device testing before release. The wrapper splash/icon does not alter the sign-in page hosted by the existing web app.
 
 ## Build environment
 JDK 17, Android SDK platform 35 and Gradle 8.9. The workflow is manual-only and has not been run. No APK has been built yet.
