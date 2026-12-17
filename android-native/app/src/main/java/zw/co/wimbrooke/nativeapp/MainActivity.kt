@@ -142,6 +142,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    }
   })
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
@@ -475,7 +476,7 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
-  "manager"->listOf("POS & Sales","Branch Transfers","Stock Requests","Reports")
+  "manager"->listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
   else->emptyList()
@@ -1143,6 +1144,91 @@ private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit,initia
      Text(requestRow.status.replace('_',' '),color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
     }
    }
+  }
+ }
+}
+
+
+private data class NativeBusinessDocument(val id:String,val number:String,val type:String,val status:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val total:Double)
+private data class NativeDocumentDraft(val id:String,val type:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val itemName:String,val quantity:Double,val unit:String,val unitPrice:Double,val discount:Double,val status:String,val lastError:String="")
+private fun documentPreferences(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_documents",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun documentDraftKey(user:StaffUser)="drafts:${user.id}:${user.branch}"
+private fun readDocumentDrafts(context:android.content.Context,user:StaffUser):List<NativeDocumentDraft> {
+ val raw=documentPreferences(context).getString(documentDraftKey(user),"[]") ?: "[]"
+ val a=try{org.json.JSONArray(raw)}catch(_:Exception){org.json.JSONArray()}
+ return (0 until a.length()).mapNotNull { i -> try { val o=a.getJSONObject(i);NativeDocumentDraft(o.getString("id"),o.getString("type"),o.getString("customer"),o.getString("issueDate"),o.getString("dueDate"),o.getString("currency"),o.getString("itemName"),o.getDouble("quantity"),o.getString("unit"),o.getDouble("unitPrice"),o.getDouble("discount"),o.getString("status"),o.optString("lastError")) }catch(_:Exception){null} }
+}
+private fun writeDocumentDrafts(context:android.content.Context,user:StaffUser,rows:List<NativeDocumentDraft>) {
+ val a=org.json.JSONArray()
+ rows.forEach { x -> a.put(JSONObject().put("id",x.id).put("type",x.type).put("customer",x.customer).put("issueDate",x.issueDate).put("dueDate",x.dueDate).put("currency",x.currency).put("itemName",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("unitPrice",x.unitPrice).put("discount",x.discount).put("status",x.status).put("lastError",x.lastError)) }
+ documentPreferences(context).edit().putString(documentDraftKey(user),a.toString()).apply()
+}
+private suspend fun loadBusinessDocuments(token:String,branch:String):List<NativeBusinessDocument> = withContext(Dispatchers.IO) {
+ val encoded=java.net.URLEncoder.encode(branch,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents?branch="+encoded).header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val a=JSONObject(raw).optJSONArray("documents") ?: org.json.JSONArray()
+  (0 until a.length()).mapNotNull { i -> val o=a.optJSONObject(i) ?: return@mapNotNull null;val p=o.optJSONObject("payload") ?: JSONObject()
+   NativeBusinessDocument(o.optString("id",p.optString("id")),o.optString("doc_number",p.optString("number")),o.optString("doc_type",p.optString("type")),o.optString("status",p.optString("status")),p.optString("customer"),p.optString("issueDate"),p.optString("dueDate"),p.optString("currency","USD"),p.optDouble("total"))
+  }
+ }
+}
+private suspend fun submitBusinessDocumentDraft(token:String,branch:String,draft:NativeDocumentDraft):NativeBusinessDocument = withContext(Dispatchers.IO) {
+ val lineTotal=kotlin.math.round(draft.quantity*draft.unitPrice*100.0)/100.0
+ val discount=draft.discount.coerceIn(0.0,lineTotal)
+ val payload=JSONObject().put("type",draft.type).put("customer",draft.customer.trim()).put("customerPhone","").put("customerEmail","").put("issueDate",draft.issueDate).put("dueDate",draft.dueDate).put("currency",draft.currency)
+  .put("lines",org.json.JSONArray().put(JSONObject().put("name",draft.itemName.trim()).put("description","").put("qty",draft.quantity).put("unit",draft.unit).put("unitPrice",draft.unitPrice).put("total",lineTotal)))
+  .put("subtotal",lineTotal).put("discount",discount).put("total",kotlin.math.round((lineTotal-discount)*100.0)/100.0)
+ val encoded=java.net.URLEncoder.encode(branch,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents?branch="+encoded).header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+ request(req) { raw ->
+  val root=JSONObject(raw);val o=root.optJSONObject("document") ?: root;val id=o.optString("id");val number=o.optString("number",o.optString("doc_number"))
+  if(id.isBlank()||number.isBlank()) throw IOException("The server did not confirm the document ID and official number.")
+  val p=o.optJSONObject("payload") ?: JSONObject()
+  NativeBusinessDocument(id,number,o.optString("doc_type",draft.type),o.optString("status","ISSUED"),p.optString("customer",draft.customer),p.optString("issueDate",draft.issueDate),p.optString("dueDate",draft.dueDate),p.optString("currency",draft.currency),p.optDouble("total",lineTotal-discount))
+ }
+}
+@Composable
+private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val context=LocalContext.current;val scope= rememberCoroutineScope()
+ var documents by remember { mutableStateOf<List<NativeBusinessDocument>>(emptyList()) }
+ var drafts by remember { mutableStateOf(readDocumentDrafts(context,user)) }
+ var busy by remember { mutableStateOf(false) };var showForm by remember { mutableStateOf(false) }
+ var type by remember { mutableStateOf("QUOTE") };var customer by remember { mutableStateOf("") }
+ var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())) };var dueDate by remember { mutableStateOf(issueDate) }
+ var currency by remember { mutableStateOf("USD") };var itemName by remember { mutableStateOf("") };var quantity by remember { mutableStateOf("1") };var unit by remember { mutableStateOf("each") };var unitPrice by remember { mutableStateOf("0.00") };var discount by remember { mutableStateOf("0.00") }
+ var message by remember { mutableStateOf("Documents are branch-scoped. Offline documents remain local drafts until submitted online.") }
+ fun refresh(){scope.launch{busy=true;try{documents=loadBusinessDocuments(token,user.branch);message="Document register refreshed from the server."}catch(e:Exception){message=e.message?:"Could not load the document register."}finally{busy=false}}}
+ LaunchedEffect(token,user.branch){refresh()}
+ val q=quantity.toDoubleOrNull()?:0.0;val price=unitPrice.toDoubleOrNull()?:0.0;val subtotal=q*price;val discountValue=discount.toDoubleOrNull()?:0.0
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("QUOTATIONS & INVOICES",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(!showForm){
+   Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
+   Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
+   if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
+   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold)}}}
+   Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
+   if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
+   drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
+    Text(draft.type+" · "+draft.customer,color=Color.White,fontWeight=FontWeight.Bold);Text(draft.itemName+" × "+draft.quantity+" · "+draft.status,color=Color(0xFFB8C2D4),fontSize=11.sp);if(draft.lastError.isNotBlank())Text(draft.lastError,color=Color(0xFFFFB4AB),fontSize=11.sp)
+    Button(onClick={if(draft.status!="LOCAL DRAFT")message="This submission needs a register check. It will not be sent again automatically." else scope.launch{busy=true;val changed=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError="Submission started. Check the server register if the response is lost.")else it};drafts=changed;writeDocumentDrafts(context,user,changed)
+     try{val result=submitBusinessDocumentDraft(token,user.branch,draft);val remaining=drafts.filter{it.id!=draft.id};drafts=remaining;writeDocumentDrafts(context,user,remaining);documents=listOf(result)+documents;message="Document "+result.number+" was confirmed by the server."}
+     catch(e:Exception){val revised=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError=e.message?:"Check the register before retrying.")else it};drafts=revised;writeDocumentDrafts(context,user,revised);message=e.message?:"Submission needs review."}finally{busy=false}
+    }},enabled=!busy&&draft.status=="LOCAL DRAFT",modifier=Modifier.fillMaxWidth()){Text(if(draft.status=="LOCAL DRAFT")"SUBMIT ONLINE" else "CHECK REGISTER BEFORE RETRY")}
+   }}}
+  }else{
+   TextButton(onClick={showForm=false}){Text("‹ BACK TO DOCUMENT REGISTER")};Text("NEW DOCUMENT",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=type=="QUOTE",onClick={type="QUOTE"},label={Text("QUOTATION")});FilterChip(selected=type=="INVOICE",onClick={type="INVOICE"},label={Text("INVOICE")})}
+   OutlinedTextField(customer,{customer=it.take(160)},Modifier.fillMaxWidth(),label={Text("Customer name")},singleLine=true);OutlinedTextField(issueDate,{issueDate=it},Modifier.fillMaxWidth(),label={Text("Issue date (YYYY-MM-DD)")},singleLine=true);OutlinedTextField(dueDate,{dueDate=it},Modifier.fillMaxWidth(),label={Text("Due date (YYYY-MM-DD)")},singleLine=true)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=currency=="USD",onClick={currency="USD"},label={Text("USD")});FilterChip(selected=currency=="ZiG",onClick={currency="ZiG"},label={Text("ZiG")})}
+   OutlinedTextField(itemName,{itemName=it.take(180)},Modifier.fillMaxWidth(),label={Text("Item / service description")});OutlinedTextField(quantity,{quantity=it},Modifier.fillMaxWidth(),label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));OutlinedTextField(unit,{unit=it.take(30)},Modifier.fillMaxWidth(),label={Text("Unit")});OutlinedTextField(unitPrice,{unitPrice=it},Modifier.fillMaxWidth(),label={Text("Unit price")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));OutlinedTextField(discount,{discount=it},Modifier.fillMaxWidth(),label={Text("Discount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+   Text("Subtotal: "+String.format(java.util.Locale.US,"%.2f",subtotal)+" · Total: "+String.format(java.util.Locale.US,"%.2f",(subtotal-discountValue).coerceAtLeast(0.0)),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
+   Button(onClick={val validDate=Regex("^\\d{4}-\\d{2}-\\d{2}$");if(customer.trim().isEmpty()||!validDate.matches(issueDate)||!validDate.matches(dueDate)||itemName.trim().isEmpty()||q<=0.0||!q.isFinite()||price<0.0||!price.isFinite()||discountValue<0.0||!discountValue.isFinite())message="Check the customer, dates, description, quantity, price and discount."else{val draft=NativeDocumentDraft("local-document-"+java.util.UUID.randomUUID(),type,customer.trim(),issueDate,dueDate,currency,itemName.trim(),q,unit.trim().ifBlank{"each"},price,discountValue.coerceAtMost(subtotal),"LOCAL DRAFT");drafts=drafts+draft;writeDocumentDrafts(context,user,drafts);showForm=false;message="Saved securely on this device. No official document number has been assigned."}},modifier=Modifier.fillMaxWidth()){Text("SAVE LOCAL DRAFT")}
+   Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
   }
  }
 }
