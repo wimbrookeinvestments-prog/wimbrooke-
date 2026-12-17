@@ -218,7 +218,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Payment Verification" && user!!.role in listOf("admin","manager") -> NativePaymentVerificationScreen(user!!,token!!,{ scope.launch { val destination=if(user!!.role=="admin")"Administrator Dashboard" else null;try{posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)}}catch(_:Exception){};activeModule=destination } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
-   user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,user!!.id,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(user!!,token!!,posSnapshot!!.branches,posSnapshot!!.branch,{ scope.launch { try{posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: posSnapshot!!.branch)}.also{cachePosSnapshot(appContext,it)}}catch(_:Exception){};activeModule="Administrator Dashboard" } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="manager" -> NativeOrdersVouchersScreen(user!!,token!!,listOf(user!!.branch),user!!.branch,{activeModule=null})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
@@ -325,10 +325,10 @@ private fun enqueuePaymentVerification(context:android.content.Context,user:Staf
  writePaymentVerificationQueue(context,user.id,rows)
  return true
 }
-private fun schedulePaymentVerificationSync(context:android.content.Context,userId:String){
+private fun schedulePaymentVerificationSync(context:android.content.Context,user:StaffUser){
  val constraints=androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()
- val work=androidx.work.OneTimeWorkRequestBuilder<PaymentVerificationSyncWorker>().setConstraints(constraints).build()
- androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payment-verification-"+userId,androidx.work.ExistingWorkPolicy.REPLACE,work)
+ val work=androidx.work.OneTimeWorkRequestBuilder<PaymentVerificationSyncWorker>().setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch,"role" to user.role)).setConstraints(constraints).build()
+ androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payment-verification-"+user.id,androidx.work.ExistingWorkPolicy.REPLACE,work)
 }
 
 class PaymentVerificationSyncWorker(appContext:android.content.Context,params:androidx.work.WorkerParameters):androidx.work.CoroutineWorker(appContext,params){
@@ -337,8 +337,12 @@ class PaymentVerificationSyncWorker(appContext:android.content.Context,params:an
    val key=androidx.security.crypto.MasterKey.Builder(applicationContext).setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
    androidx.security.crypto.EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)
   }catch(_:Exception){null}?:return androidx.work.ListenableWorker.Result.success()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return androidx.work.ListenableWorker.Result.failure()
+  val expectedRole=inputData.getString("role")?.takeIf{it.isNotBlank()}?:return androidx.work.ListenableWorker.Result.failure()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) androidx.work.ListenableWorker.Result.failure() else androidx.work.ListenableWorker.Result.retry()}
+  if(authenticated.id!=expectedUserId || authenticated.role!=expectedRole || authenticated.role !in listOf("admin","manager"))return androidx.work.ListenableWorker.Result.retry()
   val staff=readCachedStaffUser(applicationContext)?:return androidx.work.ListenableWorker.Result.retry()
-  if(staff.role !in listOf("admin","manager"))return androidx.work.ListenableWorker.Result.success()
+  if(staff.id!=expectedUserId || staff.role!=expectedRole || !staff.branch.equals(inputData.getString("branch").orEmpty(),true))return androidx.work.ListenableWorker.Result.retry()
   val pending=readPaymentVerificationQueue(applicationContext,staff.id).toMutableList()
   if(pending.isEmpty())return androidx.work.ListenableWorker.Result.success()
   val remaining=mutableListOf<JSONObject>()
@@ -1195,16 +1199,21 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
 }
 
 private fun enqueueOfflineManagerStockRequestSync(context:android.content.Context,user:StaffUser) {
+ if(user.role!="manager" || user.id.isBlank() || user.branch.isBlank())return
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
- val work=OneTimeWorkRequestBuilder<OfflineManagerStockRequestSyncWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ val work=OneTimeWorkRequestBuilder<OfflineManagerStockRequestSyncWorker>().setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
  WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-manager-stock-requests-"+user.id+"-"+user.branch,ExistingWorkPolicy.KEEP,work)
 }
 class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
  override suspend fun doWork():Result {
   val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
   val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val expectedBranch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()}
+  if(authenticated.role!="manager" || authenticated.id!=expectedUserId || !authenticated.branch.equals(expectedBranch,true))return Result.retry()
   val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
-  if(staff.role!="manager"||staff.branch.isBlank())return Result.success()
+  if(staff.role!="manager" || staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true))return Result.retry()
   var remaining=pendingStockRequestUpdates(applicationContext,staff)
   if(remaining.isEmpty())return Result.success()
   for(action in remaining.toList()) {
@@ -2022,15 +2031,19 @@ private fun writePendingDocumentActions(context:android.content.Context,user:Sta
 
 private fun enqueueOfflineDocumentActionsSync(context:android.content.Context,user:StaffUser){
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
- val work=OneTimeWorkRequestBuilder<OfflineDocumentActionsSyncWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ val work=OneTimeWorkRequestBuilder<OfflineDocumentActionsSyncWorker>().setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
  WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-document-actions-"+user.id+"-"+user.branch,ExistingWorkPolicy.KEEP,work)
 }
 class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
  override suspend fun doWork():Result{
   val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
   val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val expectedBranch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()}
+  if(authenticated.id!=expectedUserId || !authenticated.branch.equals(expectedBranch,true))return Result.retry()
   val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
-  if(staff.branch.isBlank())return Result.success()
+  if(staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true))return Result.retry()
   var pending=readPendingDocumentActions(applicationContext,staff)
   if(pending.isEmpty())return Result.success()
   for(action in pending.toList()){
@@ -4857,7 +4870,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
     val cacheKey="pending-payment-verification-index:"+user.id+":"+if(user.role=="manager")user.branch else "ALL"
     offlineCachePrefs(context).edit().putString(cacheKey,a.toString()).apply()
     queued=readPaymentVerificationQueue(context,user.id)
-    if(queued.isNotEmpty())schedulePaymentVerificationSync(context,user.id)
+    if(queued.isNotEmpty())schedulePaymentVerificationSync(context,user)
     message=if(rows.isEmpty()) "There are no payments awaiting verification." else "Loaded "+rows.size+" receipt(s) awaiting verification."
    } catch(e:Exception) { message=e.message ?: "Could not load pending payment verifications." }
    finally { loading=false }
