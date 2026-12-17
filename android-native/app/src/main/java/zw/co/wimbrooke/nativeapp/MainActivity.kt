@@ -51,7 +51,7 @@ private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).r
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
-data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double)
+data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double,val minStock:Double=5.0)
 data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList())
 
 class MainActivity : ComponentActivity() {
@@ -87,6 +87,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var branchError by remember { mutableStateOf<String?>(null) }
  var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
  var activeModule by remember { mutableStateOf<String?>(null) }
+ var selectedStockItem by remember { mutableStateOf("") }
 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   if(staff.role=="admin") {
@@ -142,8 +143,9 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   })
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
-  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null},selectedStockItem)
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
     busy=true
@@ -181,7 +183,7 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
   val allActive=(0 until array.length()).mapNotNull { idx ->
    val item=array.optJSONObject(idx) ?: return@mapNotNull null
    if(!item.optBoolean("active",true)) return@mapNotNull null
-   CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0))
+   CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0),item.optDouble("minStock",item.optDouble("minimumStock",5.0)))
   }
   val items=allActive.filter { candidate -> (0 until array.length()).any { idx ->
    val source=array.optJSONObject(idx)
@@ -1072,10 +1074,36 @@ private suspend fun createCashierStockRequest(token:String,itemName:String,quant
 }
 
 @Composable
-private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit) {
+private fun NativeLowStockScreen(snapshot:PosSnapshot,onBack:()->Unit,onRequest:(String)->Unit) {
+ val lowItems=snapshot.items.filter { it.type.equals("STOCK",true) && it.stock<=it.minStock }.sortedBy { it.stock }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Text("LOW STOCK",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Items at or below their minimum stock level (default minimum: 5).",color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=5.dp,bottom=14.dp))
+  if(lowItems.isEmpty()) {
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
+    Text("No low-stock items found in the loaded catalogue.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
+   }
+  }
+  lowItems.forEach { item ->
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Text(item.name,color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text("Available: "+item.stock+" "+item.uom+"  ·  Minimum: "+item.minStock+" "+item.uom,color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Spacer(Modifier.height(8.dp))
+     Button(onClick={onRequest(item.name)},modifier=Modifier.fillMaxWidth()){Text("REQUEST THIS ITEM")}
+    }
+   }
+  }
+ }
+}
+
+@Composable
+private fun NativeCashierStockRequestsScreen(token:String,onBack:()->Unit,initialItemName:String="") {
  val scope= rememberCoroutineScope()
  var rows by remember { mutableStateOf<List<StockRequestRow>>(emptyList()) }
- var itemName by remember { mutableStateOf("") }
+ var itemName by remember { mutableStateOf(initialItemName) }
  var quantity by remember { mutableStateOf("1") }
  var unit by remember { mutableStateOf("each") }
  var priority by remember { mutableStateOf("NORMAL") }
