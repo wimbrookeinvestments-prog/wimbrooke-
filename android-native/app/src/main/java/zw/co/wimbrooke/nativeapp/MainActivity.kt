@@ -2701,58 +2701,108 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
  val context=androidx.compose.ui.platform.LocalContext.current
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
  var employees by remember{mutableStateOf(listOf<JSONObject>())}
+ var selectedId by remember{mutableStateOf<String?>(null)}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
+ var period by remember{mutableStateOf(java.time.LocalDate.now().toString().take(7))}
+ var basic by remember{mutableStateOf("")};var ot15 by remember{mutableStateOf("")};var ot20 by remember{mutableStateOf("")}
+ var bonus by remember{mutableStateOf("")};var allowance by remember{mutableStateOf("")}
+ var paye by remember{mutableStateOf("")};var nssa by remember{mutableStateOf("")};var medical by remember{mutableStateOf("")};var funeral by remember{mutableStateOf("")}
+ var leaveAccrued by remember{mutableStateOf("")};var leaveTaken by remember{mutableStateOf("")}
+ var empNo by remember{mutableStateOf("")};var position by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
+ fun loadEditor(e:JSONObject){
+  selectedId=e.optString("id");basic=e.optString("basicSalary","0");ot15=e.optString("ot15Hours","0");ot20=e.optString("ot20Hours","0")
+  bonus=e.optString("bonus","0");allowance=e.optString("cashIn","0");paye=e.optString("paye","0");nssa=e.optString("nssa","0")
+  medical=e.optString("medicalAid","0");funeral=e.optString("funeralPolicy","0");leaveAccrued=e.optString("leaveAccrued","0");leaveTaken=e.optString("leaveTaken","0")
+  empNo=e.optString("empNo");position=e.optString("position");phone=e.optString("phone");email=e.optString("email")
+  period=e.optString("payPeriod").ifBlank{period}
+ }
  fun refresh(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: payroll must be refreshed from the live server. No saved figures are shown as current.";return}
-  if(branch.isBlank()){message="Select a branch.";return}
-  scope.launch {
-   busy=true;message=""
-   try {
-    val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
-    val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  if(!hasValidatedNetwork(context)){message="OFFLINE: payroll edits are disabled. Connect to the server to load and save official payroll.";return}
+  if(branch.isBlank())return
+  scope.launch{busy=true;message=""
+   try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
     val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
-    val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
-    val active=state.optString("activeBranch",branch)
-    if(!active.equals(branch,true))throw IOException("The server returned a different branch. Refresh and select the branch again.")
-    val list=state.optJSONArray("employees")?:org.json.JSONArray()
-    employees=(0 until list.length()).mapNotNull{list.optJSONObject(it)}
-    message="Loaded "+employees.size+" employee payroll records for "+branch+". Figures are not proof of payment."
-   }catch(e:Exception){message=e.message?:"Could not load payroll records."}
+    val state=data.optJSONObject("state")?:throw IOException("Branch payroll data is unavailable.")
+    if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch. Refresh and select again.")
+    val a=state.optJSONArray("employees")?:org.json.JSONArray()
+    employees=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+    message="Loaded "+employees.size+" employees · "+branch
+   }catch(e:Exception){message=e.message?:"Could not load payroll."}
    finally{busy=false}
   }
  }
- LaunchedEffect(branch){refresh()}
+ fun save(){
+  val id=selectedId?:return
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before saving payroll.";return}
+  val values=listOf(basic,ot15,ot20,bonus,allowance,paye,nssa,medical,funeral,leaveAccrued,leaveTaken)
+  val nums=values.map{it.toDoubleOrNull()}
+  if(nums.any{it==null||!it.isFinite()||it<0.0}||nums[0]!!<=0.0||empNo.isBlank()||period.length!=7){message="Check employee number, pay period and all non-negative amounts.";return}
+  if(nums[10]!!>nums[9]!!){message="Leave taken cannot exceed leave accrued.";return}
+  scope.launch{busy=true;message=""
+   try{
+    val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+    val state=latest.optJSONObject("state")?:throw IOException("Latest branch state is unavailable.")
+    if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch changed. Refresh before saving.")
+    val arr=state.optJSONArray("employees")?:org.json.JSONArray()
+    val idx=(0 until arr.length()).firstOrNull{arr.optJSONObject(it)?.optString("id")==id}?:throw IOException("Employee no longer exists. Refresh the list.")
+    val emp=arr.getJSONObject(idx)
+    emp.put("empNo",empNo.trim()).put("position",position.trim()).put("phone",phone.trim()).put("email",email.trim())
+     .put("basicSalary",nums[0]!!).put("ot15Hours",nums[1]!!).put("ot20Hours",nums[2]!!).put("bonus",nums[3]!!).put("cashIn",nums[4]!!)
+     .put("paye",nums[5]!!).put("nssa",nums[6]!!).put("medicalAid",nums[7]!!).put("funeralPolicy",nums[8]!!)
+     .put("leaveAccrued",nums[9]!!).put("leaveTaken",nums[10]!!).put("payPeriod",period)
+    val month=java.time.YearMonth.parse(period)
+    emp.put("period",month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+month.year)
+    val body=JSONObject().put("state",state).put("expectedUpdatedAt",latest.optString("updatedAt")).toString().toRequestBody(jsonType)
+    val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body).build()
+    withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+    selectedId=null;message="Payroll saved on the server. Audit history recorded."
+    refresh()
+   }catch(e:Exception){message=e.message?:"Payroll save failed. Refresh before trying again."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){selectedId=null;refresh()}
+ val visible=employees.filter{it.optString("payPeriod").ifBlank{period}==period || it.optString("period").contains(period.takeLast(2))}
+ val totalNet=visible.sumOf{e->e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("PAYROLL",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator-only · Live branch records · Read-only review",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
-  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-   branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
-  }
-  OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text(if(busy)"REFRESHING…" else "REFRESH PAYROLL")}
+  Text("Administrator-only · Edit and save official branch payroll",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}}
+  OutlinedTextField(value=period,onValueChange={period=it},label={Text("Pay period (YYYY-MM)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+  OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "REFRESH PAYROLL")}
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  if(employees.isEmpty())Text("No employee payroll records loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  employees.forEach{e->
-   val basic=e.optDouble("basicSalary",0.0)
-   val bonus=e.optDouble("bonus",0.0)
-   val cashIn=e.optDouble("cashIn",0.0)
-   val overtime=(e.optDouble("ot15Hours",0.0)*6.50)+(e.optDouble("ot20Hours",0.0)*9.00)
-   val gross=basic+overtime
-   val earnings=gross+bonus+cashIn
-   val deductions=e.optDouble("paye",0.0)+e.optDouble("nssa",0.0)+e.optDouble("medicalAid",0.0)+e.optDouble("funeralPolicy",0.0)
-   val net=earnings-deductions
-   Column(Modifier.fillMaxWidth().padding(vertical=10.dp)){
+  Text("MONTHLY OVERVIEW",color=Color.White,fontWeight=FontWeight.Bold)
+  Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=Color(0xFFB8C2D4),fontSize=12.sp)
+  Text("EMPLOYEES",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  visible.forEach{e->
+   val net=e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")
+   Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){
     Text(e.optString("fullName",e.optString("name","Employee")),color=Color.White,fontWeight=FontWeight.SemiBold)
     Text(e.optString("empNo")+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
-    Text("Basic "+basic+" · Overtime "+overtime+" · Bonus "+bonus+" · Allowance "+cashIn,color=Color(0xFFB8C2D4),fontSize=12.sp)
-    Text("Deductions "+deductions+" · Calculated net "+net,color=Color(0xFFB8C2D4),fontSize=12.sp)
-    Text("Calculated figures only — not a payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp)
+    Text("Net "+String.format(java.util.Locale.US,"%.2f",net)+" · Leave remaining "+(e.optDouble("leaveAccrued")-e.optDouble("leaveTaken"))+" days",color=Color(0xFFB8C2D4),fontSize=12.sp)
+    OutlinedButton(onClick={loadEditor(e)},enabled=!busy){Text(if(selectedId==e.optString("id"))"EDITING" else "EDIT PAYROLL")}
    }
    Divider(color=Color(0xFF334155))
   }
+  val editing=employees.firstOrNull{it.optString("id")==selectedId}
+  if(editing!=null){
+   Text("EDIT EMPLOYEE & PAYROLL",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   @Composable fun field(label:String,value:String,onChange:(String)->Unit){OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())}
+   field("Employee number",empNo){empNo=it};field("Position",position){position=it};field("Phone",phone){phone=it};field("Email",email){email=it}
+   field("Basic salary",basic){basic=it};field("Overtime 1.5x hours",ot15){ot15=it};field("Overtime 2x hours",ot20){ot20=it}
+   field("Bonus",bonus){bonus=it};field("Allowance / cash-in",allowance){allowance=it}
+   field("PAYE",paye){paye=it};field("NSSA",nssa){nssa=it};field("Medical aid",medical){medical=it};field("Funeral policy",funeral){funeral=it}
+   field("Leave accrued (days)",leaveAccrued){leaveAccrued=it};field("Leave taken (days)",leaveTaken){leaveTaken=it}
+   Button(onClick={save()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SAVE PAYROLL CHANGES")}
+   TextButton(onClick={selectedId=null}){Text("CANCEL")}
+  }
+  Text("Saving requires internet. The server checks the latest branch revision to prevent overwriting another device's changes. Calculated pay is not payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
  }
 }
 
