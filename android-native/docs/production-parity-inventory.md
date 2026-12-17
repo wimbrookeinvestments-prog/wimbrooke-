@@ -426,3 +426,10 @@ This reconciliation is based on source read-back only. It does not establish tha
 - `Theme.Wimbrooke.Starting` uses the Wimbrooke logo vector as the Android splash icon. `MainActivity` installs the splash screen, holds it while initial session restoration/workspace setup completes, and applies a short fade/scale exit animation.
 - The native sign-in screen also visibly renders `R.drawable.wimbrooke_logo`; the logo is not missing from the current native sign-in source.
 - Thermal receipt printing is wired to the generated receipt PDF, rasterized to ESC/POS for connected Bluetooth/USB printers; Android system printing remains available. This is source-level confirmation only. No actual printer output or APK rendering has been tested.
+
+
+## Consolidated follow-up — offline cashier payment integrity — 2026-12-17
+
+A comparison of the native checkout/outbox with the read-only production cashier contract found that native offline sales did not mark electronic payment legs as pending verification. The Worker explicitly requires `offlinePendingVerification=true` before it will withhold electronic tender from branch wallet balances. The native offline checkout now adds this flag only when at least one payment leg is not CASH or CREDIT, and the local provisional receipt displays a separate payment-verification-pending status. This is committed on the native branch and source-read-back verified. The Worker and production database were not changed.
+
+The following are still release blockers rather than completed claims: Gradle compilation and automated tests; runtime testing of all role workflows and online/offline reconnect paths; exact PDF side-by-side comparison; physical Bluetooth/USB printer testing; built-in integrated printer bridge; Firebase service-account secret validation and push-delivery test; and remaining route-by-route API parity review. Operations without backend idempotency (branch transfers, cashier stock requests and supplier payment requests) intentionally remain manual after reconnect to avoid duplicate records.
