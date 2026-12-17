@@ -270,3 +270,6 @@ The following items from the consolidated audit above have now been added to `Ma
 
 - **Manager purchase receiving access:** The Orders & Vouchers screen is now reachable from the Manager workspace for the manager's assigned branch. Managers can receive eligible paid orders; voucher authorise/reject controls remain hidden from managers because the Worker restricts those actions to administrators.
 - **Receipt paper width:** Administrator POS now offers the production widths 58mm, 80mm, 110mm and A4. Selection updates the active branch's `receiptSettings.paperWidth` through the optimistic shared-state PUT contract. This is source-only; physical print alignment has not been tested.
+
+
+- **Customer and Supplier Database mutations:** The native database screen now includes add/edit forms for customer and supplier profiles, online optimistic-revision saves, activate/deactivate controls, and protected deletion. Customer deletion is blocked when sales or outstanding balances exist; supplier deletion preserves historical purchase-order/voucher records, matching the production behaviour. This remains source-level only and has not been compile- or device-tested.
