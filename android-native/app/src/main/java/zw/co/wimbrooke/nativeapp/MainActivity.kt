@@ -1143,8 +1143,12 @@ private fun offlineCashierRows(context:android.content.Context,user:StaffUser):L
  return readOfflineCashierQueue(context,user).mapNotNull { payload ->
   try {
    val receipt=offlineReceiptFromPayload(payload,user,user.branch,rate)
+   val verificationPending=receipt.status.contains("PAYMENT VERIFICATION PENDING",true)||receipt.status.contains("PENDING PAYMENT VERIFICATION",true)
    CashierSaleRow(receipt.id,receipt.date,receipt.customer,receipt.branch,receipt.total,receipt.currency,receipt.status,
-    receipt.payments.joinToString(" + ") { it.mode+" "+String.format(java.util.Locale.US,"%.2f",it.amount) },
+    receipt.payments.joinToString(" + ") { payment ->
+     payment.mode+" "+String.format(java.util.Locale.US,"%.2f",payment.amount)+
+      if(verificationPending&&payment.mode.uppercase() !in listOf("CASH","CREDIT")) " · VERIFY PENDING" else ""
+    },
     receipt.lines.joinToString(", ") { it.name+" × "+it.quantity },receipt.lines)
   } catch(_:Exception){null}
  }
@@ -1300,11 +1304,18 @@ private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withCo
   (0 until array.length()).mapNotNull { i ->
    val o=array.optJSONObject(i) ?: return@mapNotNull null
    val payments=o.optJSONArray("payments") ?: org.json.JSONArray()
-   val paymentText=(0 until payments.length()).mapNotNull { p -> payments.optJSONObject(p)?.let { it.optString("mode")+" "+it.optDouble("amount").toString() } }.joinToString(" · ")
+   val saleStatus=o.optString("status","PAID")
+   val verificationPending=o.optBoolean("paymentVerificationPending")||
+    saleStatus.contains("PENDING PAYMENT VERIFICATION",true)||saleStatus.contains("PAYMENT VERIFICATION PENDING",true)
+   val paymentText=(0 until payments.length()).mapNotNull { p -> payments.optJSONObject(p)?.let { payment ->
+    val mode=payment.optString("mode")
+    mode+" "+String.format(java.util.Locale.US,"%.2f",payment.optDouble("amount"))+
+     if(verificationPending&&mode.uppercase() !in listOf("CASH","CREDIT")) " · VERIFY PENDING" else ""
+   } }.joinToString(" · ")
    val lines=o.optJSONArray("lines") ?: org.json.JSONArray()
    val parsedLines=(0 until lines.length()).mapNotNull { p -> lines.optJSONObject(p)?.let { item -> NativeReceiptLine(item.optString("name",item.optString("itemName","Item")),item.optString("qty",item.optString("quantity","1")),item.optString("uom",item.optString("unit","each")),item.optDouble("unitPrice"),item.optDouble("total",item.optDouble("lineTotal"))) } }
    val lineText=parsedLines.joinToString(", ") { it.name+" × "+it.quantity }
-   CashierSaleRow(o.optString("id"),o.optString("date"),o.optString("customer","Walk-in customer"),o.optString("branch"),o.optDouble("total"),o.optString("currency","USD"),o.optString("status","PAID"),paymentText,lineText,parsedLines,o.optString("voidedAt",o.optString("voided_at")),o.optString("voidReason",o.optString("void_reason")))
+   CashierSaleRow(o.optString("id"),o.optString("date"),o.optString("customer","Walk-in customer"),o.optString("branch"),o.optDouble("total"),o.optString("currency","USD"),saleStatus,paymentText,lineText,parsedLines,o.optString("voidedAt",o.optString("voided_at")),o.optString("voidReason",o.optString("void_reason")))
   }
  }
 }
