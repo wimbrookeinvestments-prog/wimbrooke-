@@ -1967,14 +1967,17 @@ private data class NativeReportPayment(val mode:String,val amount:Double)
 data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList())
 private data class NativeReportCompany(val name:String="Wimbrooke Investments (Pvt) Ltd",val address:String="Stand 420, Commercial Hub, Bulawayo",val phone:String="+263 29 220 4410",val tin:String="2000873930")
 private fun reportCompany(o:JSONObject?):NativeReportCompany = NativeReportCompany(o?.optString("name").orEmpty().ifBlank{"Wimbrooke Investments (Pvt) Ltd"},o?.optString("address").orEmpty().ifBlank{"Stand 420, Commercial Hub, Bulawayo"},o?.optString("phone").orEmpty().ifBlank{"+263 29 220 4410"},o?.optString("tin").orEmpty().ifBlank{"2000873930"})
-private fun nativeReportDay(value:String):String = try {
- val v=value.trim()
- if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return v
- val instant=if(v.matches(Regex("\\d{10,13}"))) {
-  val n=v.toLong();java.time.Instant.ofEpochMilli(if(v.length==10)n*1000L else n)
- } else try { java.time.Instant.parse(v) } catch(_:Exception) { java.time.OffsetDateTime.parse(v).toInstant() }
- java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).apply{timeZone=java.util.TimeZone.getTimeZone("UTC")}.format(java.util.Date.from(instant))
-} catch(_:Exception) { "" }
+private fun nativeReportDay(value:String):String {
+ return try {
+  val v=value.trim()
+  if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) v else {
+   val instant=if(v.matches(Regex("\\d{10,13}"))) {
+    val n=v.toLong();java.time.Instant.ofEpochMilli(if(v.length==10)n*1000L else n)
+   } else try { java.time.Instant.parse(v) } catch(_:Exception) { java.time.OffsetDateTime.parse(v).toInstant() }
+   java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).apply{timeZone=java.util.TimeZone.getTimeZone("UTC")}.format(java.util.Date.from(instant))
+  }
+ } catch(_:Exception) { "" }
+}
 
 
 private fun reportCacheKey(user:StaffUser)="reports-state:"+user.id+":"+user.branch.trim().lowercase()
