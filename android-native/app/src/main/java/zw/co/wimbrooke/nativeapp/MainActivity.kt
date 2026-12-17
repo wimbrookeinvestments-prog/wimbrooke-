@@ -838,25 +838,26 @@ private fun hasValidatedNetwork(context:android.content.Context):Boolean {
 @Composable
 private fun NativeBranchTransfersScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val scope= rememberCoroutineScope()
+ val context=LocalContext.current
  var transfers by remember { mutableStateOf<List<NativeTransfer>>(emptyList()) }
  var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Transfers are loaded using your production role and branch permissions.") }
  var rejecting by remember { mutableStateOf<String?>(null) }
  var reason by remember { mutableStateOf("") }
- fun refresh() { scope.launch { busy=true;try { transfers=loadNativeTransfers(token);message="Transfer history updated." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
+ fun refresh() { if(!hasValidatedNetwork(context)){message="Connect to the internet to refresh branch transfers. No transfer action is queued offline.";return};scope.launch { busy=true;try { transfers=loadNativeTransfers(token);message="Transfer history updated." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
+   TextButton(onClick={refresh()},enabled=!busy&&hasValidatedNetwork(context)){Text("REFRESH")}
   }
   Text(user.branch.ifBlank{"All permitted branches"},color=Color(0xFF9EABC2),fontSize=12.sp)
   Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(transfers.isEmpty()&&!busy) Text("No transfers found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(16.dp))
   transfers.forEach { transfer ->
    val status=transfer.status.uppercase()
-   val canProcess=status=="IN_TRANSIT"&&(user.role=="admin"||(user.role=="accountant"&&user.branch==transfer.toBranch))
+   val canProcess=hasValidatedNetwork(context)&&status=="IN_TRANSIT"&&(user.role=="admin"||(user.role=="accountant"&&user.branch==transfer.toBranch))
    Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(14.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
@@ -872,7 +873,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,onBack:()->U
      }
      Text("Sent by "+transfer.createdBy+" · "+transfer.createdAt,color=Color(0xFF8491A8),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
      if(transfer.receivedBy.isNotBlank()) Text("Received by "+transfer.receivedBy,color=Color(0xFF86EFAC),fontSize=10.sp)
-     if(user.role=="admin"&&status!="IN_TRANSIT"&&transfer.archivedAt.isBlank()) {
+     if(hasValidatedNetwork(context)&&user.role=="admin"&&status!="IN_TRANSIT"&&transfer.archivedAt.isBlank()) {
       TextButton(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"archive");transfers=loadNativeTransfers(token);message="Transfer archived. Its production record and audit trail are retained." } catch(e:Exception){message=e.message ?: "Could not archive transfer."} finally{busy=false} }},enabled=!busy){Text("ARCHIVE COMPLETED TRANSFER")}
      }
      if(canProcess) {
