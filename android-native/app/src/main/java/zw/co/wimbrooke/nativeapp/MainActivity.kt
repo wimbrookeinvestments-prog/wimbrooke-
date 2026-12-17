@@ -1229,6 +1229,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var documents by remember { mutableStateOf<List<NativeBusinessDocument>>(emptyList()) }
  var drafts by remember { mutableStateOf(readDocumentDrafts(context,user)) }
  var busy by remember { mutableStateOf(false) };var showForm by remember { mutableStateOf(false) }
+ var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) }
  var type by remember { mutableStateOf("QUOTE") };var customer by remember { mutableStateOf("") }
  var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())) };var dueDate by remember { mutableStateOf(issueDate) }
  var currency by remember { mutableStateOf("USD") };var itemName by remember { mutableStateOf("") };var quantity by remember { mutableStateOf("1") };var unit by remember { mutableStateOf("each") };var unitPrice by remember { mutableStateOf("0.00") };var discount by remember { mutableStateOf("0.00") }
@@ -1247,10 +1248,14 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
    drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
     Text(draft.type+" · "+draft.customer,color=Color.White,fontWeight=FontWeight.Bold);Text(draft.itemName+" × "+draft.quantity+" · "+draft.status,color=Color(0xFFB8C2D4),fontSize=11.sp);if(draft.lastError.isNotBlank())Text(draft.lastError,color=Color(0xFFFFB4AB),fontSize=11.sp)
-    Button(onClick={if(draft.status!="LOCAL DRAFT")message="This submission needs a register check. It will not be sent again automatically." else scope.launch{busy=true;val changed=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError="Submission started. Check the server register if the response is lost.")else it};drafts=changed;writeDocumentDrafts(context,user,changed)
-     try{val result=submitBusinessDocumentDraft(token,user.branch,draft);val remaining=drafts.filter{it.id!=draft.id};drafts=remaining;writeDocumentDrafts(context,user,remaining);documents=listOf(result)+documents;message="Document "+result.number+" was confirmed by the server."}
+    if(draft.status=="LOCAL DRAFT") Button(onClick={scope.launch{busy=true;val changed=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError="Submission started. Check the server register if the response is lost.")else it};drafts=changed;writeDocumentDrafts(context,user,changed)
+     try{val result=submitBusinessDocumentDraft(token,user.branch,draft);val remaining=drafts.filter{it.id!=draft.id};drafts=remaining;writeDocumentDrafts(context,user,remaining);documents=listOf(result)+documents;reconciliation=reconciliation-draft.id;message="Document "+result.number+" was confirmed by the server."}
      catch(e:Exception){val revised=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError=e.message?:"Check the register before retrying.")else it};drafts=revised;writeDocumentDrafts(context,user,revised);message=e.message?:"Submission needs review."}finally{busy=false}
-    }},enabled=!busy&&draft.status=="LOCAL DRAFT",modifier=Modifier.fillMaxWidth()){Text(if(draft.status=="LOCAL DRAFT")"SUBMIT ONLINE" else "CHECK REGISTER BEFORE RETRY")}
+    }},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SUBMIT ONLINE")}
+    else {
+     OutlinedButton(onClick={scope.launch{busy=true;try{val latest=loadBusinessDocuments(token,user.branch);documents=latest;val expected= (draft.quantity*draft.unitPrice-draft.discount).coerceAtLeast(0.0);val matches=latest.filter{it.type.equals(draft.type,true)&&it.customer.trim().equals(draft.customer.trim(),true)&&it.issueDate==draft.issueDate&&it.currency.equals(draft.currency,true)&&kotlin.math.abs(it.total-expected)<0.011};reconciliation=reconciliation+(draft.id to matches);message=if(matches.isEmpty())"No exact register match found. The draft remains blocked from resubmission; check the register again or ask an administrator to verify."else "Possible matching server document(s) found below. Compare the official number before taking further action."}catch(e:Exception){message=e.message?:"Could not check the server register."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CHECK SERVER REGISTER — DO NOT RESEND")}
+     reconciliation[draft.id]?.let{matches->if(matches.isEmpty())Text("No exact match for type, customer, issue date, currency and total.",color=Color(0xFFFFD180),fontSize=11.sp)else matches.forEach{match->Text("POSSIBLE MATCH: "+match.number+" · "+match.type+" · "+match.status+" · "+match.currency+" "+String.format(java.util.Locale.US,"%.2f",match.total),color=Color(0xFFB8C8FF),fontSize=11.sp)}}
+    }
    }}}
   }else{
    TextButton(onClick={showForm=false}){Text("‹ BACK TO DOCUMENT REGISTER")};Text("NEW DOCUMENT",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
