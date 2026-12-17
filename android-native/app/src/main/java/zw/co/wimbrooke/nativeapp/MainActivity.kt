@@ -290,6 +290,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
  var pendingSaleJson by remember { mutableStateOf(readPendingCashierSale(context,user)) }
+ var offlineQueue by remember { mutableStateOf(readOfflineCashierQueue(context,user)) }
+ var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var checkout by remember { mutableStateOf(false) }
@@ -304,6 +306,27 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var statusMessage by remember { mutableStateOf<String?>(null) }
  var requestId by remember { mutableStateOf(runCatching { JSONObject(pendingSaleJson ?: "{}").optString("clientRequestId") }.getOrNull()?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()) }
  var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
+ LaunchedEffect(user.id,user.branch,token) {
+  while(true) {
+   onlineAvailable=hasValidatedNetwork(context)
+   if(onlineAvailable && offlineQueue.isNotEmpty()) {
+    val remaining=offlineQueue.toMutableList()
+    val iterator=remaining.iterator()
+    while(iterator.hasNext()) {
+     val saved=iterator.next()
+     try {
+      val id=JSONObject(saved).optString("clientRequestId")
+      if(id.isBlank()) throw IOException("An offline sale is missing its unique request ID; manual review is required.")
+      submitNativeCashierSale(token,saved,id)
+      iterator.remove()
+      writeOfflineCashierQueue(context,user,remaining)
+      offlineQueue=remaining.toList()
+     } catch(_:Exception) { break }
+    }
+   }
+   kotlinx.coroutines.delay(5000)
+  }
+ }
  val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
  val rate=snapshot.exchangeRate
  val total=cart.sumOf { kotlin.math.round(it.first.price*it.second*100.0)/100.0 }
@@ -321,6 +344,17 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
    TextButton(onClick=onNotifications){Text("🔔")}
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
+  }
+  Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
+   Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
+  }
+  if(offlineQueue.isNotEmpty()) {
+   Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
+     Text("These are provisional local records. They are not yet official server receipts.",color=Color.White,fontSize=12.sp)
+    }
+   }
   }
   if(pendingSaleJson!=null) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
