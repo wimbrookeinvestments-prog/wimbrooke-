@@ -205,6 +205,8 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Accounting & Finance" && user!!.role=="admin" -> NativeAccountingFinanceReportsScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule in listOf("Customer Database","Supplier Database") && user!!.role=="admin" -> NativeCustomerSupplierDatabaseScreen(token!!,posSnapshot!!.branch,activeModule!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Document Settings" && user!!.role=="admin" -> NativeDocumentSettingsScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Management" && user!!.role=="admin" -> NativeBranchManagementScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"},{ scope.launch { try { branches=withContext(Dispatchers.IO){getPosState(token!!,null)}.branches } catch(_:Exception) {} } })
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Fixed Assets & Depreciation" && user!!.role=="admin" -> NativeFixedAssetsScreen(token!!,{activeModule="Ledgers & Accounts"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Bluetooth Devices" && user!!.role in listOf("admin","worker") -> NativePrinterScreen({activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Administrator Dashboard" && user!!.role=="admin" -> NativeWorkspaceScreen(user!!,null,{activeModule=it},{activeModule="Administrator Dashboard"},{ scope.launch { try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {};withContext(Dispatchers.IO){clearToken()};token=null;user=null;branches=emptyList();selectedBranch=null;posSnapshot=null;activeModule=null;identifier="";password="";message="You have signed out." } })
@@ -884,7 +886,7 @@ private fun WorkspaceScreen(user:StaffUser,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
   "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices")
-  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
+  "admin"->listOf("POS & Catalogue","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
@@ -3360,6 +3362,201 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
    }
   }
   if(details.size>200)Text("Showing first 200 detail rows.",color=Color(0xFF9EABC2),fontSize=10.sp)
+ }
+}
+
+@Composable
+private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBack:()->Unit,onBranchesChanged:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var name by remember{mutableStateOf("")}
+ var currentBranches by remember{mutableStateOf(branches)}
+ var state by remember{mutableStateOf(JSONObject())}
+ var revision by remember{mutableStateOf("")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var deleteTarget by remember{mutableStateOf("")}
+ fun load(){
+  if(!hasValidatedNetwork(context)){message="Branch management requires an online connection. No changes can be made from cached data.";return}
+  scope.launch{
+   busy=true
+   try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).get().build()
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    state=root.optJSONObject("state")?:throw IOException("The company state was not returned.")
+    revision=root.optString("updatedAt")
+    val a=state.optJSONArray("branches")?:org.json.JSONArray()
+    currentBranches=(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}
+    message="Loaded the live branch register. Changes are saved with revision protection."
+   }catch(e:Exception){message=e.message?:"Could not load branch records."}
+   finally{busy=false}
+  }
+ }
+ fun save(next:JSONObject,success:String){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing branch records.";return}
+  scope.launch{
+   busy=true
+   try{
+    val payload=JSONObject().put("state",next).put("expectedUpdatedAt",revision).put("baselineState",state)
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    state=result.optJSONObject("state")?:next
+    revision=result.optString("updatedAt",revision)
+    val a=state.optJSONArray("branches")?:org.json.JSONArray()
+    currentBranches=(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}
+    message=success
+    onBranchesChanged()
+   }catch(e:ApiHttpException){message=if(e.statusCode==409)"Branch data changed on another device. Refresh and review before trying again." else e.message?:"The server rejected the branch change."}
+   catch(e:Exception){message=e.message?:"Could not save branch changes. Refresh to check the server state."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(Unit){load()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("BRANCH MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · Existing branch history is protected.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  OutlinedTextField(value=name,onValueChange={name=it},label={Text("New branch name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
+  Button(onClick={
+   val clean=name.trim().replace(Regex("\\s+")," ")
+   if(clean.isBlank()||clean.length>60)message="Enter a branch name of 1–60 characters."
+   else if(currentBranches.any{it.equals(clean,true)})message="That branch already exists."
+   else{
+    val next=JSONObject(state.toString())
+    val list=next.optJSONArray("branches")?:org.json.JSONArray()
+    list.put(clean);next.put("branches",list)
+    val company=next.optJSONObject("company")?:JSONObject()
+    val receipts=next.optJSONObject("receiptSettings")?:JSONObject()
+    receipts.put(clean,JSONObject().put("name",company.optString("name")).put("address","").put("phone",company.optString("phone")).put("tin",company.optString("tin")).put("paperWidth","80").put("footer","Thank you for choosing Wimbrooke Investments. We appreciate your business!"))
+    next.put("receiptSettings",receipts).put("activeBranch",clean)
+    name=""
+    save(next,"Branch "+clean+" added.")
+   }
+  },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"SAVING…" else "ADD BRANCH")}
+  OutlinedButton(onClick={load},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH BRANCH REGISTER")}
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("EXISTING BRANCHES · "+currentBranches.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  currentBranches.forEach{b->
+   val used=(state.optJSONArray("sales")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)||
+    (state.optJSONArray("orders")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)||
+    (state.optJSONArray("vouchers")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)||
+    (state.optJSONArray("assets")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==b}}?:false)
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+    Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+     Column(Modifier.weight(1f)){Text(b,color=Color.White,fontWeight=FontWeight.SemiBold);Text(if(used)"Has linked records — protected" else "No linked sales, orders, vouchers or assets",color=Color(0xFF9EABC2),fontSize=10.sp)}
+     OutlinedButton(onClick={deleteTarget=b},enabled=!busy&&!used&&currentBranches.size>1&&hasValidatedNetwork(context)){Text("DELETE")}
+    }
+   }
+  }
+ }
+ if(deleteTarget.isNotBlank()){
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text("Delete unused branch?")},text={Text("Delete "+deleteTarget+"? This removes only the unused branch setup. At least one branch must remain.")},confirmButton={TextButton(enabled=!busy,onClick={
+   val target=deleteTarget
+   val used=(state.optJSONArray("sales")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)||
+    (state.optJSONArray("orders")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)||
+    (state.optJSONArray("vouchers")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)||
+    (state.optJSONArray("assets")?.let{a->(0 until a.length()).any{a.optJSONObject(it)?.optString("branch")==target}}?:false)
+   if(used||currentBranches.size<=1){message="This branch is protected or is the last remaining branch.";deleteTarget=""}
+   else{
+    val next=JSONObject(state.toString());val old=next.optJSONArray("branches")?:org.json.JSONArray();val filtered=org.json.JSONArray()
+    for(i in 0 until old.length())if(old.optString(i)!=target)filtered.put(old.optString(i))
+    next.put("branches",filtered)
+    next.optJSONObject("receiptSettings")?.remove(target)
+    if(next.optString("activeBranch")==target)next.put("activeBranch",filtered.optString(0))
+    deleteTarget=""
+    save(next,"Unused branch "+target+" deleted.")
+   }
+  }){Text("DELETE BRANCH")}},dismissButton={TextButton(onClick={deleteTarget=""},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
+private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var state by remember{mutableStateOf(JSONObject())}
+ var revision by remember{mutableStateOf("")}
+ var assets by remember{mutableStateOf(listOf<JSONObject>())}
+ var name by remember{mutableStateOf("")}
+ var cost by remember{mutableStateOf("")}
+ var method by remember{mutableStateOf("STRAIGHT_LINE")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var deleteTarget by remember{mutableStateOf("")}
+ fun apply(root:JSONObject){
+  state=root.optJSONObject("state")?:JSONObject()
+  revision=root.optString("updatedAt")
+  val a=state.optJSONArray("assets")?:org.json.JSONArray()
+  assets=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+ }
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: asset changes require the live server. No cached figures will be presented as current.";return}
+  scope.launch{busy=true;try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}};apply(root);message="Loaded "+assets.size+" fixed assets from the company register."
+  }catch(e:Exception){message=e.message?:"Could not load the fixed asset register."}finally{busy=false}}
+ }
+ fun save(next:JSONObject,success:String){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing the fixed asset register.";return}
+  scope.launch{busy=true;try{
+   val payload=JSONObject().put("state",next).put("expectedUpdatedAt",revision).put("baselineState",state)
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}};apply(root);message=success
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Company records changed on another device. Refresh before editing assets." else e.message?:"The server rejected the asset change."}
+  catch(e:Exception){message=e.message?:"Could not save the asset. Refresh to check its status."}finally{busy=false}}
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
+  Text("FIXED ASSETS & DEPRECIATION",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Company asset register · Straight-line and reducing-balance depreciation",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("ADD FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  OutlinedTextField(value=name,onValueChange={name=it},label={Text("Asset name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=cost,onValueChange={cost=it},label={Text("Cost (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){
+   listOf("STRAIGHT_LINE","REDUCING_BALANCE").forEach{v->FilterChip(selected=method==v,onClick={method=v},enabled=!busy,label={Text(if(v=="STRAIGHT_LINE")"Straight Line" else "Reducing Balance")})}
+  }
+  Button(onClick={
+   val amount=cost.toDoubleOrNull()
+   if(name.isBlank()||amount==null||!amount.isFinite()||amount<=0)message="Enter an asset name and a valid positive cost."
+   else{
+    val next=JSONObject(state.toString());val a=next.optJSONArray("assets")?:org.json.JSONArray()
+    a.put(JSONObject().put("id","AST-"+System.currentTimeMillis()).put("name",name.trim()).put("category","Fixed Asset").put("cost",amount).put("residual",kotlin.math.round(amount*0.1*100)/100.0).put("rate",20).put("method",method).put("acquiredYear",2026))
+    next.put("assets",a);name="";cost="";save(next,"Fixed asset added to the company register.")
+   }
+  },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text("SAVE ASSET")}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+   Text("REGISTER · "+assets.size,color=Color.White,fontWeight=FontWeight.Bold)
+   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  assets.forEach{a->
+   val assetCost=a.optDouble("cost");val residual=a.optDouble("residual");val rate=a.optDouble("rate",20.0)/100.0
+   val years=(2026-a.optInt("acquiredYear",2025)).coerceAtLeast(1)
+   val depreciation=if(a.optString("method")=="STRAIGHT_LINE")minOf(assetCost-residual,(assetCost-residual)*rate*years) else minOf(assetCost-residual,assetCost*(1.0-Math.pow(1.0-rate,years.toDouble())))
+   val nbv=maxOf(residual,assetCost-depreciation)
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.padding(12.dp)){
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(a.optString("name"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("NBV $"+String.format(java.util.Locale.US,"%.2f",nbv),color=Accent,fontWeight=FontWeight.Bold)}
+     Text(a.optString("method")+" · "+a.optDouble("rate",20.0)+"% · Cost $"+String.format(java.util.Locale.US,"%.2f",assetCost),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text("Accumulated depreciation: $"+String.format(java.util.Locale.US,"%.2f",depreciation)+" · Residual: $"+String.format(java.util.Locale.US,"%.2f",residual),color=Color(0xFF9EABC2),fontSize=11.sp)
+     TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy){Text("DELETE ASSET",color=Color(0xFFFF8A80))}
+    }
+   }
+  }
+  if(assets.isNotEmpty())OutlinedButton(onClick={deleteTarget="__ALL__"},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CLEAR ASSET REGISTER")}
+ }
+ if(deleteTarget.isNotBlank()){
+  val all=deleteTarget=="__ALL__"
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text(if(all)"Clear fixed asset register?" else "Delete fixed asset?")},text={Text(if(all)"Permanently clear all "+assets.size+" fixed asset records?" else "Permanently delete this fixed asset record?")},confirmButton={TextButton(enabled=!busy,onClick={
+   val next=JSONObject(state.toString())
+   if(all)next.put("assets",org.json.JSONArray()) else{
+    val old=next.optJSONArray("assets")?:org.json.JSONArray();val filtered=org.json.JSONArray()
+    for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row?.optString("id")!=deleteTarget)row?.let{filtered.put(it)}}
+    next.put("assets",filtered)
+   }
+   deleteTarget="";save(next,if(all)"Fixed asset register cleared." else "Fixed asset deleted.")
+  }){Text(if(all)"CLEAR ALL" else "DELETE")}},dismissButton={TextButton(onClick={deleteTarget=""},enabled=!busy){Text("CANCEL")}})
  }
 }
 
