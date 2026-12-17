@@ -415,3 +415,6 @@ This reconciliation is based on source read-back only. It does not establish tha
 
 
 - Orders & Vouchers history protection: native clear actions now target only purchase orders still awaiting approval and vouchers still awaiting authorisation. Approved, paid, received and rejected history is retained. This prevents a convenience clear action from erasing completed purchasing/audit history. The server revision guard remains in place; verify the flow on a staging dataset before release.
+
+
+- **Duplicate-submission safeguards for branch transfers and cashier stock requests:** local drafts now persist a status. If an online submission or a manual retry has an uncertain outcome, the draft is marked `CHECK_REQUIRED` and its submit action is disabled. This also covers a connection failure after the server may already have created the official record. The user must inspect the official transfer/request history before removing the local note or creating a replacement. These operations remain manual; no unsafe automatic replay was added.
