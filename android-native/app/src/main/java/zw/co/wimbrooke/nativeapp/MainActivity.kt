@@ -52,7 +52,7 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
 data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double)
-data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double)
+data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList())
 
 class MainActivity : ComponentActivity() {
  private val prefs by lazy {
@@ -142,7 +142,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   })
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
-  user!=null && token!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
@@ -178,12 +178,15 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
   val list=state.optJSONArray("branches") ?: throw IOException("The production branch list is unavailable.")
   val branchNames=(0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
   val array=state.optJSONArray("items") ?: org.json.JSONArray()
-  val items=(0 until array.length()).mapNotNull { idx ->
+  val allActive=(0 until array.length()).mapNotNull { idx ->
    val item=array.optJSONObject(idx) ?: return@mapNotNull null
-   if(!item.optBoolean("active",true) || !item.optBoolean("saleable",true) || item.optBoolean("internalUse",false)) return@mapNotNull null
+   if(!item.optBoolean("active",true)) return@mapNotNull null
    CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0))
   }
-  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",50.0) ?: 50.0))
+  val items=allActive.filter { it.type=="STOCK" && it.price>=0.0 }
+  val transferItems=allActive.filter { it.type=="STOCK" || it.type.uppercase() in listOf("NON-STOCK","NONSTOCK","NON_STOCK","INTERNAL") ||
+   (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==it.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) } }
+  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",50.0) ?: 50.0),transferItems)
  }
 }
 
@@ -836,7 +839,7 @@ private fun hasValidatedNetwork(context:android.content.Context):Boolean {
 
 
 @Composable
-private fun NativeBranchTransfersScreen(user:StaffUser,token:String,onBack:()->Unit) {
+private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:PosSnapshot,onBack:()->Unit) {
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
  var transfers by remember { mutableStateOf<List<NativeTransfer>>(emptyList()) }
