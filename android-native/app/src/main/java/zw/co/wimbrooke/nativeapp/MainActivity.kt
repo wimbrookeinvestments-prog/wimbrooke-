@@ -142,6 +142,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   })
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
+  user!=null && token!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
    scope.launch {
@@ -831,6 +832,67 @@ private fun hasValidatedNetwork(context:android.content.Context):Boolean {
  val capabilities=manager.getNetworkCapabilities(network) ?: return false
  return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
   capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+
+@Composable
+private fun NativeBranchTransfersScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val scope= rememberCoroutineScope()
+ var transfers by remember { mutableStateOf<List<NativeTransfer>>(emptyList()) }
+ var busy by remember { mutableStateOf(false) }
+ var message by remember { mutableStateOf("Transfers are loaded using your production role and branch permissions.") }
+ var rejecting by remember { mutableStateOf<String?>(null) }
+ var reason by remember { mutableStateOf("") }
+ fun refresh() { scope.launch { busy=true;try { transfers=loadNativeTransfers(token);message="Transfer history updated." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
+ LaunchedEffect(token) { refresh() }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
+  }
+  Text(user.branch.ifBlank{"All permitted branches"},color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(transfers.isEmpty()&&!busy) Text("No transfers found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(16.dp))
+  transfers.forEach { transfer ->
+   val status=transfer.status.uppercase()
+   val canProcess=status=="IN_TRANSIT"&&(user.role=="admin"||(user.role=="accountant"&&user.branch==transfer.toBranch))
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+      Text("TRANSFER "+transfer.id,color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp,modifier=Modifier.weight(1f))
+      Text(status.replace('_',' '),color=if(status=="IN_TRANSIT")Color(0xFFFFD166) else Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text(transfer.fromBranch+"  →  "+transfer.toBranch,color=Color(0xFFB8C8FF),fontSize=13.sp,modifier=Modifier.padding(top=5.dp))
+     transfer.lines.forEach { line ->
+      Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+       Text(line.name+" · "+line.type,color=Color(0xFFCBD5E1),fontSize=12.sp,modifier=Modifier.weight(1f))
+       Text(line.quantity+" "+line.unit,color=Color.White,fontSize=12.sp)
+      }
+     }
+     Text("Sent by "+transfer.createdBy+" · "+transfer.createdAt,color=Color(0xFF8491A8),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
+     if(transfer.receivedBy.isNotBlank()) Text("Received by "+transfer.receivedBy,color=Color(0xFF86EFAC),fontSize=10.sp)
+     if(canProcess) {
+      if(rejecting==transfer.id) {
+       OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Rejection reason")},minLines=2)
+       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick={rejecting=null;reason=""}){Text("CANCEL")}
+        Button(onClick={
+         if(reason.isBlank()) message="Enter a rejection reason."
+         else scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"reject",reason.trim());rejecting=null;reason="";transfers=loadNativeTransfers(token);message="Transfer rejected; production has processed the stock reversal." } catch(e:Exception){message=e.message ?: "Could not reject transfer."} finally{busy=false} }
+        },enabled=!busy){Text("CONFIRM REJECTION")}
+       }
+      } else {
+       Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=10.dp)) {
+        Button(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"receive");transfers=loadNativeTransfers(token);message="Transfer receipt confirmed by production." } catch(e:Exception){message=e.message ?: "Could not confirm transfer."} finally{busy=false} }},enabled=!busy,modifier=Modifier.weight(1f)){Text("CONFIRM RECEIVED")}
+        OutlinedButton(onClick={rejecting=transfer.id;reason=""},enabled=!busy){Text("REJECT")}
+       }
+      }
+     }
+    }
+   }
+  }
+ }
 }
 
 @Composable
