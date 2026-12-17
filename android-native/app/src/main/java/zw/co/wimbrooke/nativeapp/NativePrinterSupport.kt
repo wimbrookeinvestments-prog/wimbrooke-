@@ -1,5 +1,7 @@
 package zw.co.wimbrooke.nativeapp
 
+import android.app.PendingIntent
+
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
