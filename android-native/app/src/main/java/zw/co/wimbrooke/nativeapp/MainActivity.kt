@@ -1971,10 +1971,23 @@ private fun nativeReportDay(value:String):String {
  return try {
   val v=value.trim()
   if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) v else {
-   val instant=if(v.matches(Regex("\\d{10,13}"))) {
-    val n=v.toLong();java.time.Instant.ofEpochMilli(if(v.length==10)n*1000L else n)
-   } else try { java.time.Instant.parse(v) } catch(_:Exception) { java.time.OffsetDateTime.parse(v).toInstant() }
-   java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).apply{timeZone=java.util.TimeZone.getTimeZone("UTC")}.format(java.util.Date.from(instant))
+   val date=if(v.matches(Regex("\\d{10,13}"))) {
+    val n=v.toLong();java.util.Date(if(v.length==10)n*1000L else n)
+   } else {
+    val patterns=listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX","yyyy-MM-dd'T'HH:mm:ssX","yyyy-MM-dd'T'HH:mm:ss.SSSXXX","yyyy-MM-dd'T'HH:mm:ssXXX")
+    var parsed:java.util.Date?=null
+    for(pattern in patterns) {
+     try {
+      val parser=java.text.SimpleDateFormat(pattern,java.util.Locale.US)
+      parser.isLenient=false
+      parser.timeZone=java.util.TimeZone.getTimeZone("UTC")
+      parsed=parser.parse(v)
+      if(parsed!=null) break
+     } catch(_:Exception) {}
+    }
+    parsed ?: throw IllegalArgumentException("Unsupported report date")
+   }
+   java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).apply{timeZone=java.util.TimeZone.getTimeZone("UTC")}.format(date)
   }
  } catch(_:Exception) { "" }
 }
