@@ -1648,6 +1648,15 @@ private fun stockRequestCache(context:android.content.Context):android.content.S
  return EncryptedSharedPreferences.create(context,"wimbrooke_manager_stock_requests",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
 }
 private fun stockRequestCacheKey(user:StaffUser)="requests:${user.id}:${user.branch}"
+private data class PendingStockRequestUpdate(val id:String,val quantity:Double,val note:String,val status:String?)
+private fun pendingStockRequestUpdates(context:android.content.Context,user:StaffUser):List<PendingStockRequestUpdate> = try {
+ val raw=stockRequestCache(context).getString("pending:"+user.id+":"+user.branch,"[]")?:"[]"
+ val a=org.json.JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->PendingStockRequestUpdate(o.optString("id"),o.optDouble("quantity"),o.optString("note"),o.optString("status").takeIf{it.isNotBlank()})}}
+} catch(_:Exception){emptyList()}
+private fun savePendingStockRequestUpdates(context:android.content.Context,user:StaffUser,rows:List<PendingStockRequestUpdate>) {
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("quantity",x.quantity).put("note",x.note).put("status",x.status?: ""))}
+ stockRequestCache(context).edit().putString("pending:"+user.id+":"+user.branch,a.toString()).apply()
+}
 private suspend fun loadManagedStockRequests(context:android.content.Context,user:StaffUser,token:String):Pair<List<NativeManagedStockRequest>,Boolean> = withContext(Dispatchers.IO) {
  val prefs=stockRequestCache(context)
  try {
@@ -1672,21 +1681,56 @@ private suspend fun updateManagedStockRequest(token:String,id:String,quantity:Do
 private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:()->Unit){
  val context=LocalContext.current;val scope= rememberCoroutineScope()
  var rows by remember{mutableStateOf<List<NativeManagedStockRequest>>(emptyList())};var quantities by remember{mutableStateOf<Map<String,String>>(emptyMap())};var notes by remember{mutableStateOf<Map<String,String>>(emptyMap())}
- var busy by remember{mutableStateOf(false)};var offline by remember{mutableStateOf(false)};var message by remember{mutableStateOf("Requests are restricted to your assigned branch.")}
- fun refresh(){scope.launch{busy=true;try{val result=loadManagedStockRequests(context,user,token);rows=result.first;offline=result.second;quantities=rows.associate{it.id to it.quantity.toString()};notes=rows.associate{it.id to it.managementNote};message=if(offline)"Showing the last saved branch requests. Changes are unavailable offline."else"Branch stock requests updated."}catch(e:Exception){message=e.message?:"Could not load branch stock requests."}finally{busy=false}}}
+ var pending by remember{mutableStateOf(pendingStockRequestUpdates(context,user))}
+ var busy by remember{mutableStateOf(false)};var offline by remember{mutableStateOf(!hasValidatedNetwork(context))};var message by remember{mutableStateOf("Requests are restricted to your assigned branch.")}
+ fun refresh(){scope.launch{busy=true;try{
+  offline=!hasValidatedNetwork(context)
+  if(!offline&&pending.isNotEmpty()){
+   var remaining=pending
+   for(action in pending){
+    try{updateManagedStockRequest(token,action.id,action.quantity,action.note,action.status);remaining=remaining.filterNot{it.id==action.id};savePendingStockRequestUpdates(context,user,remaining)}
+    catch(_:Exception){break}
+   }
+   pending=remaining
+  }
+  val result=loadManagedStockRequests(context,user,token);rows=result.first;offline=result.second||!hasValidatedNetwork(context)
+  pending=pendingStockRequestUpdates(context,user)
+  quantities=rows.associate{it.id to (pending.lastOrNull{p->p.id==it.id}?.quantity?:it.quantity).toString()}
+  notes=rows.associate{it.id to (pending.lastOrNull{p->p.id==it.id}?.note?:it.managementNote)}
+  message=when{pending.isNotEmpty()&&offline->"Offline: "+pending.size+" change(s) saved on this device and waiting to sync.";pending.isNotEmpty()->"Some changes remain queued. Refresh when connected to retry.";offline->"Showing the last saved branch requests. You can queue changes offline.";else->"Branch stock requests updated."}
+ }catch(e:Exception){message=e.message?:"Could not load branch stock requests."}finally{busy=false}}}
+ fun saveUpdate(item:NativeManagedStockRequest,status:String?){
+  val qty=(quantities[item.id]?:item.quantity.toString()).toDoubleOrNull()
+  if(qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0){message="Enter a valid quantity.";return}
+  val note=notes[item.id]?:item.managementNote
+  scope.launch{busy=true;try{
+   if(!hasValidatedNetwork(context)){
+    val action=PendingStockRequestUpdate(item.id,qty,note,status)
+    pending=(pending.filterNot{it.id==item.id}+action);savePendingStockRequestUpdates(context,user,pending)
+    rows=rows.map{if(it.id==item.id)it.copy(quantity=qty,managementNote=note,status=status?:it.status)else it}
+    message="Saved on this device. This change is not yet confirmed by the server."
+   }else{
+    updateManagedStockRequest(token,item.id,qty,note,status)
+    message=if(status==null)"Request quantity and note saved by the server." else "Request marked "+status+" by the server."
+    refresh()
+   }
+  }catch(e:Exception){message=e.message?:"Could not update request."}finally{busy=false}}
+ }
  LaunchedEffect(token,user.branch){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=if(offline)Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH REQUESTS")}
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(message,color=if(offline||pending.isNotEmpty())Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(pending.isNotEmpty())Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=Color.White,fontSize=11.sp)}}
+  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"REFRESH SAVED REQUESTS" else "REFRESH / SYNC REQUESTS")}
   if(rows.isEmpty())Text("No stock requests found for this branch.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
   rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){Column(Modifier.padding(13.dp)){
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(item.itemName,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(item.status.replace('_',' '),color=Color(0xFFB8C8FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
    Text("Requested: "+item.quantity+" "+item.unit+" · "+item.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text("By: "+item.requestedBy+" · "+item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
    if(item.reason.isNotBlank())Text("Reason: "+item.reason,color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
-   OutlinedTextField(quantities[item.id]?:item.quantity.toString(),{v->quantities=quantities+(item.id to v)},Modifier.fillMaxWidth(),label={Text("Approved quantity")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!offline&&!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"))
-   OutlinedTextField(notes[item.id]?:item.managementNote,{v->notes=notes+(item.id to v.take(500))},Modifier.fillMaxWidth(),label={Text("Management note")},minLines=2,enabled=!offline&&!busy&&item.status.uppercase() in listOf("PENDING","APPROVED","REJECTED"))
-   Button(onClick={val qty=(quantities[item.id]?:item.quantity.toString()).toDoubleOrNull();if(qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0)message="Enter a valid requested quantity."else scope.launch{busy=true;try{updateManagedStockRequest(token,item.id,qty,notes[item.id]?:item.managementNote,null);message="Request quantity and note saved.";refresh()}catch(e:Exception){message=e.message?:"Could not update request."}finally{busy=false}}},enabled=!offline&&!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"),modifier=Modifier.fillMaxWidth()){Text("SAVE QUANTITY & NOTE")}
-   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->Button(onClick={scope.launch{busy=true;try{val qty=(quantities[item.id]?:item.quantity.toString()).toDoubleOrNull()?:item.quantity;updateManagedStockRequest(token,item.id,qty,notes[item.id]?:item.managementNote,status);message="Request marked "+status+".";refresh()}catch(e:Exception){message=e.message?:"Could not update request status."}finally{busy=false}}},enabled=!offline&&!busy&&item.status.uppercase()!="SUPPLIED",modifier=Modifier.weight(1f)){Text(status.take(4),fontSize=9.sp)}}}
+   OutlinedTextField(quantities[item.id]?:item.quantity.toString(),{v->quantities=quantities+(item.id to v)},Modifier.fillMaxWidth(),label={Text("Approved quantity")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"))
+   OutlinedTextField(notes[item.id]?:item.managementNote,{v->notes=notes+(item.id to v.take(500))},Modifier.fillMaxWidth(),label={Text("Management note")},minLines=2,enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED","REJECTED"))
+   Button(onClick={saveUpdate(item,null)},enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"),modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE QUANTITY & NOTE OFFLINE" else "SAVE QUANTITY & NOTE")}
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->Button(onClick={saveUpdate(item,status)},enabled=!busy&&item.status.uppercase()!="SUPPLIED",modifier=Modifier.weight(1f)){Text(status.take(4),fontSize=9.sp)}}}
   }}}
   Text("Approving a request records its management status only. It does not receive stock or make a payment.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
