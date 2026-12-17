@@ -3546,9 +3546,9 @@ private fun createFinalAccountingReportPdf(context:android.content.Context,repor
  fun style(size:Float,bold:Boolean=false,color:Int=ink){paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=Paint.Align.LEFT}
  fun header(){
   pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNo).create());canvas=page.canvas;y=46f
-  try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(42,12,70,40);logo.draw(canvas)}}catch(_:Exception){}
-  style(11f,true);canvas.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",82f,20f,paint)
-  style(7.5f,false,muted);canvas.drawText("FINANCE & ACCOUNTING  |  OFFICIAL REPORT",82f,32f,paint)
+  try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(42,14,78,38);logo.draw(canvas)}}catch(_:Exception){}
+  style(11f,true);canvas.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",88f,20f,paint)
+  style(7.5f,false,muted);canvas.drawText("FINANCE & ACCOUNTING  |  OFFICIAL REPORT",88f,32f,paint)
   paint.color=blue;paint.strokeWidth=1.2f;canvas.drawLine(margin,48f,right,48f,paint)
   style(7f,true,muted);canvas.drawText("CONFIDENTIAL  •  ADMINISTRATOR-FINALISED",margin,60f,paint)
   paint.textAlign=Paint.Align.RIGHT;canvas.drawText("PAGE "+pageNo,right,60f,paint);paint.textAlign=Paint.Align.LEFT;y=88f
