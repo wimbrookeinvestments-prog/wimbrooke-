@@ -273,3 +273,21 @@ The following items from the consolidated audit above have now been added to `Ma
 
 
 - **Customer and Supplier Database mutations:** The native database screen now includes add/edit forms for customer and supplier profiles, online optimistic-revision saves, activate/deactivate controls, and protected deletion. Customer deletion is blocked when sales or outstanding balances exist; supplier deletion preserves historical purchase-order/voucher records, matching the production behaviour. This remains source-level only and has not been compile- or device-tested.
+
+
+## Further outstanding work completed — 2026-12-17
+
+The following source changes were committed to the native development branch and verified by reading the file back:
+
+- **Saved final accounting PDF export:** The native app now fetches an individual locked snapshot using the production GET `/api/admin/accounting/final-reports?id=...` contract and exports the returned `payload` as a multi-page A4 PDF. The PDF includes the official report header, locked snapshot reference, reporting period, currency summaries, balance-sheet account lines, trial balance and posted journal register. Finalising a report also opens the PDF save flow, matching the production web workflow.
+- **Offline final-report access:** The final-report index and retrieved snapshot payloads are cached using the app's encrypted preferences. Cache keys are scoped to a SHA-256 digest of the active bearer token so one signed-in account does not display another account's cached report list. A previously downloaded snapshot can be exported while offline; a snapshot never downloaded to the device still requires a connection.
+- **Supplier Payment Authorisations queue:** The Orders & Vouchers workspace now has a distinct Payment Authorisations tab, shows pending and paid voucher requests, and lets administrators choose Cash, EcoCash, Bank / Swipe or Direct Deposit before authorisation. The method change uses the revision-aware shared-state contract; authorise/reject continue through the dedicated Worker endpoints. Cashiers and managers do not receive authorisation controls.
+- **Receipt paid/credit details:** Native receipt PDF now includes Amount Paid, Credit Status and Balance Due. The amounts are derived from the saved payment legs and payment history, rather than treating the credit leg as cash received.
+
+### Remaining release blockers
+
+- **Push notification registration:** The repository contains no `google-services.json`, Firebase project configuration, Firebase Messaging dependency or Firebase Android app registration. The Worker registration route cannot receive a valid FCM token until the matching Firebase Android app configuration is supplied. No fake token or placeholder project credentials will be added. In-app notifications continue to work; native push delivery is not yet implemented.
+- **Final parity verification:** Full production-to-native comparison remains necessary for the catalogue and inventory editors, complete document/PDF workflows, all POS payment and wallet operations, printer calibration/test alignment, all role/branch permissions, and offline queue conflict/recovery paths.
+- **Validation:** No Gradle build, APK build, GitHub Actions run, emulator/device test, physical printer test or live business transaction has been run. The changes are source commits only and are not yet release-certified.
+
+The receipt PDF additions are additive to the existing receipt layout; the existing original logo resource remains unchanged. The live website, Cloudflare Worker, production D1 records, balances, users and deployments remain untouched.
