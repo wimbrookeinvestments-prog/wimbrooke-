@@ -1086,6 +1086,7 @@ private fun saveOfflineCashierRejection(context:android.content.Context,user:Sta
  obj.put(requestId,reason.take(300));prefs.edit().putString(offlineCashierRejectedKey(user),obj.toString()).apply()
 }
 private fun enqueueOfflineCashierSync(context:android.content.Context,user:StaffUser) {
+ if(user.role!="worker" || user.id.isBlank() || user.branch.isBlank()) return
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
  val work=OneTimeWorkRequestBuilder<OfflineCashierSyncWorker>()
   .setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch))
