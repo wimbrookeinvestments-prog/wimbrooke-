@@ -308,3 +308,6 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Catalogue Management:** Added a dedicated administrator screen and workspace navigation entry. It supports adding stock/services, editing name/description/type/UOM/selling price/stock/minimum/maximum/reorder quantity, switching saleable/internal-use classification, activate/deactivate, and protected confirmation before deleting a catalogue profile. Deletes preserve historical sales, purchase orders and branch stock records. Changes use the production projected branch state and revision/baseline shared-state PUT contract; stock changes are scoped to the selected branch by the Worker.
+
+
+- **Virtual payment balances:** Restored the branch wallet display in POS for Cash, EcoCash, Bank / Swipe and Direct Deposit, in both USD and ZiG. The values come from the Worker-projected branch wallet balances and are included in the encrypted offline branch snapshot; offline display is labelled as last saved rather than live.
