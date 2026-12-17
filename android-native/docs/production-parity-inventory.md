@@ -314,3 +314,6 @@ The prior “Still outstanding / not verified” bullets above are historical au
 
 
 - **Offline payment verification requests:** The pending-payment list is now cached in encrypted app storage for offline review. Managers/admins can enter a transaction reference and queue the verification request while offline. The UI clearly labels it **QUEUED OFFLINE — NOT VERIFIED** and explicitly states that no balance changes until the Worker confirms it. A network-constrained WorkManager task checks the current pending list before posting the reference, so a timeout after a successful server update does not double-credit the virtual balance. Invalid requests remain queued with an error for review.
+
+
+- **Active workspace navigation:** The actual `NativeWorkspaceScreen` menu (not the older unused workspace composable) now exposes Catalogue Management, Fixed Assets, Branch Management, Payment Verification and Document Settings to administrators; Payment Verification and branch-scoped purchase receiving to managers; and Supplier Payment Request to cashiers. This closes the menu/route visibility gap for those screens.
