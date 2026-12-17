@@ -1169,6 +1169,19 @@ private fun saveNotificationCache(context:android.content.Context,user:StaffUser
  val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("title",x.title).put("message",x.message).put("createdAt",x.createdAt).put("isRead",x.isRead))}
  notificationCachePreferences(context).edit().putString(notificationCacheKey(user),a.toString()).apply()
 }
+private fun readClearedNotificationIds(context:android.content.Context,user:StaffUser):Set<String> = try {
+ val raw=notificationCachePreferences(context).getString("cleared:"+notificationCacheKey(user),"[]")?:"[]"
+ val a=org.json.JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optString(i).takeIf{it.isNotBlank()}}.toSet()
+}catch(_:Exception){emptySet()}
+private fun clearVisibleNotificationIds(context:android.content.Context,user:StaffUser,rows:List<NativeNotificationRow>) {
+ val ids=readClearedNotificationIds(context,user)+rows.map{it.id}.filter{it.isNotBlank()}
+ val a=org.json.JSONArray();ids.forEach{a.put(it)}
+ notificationCachePreferences(context).edit().putString("cleared:"+notificationCacheKey(user),a.toString()).putString(notificationCacheKey(user),"[]").apply()
+}
+private fun visibleNotifications(context:android.content.Context,user:StaffUser,rows:List<NativeNotificationRow>):List<NativeNotificationRow> {
+ val cleared=readClearedNotificationIds(context,user)
+ return rows.filter{it.id.isBlank()||it.id !in cleared}
+}
 private fun readNotificationCache(context:android.content.Context,user:StaffUser):List<NativeNotificationRow> = try{
  val a=org.json.JSONArray(notificationCachePreferences(context).getString(notificationCacheKey(user),"[]")?:"[]")
  (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->NativeNotificationRow(o.optString("id"),o.optString("title"),o.optString("message"),o.optString("createdAt"),o.optBoolean("isRead"))}}
@@ -1452,10 +1465,10 @@ private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Uni
  var busy by remember { mutableStateOf(false) }
  var showClearConfirmation by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf(if(rows.isEmpty())"No saved notifications yet. Connect while online to load them." else "Showing your saved notifications.") }
- fun refresh() { scope.launch { if(!hasValidatedNetwork(context)){rows=readNotificationCache(context,user);message=if(rows.isEmpty())"Offline: no notifications have been cached on this device yet." else "Offline: showing securely saved notifications. Read status is from the last online refresh.";return@launch};busy=true;try{rows=loadNativeNotifications(token);saveNotificationCache(context,user,rows);message="Notifications updated from the server."}catch(e:Exception){rows=readNotificationCache(context,user);message=(e.message?:"Could not load notifications.")+" Showing saved notifications where available."}finally{busy=false} } }
+ fun refresh() { scope.launch { if(!hasValidatedNetwork(context)){rows=readNotificationCache(context,user);message=if(rows.isEmpty())"Offline: no notifications have been cached on this device yet." else "Offline: showing securely saved notifications. Read status is from the last online refresh.";return@launch};busy=true;try{rows=visibleNotifications(context,user,loadNativeNotifications(token));saveNotificationCache(context,user,rows);message="Notifications updated from the server."}catch(e:Exception){rows=readNotificationCache(context,user);message=(e.message?:"Could not load notifications.")+" Showing saved notifications where available."}finally{busy=false} } }
  LaunchedEffect(token,user.id,user.role,user.branch){
   refresh()
-  while(true){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)){try{val fresh=loadNativeNotifications(token);rows=fresh;saveNotificationCache(context,user,fresh)}catch(_:Exception){}}}
+  while(true){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)){try{val fresh=visibleNotifications(context,user,loadNativeNotifications(token));rows=fresh;saveNotificationCache(context,user,fresh)}catch(_:Exception){}}}
  }
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
@@ -1463,21 +1476,21 @@ private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Uni
   Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
   if(rows.isNotEmpty()) { Spacer(Modifier.height(6.dp)); OutlinedButton(onClick={showClearConfirmation=true},enabled=!busy){Text("CLEAR NOTIFICATIONS ON THIS DEVICE")} }
   val unread=rows.count{!it.isRead}
-  if(unread>0){Spacer(Modifier.height(8.dp));OutlinedButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark notifications as read.";return@launch};busy=true;try{markNativeNotificationRead(token,all=true);rows=loadNativeNotifications(token);saveNotificationCache(context,user,rows);message="All visible notifications marked as read on the server."}catch(e:Exception){message=e.message?:"Could not update read status."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK ALL READ ($unread)")}}
+  if(unread>0){Spacer(Modifier.height(8.dp));OutlinedButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark notifications as read.";return@launch};busy=true;try{markNativeNotificationRead(token,all=true);rows=visibleNotifications(context,user,loadNativeNotifications(token));saveNotificationCache(context,user,rows);message="All visible notifications marked as read on the server."}catch(e:Exception){message=e.message?:"Could not update read status."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK ALL READ ($unread)")}}
   Spacer(Modifier.height(12.dp))
   if(rows.isEmpty())Text("No notifications in the saved account history.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
   rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(14.dp)){
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(item.title.ifBlank{"Notification"},color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));if(!item.isRead)Text("NEW",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
    if(item.message.isNotBlank())Text(item.message,color=Color(0xFFB8C2D4),fontSize=13.sp)
    if(item.createdAt.isNotBlank())Text(item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
-   if(!item.isRead&&item.id.isNotBlank())TextButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark this notification as read.";return@launch};busy=true;try{markNativeNotificationRead(token,id=item.id);rows=loadNativeNotifications(token);saveNotificationCache(context,user,rows)}catch(e:Exception){message=e.message?:"Could not mark notification read."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK AS READ")}
+   if(!item.isRead&&item.id.isNotBlank())TextButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark this notification as read.";return@launch};busy=true;try{markNativeNotificationRead(token,id=item.id);rows=visibleNotifications(context,user,loadNativeNotifications(token));saveNotificationCache(context,user,rows)}catch(e:Exception){message=e.message?:"Could not mark notification read."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK AS READ")}
   }}}
  }
  if(showClearConfirmation) androidx.compose.material3.AlertDialog(
   onDismissRequest={showClearConfirmation=false},
   title={Text("Clear notifications?")},
-  text={Text("This clears the saved notification list on this device only. It does not delete notifications from the Wimbrooke server. They may appear again after the next refresh.")},
-  confirmButton={TextButton(onClick={rows=emptyList();saveNotificationCache(context,user,emptyList());message="Saved notifications cleared from this device. Server notifications were not deleted.";showClearConfirmation=false}){Text("CLEAR HERE")}},
+  text={Text("This hides the notifications currently listed on this device. New notifications will still appear. Nothing is deleted from the Wimbrooke server.")},
+  confirmButton={TextButton(onClick={clearVisibleNotificationIds(context,user,rows);rows=emptyList();message="Current notifications hidden on this device. New notifications will still appear.";showClearConfirmation=false}){Text("CLEAR HERE")}},
   dismissButton={TextButton(onClick={showClearConfirmation=false}){Text("CANCEL")}}
  )
 }
