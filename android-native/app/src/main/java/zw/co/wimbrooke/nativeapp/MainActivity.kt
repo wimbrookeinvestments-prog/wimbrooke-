@@ -4003,6 +4003,139 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
 }
 
 @Composable
+private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()->Unit){
+ val context=LocalContext.current;val scope=rememberCoroutineScope()
+ var state by remember{mutableStateOf(JSONObject())}
+ var revision by remember{mutableStateOf("")}
+ var items by remember{mutableStateOf(listOf<JSONObject>())}
+ var sales by remember{mutableStateOf(listOf<JSONObject>())}
+ var orders by remember{mutableStateOf(listOf<JSONObject>())}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var showForm by remember{mutableStateOf(false)}
+ var editingId by remember{mutableStateOf("")}
+ var name by remember{mutableStateOf("")}
+ var description by remember{mutableStateOf("")}
+ var type by remember{mutableStateOf("STOCK")}
+ var uom by remember{mutableStateOf("each")}
+ var price by remember{mutableStateOf("0")}
+ var stock by remember{mutableStateOf("50")}
+ var minStock by remember{mutableStateOf("5")}
+ var maxStock by remember{mutableStateOf("0")}
+ var reorderQty by remember{mutableStateOf("5")}
+ var itemClass by remember{mutableStateOf("SALEABLE")}
+ var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ fun applyProjection(root:JSONObject){
+  state=root.optJSONObject("state")?:JSONObject();revision=root.optString("updatedAt")
+  fun rows(key:String):List<JSONObject>{val a=state.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}}
+  items=rows("items");sales=rows("sales");orders=rows("orders")
+ }
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: catalogue changes require the live server. No edits can be made from cached data.";return}
+  scope.launch{busy=true;try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+   applyProjection(withContext(Dispatchers.IO){request(req){JSONObject(it)}});message="Loaded "+items.size+" catalogue records for "+branch+"."
+  }catch(e:Exception){message=e.message?:"Could not load catalogue records."}finally{busy=false}}
+ }
+ fun saveChange(success:String,change:(JSONObject)->Unit){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing the catalogue.";return}
+  scope.launch{busy=true;try{
+   val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+   val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val live=latest.optJSONObject("state")?:throw IOException("The current branch catalogue is unavailable.")
+   val baseline=JSONObject(live.toString())
+   change(live)
+   val payload=JSONObject().put("state",live).put("expectedUpdatedAt",latest.optString("updatedAt")).put("baselineState",baseline)
+   val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   applyProjection(withContext(Dispatchers.IO){request(get){JSONObject(it)}})
+   message=success;showForm=false;deleteTarget=null
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Catalogue changed on another device. Refresh before editing again." else e.message?:"The server rejected the catalogue change."}
+  catch(e:Exception){message=e.message?:"Could not save catalogue changes."}
+  finally{busy=false}}
+ }
+ fun openAdd(){
+  editingId="";name="";description="";type="STOCK";uom="each";price="0";stock="50";minStock="5";maxStock="0";reorderQty="5";itemClass="SALEABLE";showForm=true
+ }
+ fun openEdit(item:JSONObject){
+  editingId=item.optString("id");name=item.optString("name");description=item.optString("description");type=item.optString("type","STOCK");uom=item.optString("uom","each");price=item.optDouble("price").toString();stock=item.optDouble("stock").toString();minStock=item.optDouble("minStock",5.0).toString();maxStock=item.optDouble("maxStock").toString();reorderQty=item.optDouble("reorderQty",5.0).toString();itemClass=if(item.optBoolean("internalUse")||!item.optBoolean("saleable",true))"INTERNAL" else "SALEABLE";showForm=true
+ }
+ fun commitItem(){
+  val clean=name.trim();val p=price.toDoubleOrNull();val q=stock.toDoubleOrNull();val mn=minStock.toDoubleOrNull();val mx=maxStock.toDoubleOrNull();val rq=reorderQty.toDoubleOrNull()
+  if(clean.isBlank()||p==null||!p.isFinite()||p<0||q==null||!q.isFinite()||q<0||mn==null||!mn.isFinite()||mn<0||mx==null||!mx.isFinite()||mx<0||rq==null||!rq.isFinite()||rq<0||(mx>0&&mx<mn)){message="Enter valid catalogue details. Maximum stock must be zero or at least the minimum.";return}
+  val id=editingId.ifBlank{"ITEM-"+java.util.UUID.randomUUID().toString().replace("-","").take(8).uppercase()}
+  saveChange(if(editingId.isBlank())"Catalogue item added." else "Catalogue item updated."){live->
+   val old=live.optJSONArray("items")?:org.json.JSONArray();val next=org.json.JSONArray();var found=false
+   for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null){if(row.optString("id")==id){row.put("name",clean).put("description",description.trim()).put("type",type).put("uom",uom).put("price",p).put("stock",q).put("minStock",mn).put("maxStock",mx).put("reorderQty",rq).put("internalUse",itemClass=="INTERNAL").put("saleable",itemClass!="INTERNAL");if(!row.has("active"))row.put("active",true);found=true};next.put(row)}}
+   if(!found)next.put(JSONObject().put("id",id).put("name",clean).put("description",description.trim()).put("type",type).put("uom",uom).put("price",p).put("stock",q).put("minStock",mn).put("maxStock",mx).put("reorderQty",rq).put("active",true).put("internalUse",itemClass=="INTERNAL").put("saleable",itemClass!="INTERNAL"))
+   live.put("items",next)
+  }
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO POS & CATALOGUE")}
+  Text("CATALOGUE MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=10.dp)){
+   Button(onClick={openAdd()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("+ STOCK / SERVICE")}
+   OutlinedButton(onClick={refresh},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(bottom=8.dp))
+  items.forEach{item->
+   val id=item.optString("id");val inactive=item.optBoolean("active",true).not();val internal=item.optBoolean("internalUse")||!item.optBoolean("saleable",true)
+   val used=sales.any{sale->val lines=sale.optJSONArray("lines")?:sale.optJSONArray("items")?:org.json.JSONArray();(0 until lines.length()).any{idx->val line=lines.optJSONObject(idx);line!=null&&(line.optString("itemId")==id||line.optString("id")==id||line.optString("name").equals(item.optString("name"),true))}}||orders.any{it.optString("itemId")==id}
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.padding(12.dp)){
+     Text(item.optString("name"),color=Color.White,fontWeight=FontWeight.Bold)
+     Text(item.optString("type")+" · "+item.optString("uom")+" · USD "+String.format(java.util.Locale.US,"%.2f",item.optDouble("price"))+" · "+if(internal)"Internal use" else "Saleable",color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text((if(inactive)"INACTIVE" else "ACTIVE")+" · Stock "+item.optDouble("stock")+" · Minimum "+item.optDouble("minStock",5.0)+" · Maximum "+item.optDouble("maxStock")+" · Reorder "+item.optDouble("reorderQty",5.0),color=if(inactive)Color(0xFFFF9B9B) else Color(0xFFB8C2D4),fontSize=11.sp)
+     Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+      OutlinedButton(onClick={openEdit(item)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("EDIT")}
+      OutlinedButton(onClick={saveChange(if(inactive)"Item activated." else "Item deactivated."){live->
+       val arr=live.optJSONArray("items")?:org.json.JSONArray()
+       for(i in 0 until arr.length()){val row=arr.optJSONObject(i);if(row?.optString("id")==id)row.put("active",inactive)}
+      }},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text(if(inactive)"ACTIVATE" else "DEACTIVATE")}
+      TextButton(onClick={deleteTarget=item},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+     }
+     if(used||item.optDouble("stock")>0)Text("Historical sales / orders or current stock exist. Deletion removes only the catalogue profile; historical records and stock balances remain in their original records.",color=Color(0xFFFFD180),fontSize=10.sp)
+    }
+   }
+  }
+ }
+ if(showForm){
+  AlertDialog(onDismissRequest={if(!busy)showForm=false},title={Text(if(editingId.isBlank())"Add Stock or Service" else "Edit Catalogue Item")},text={
+   Column(Modifier.verticalScroll(rememberScrollState())){
+    OutlinedTextField(value=name,onValueChange={name=it},label={Text("Item name")},enabled=!busy)
+    OutlinedTextField(value=description,onValueChange={description=it},label={Text("Description")},enabled=!busy)
+    Text("TYPE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("STOCK","SERVICE").forEach{v->FilterChip(selected=type==v,onClick={type=v},enabled=!busy,label={Text(v)})}}
+    Text("UNIT OF MEASURE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("each","kgs","pair","service").forEach{v->FilterChip(selected=uom==v,onClick={uom=v},enabled=!busy,label={Text(v,fontSize=10.sp)})}}
+    Text("CLASSIFICATION",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("SALEABLE","INTERNAL").forEach{v->FilterChip(selected=itemClass==v,onClick={itemClass=v},enabled=!busy,label={Text(v)})}}
+    OutlinedTextField(value=price,onValueChange={price=it},label={Text("Selling price (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=stock,onValueChange={stock=it},label={Text("Opening / current quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=minStock,onValueChange={minStock=it},label={Text("Minimum stock")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=maxStock,onValueChange={maxStock=it},label={Text("Maximum stock (0 = no cap)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=reorderQty,onValueChange={reorderQty=it},label={Text("Reorder quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+   }
+  },confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={commitItem()}){Text("SAVE ITEM")}},dismissButton={TextButton(onClick={showForm=false},enabled=!busy){Text("CANCEL")}})
+ }
+ deleteTarget?.let{item->
+  val used=sales.any{sale->val lines=sale.optJSONArray("lines")?:sale.optJSONArray("items")?:org.json.JSONArray();(0 until lines.length()).any{idx->val line=lines.optJSONObject(idx);line!=null&&(line.optString("itemId")==item.optString("id")||line.optString("id")==item.optString("id")||line.optString("name").equals(item.optString("name"),true))}}||orders.any{it.optString("itemId")==item.optString("id")}
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=null},title={Text("Delete catalogue item?")},text={Text("Permanently remove "+item.optString("name")+" from the catalogue?"+if(used||item.optDouble("stock")>0)" Current stock and historical sales or purchase orders remain in their original records. Only the catalogue profile is removed." else " This cannot be undone.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val id=item.optString("id")
+   saveChange("Catalogue item deleted. Historical transactions and branch stock records retained."){live->
+    val old=live.optJSONArray("items")?:org.json.JSONArray();val next=org.json.JSONArray()
+    for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null&&row.optString("id")!=id)next.put(row)}
+    live.put("items",next)
+   }
+   deleteTarget=null
+  }){Text("DELETE")}},dismissButton={TextButton(onClick={deleteTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
 private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBack:()->Unit,onBranchesChanged:()->Unit) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
