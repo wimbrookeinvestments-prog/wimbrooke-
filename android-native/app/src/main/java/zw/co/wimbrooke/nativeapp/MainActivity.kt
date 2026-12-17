@@ -2697,6 +2697,24 @@ private fun StatusScreen(message:String) {
 }
 
 @Composable
+
+private fun payrollCacheKey(branch:String)="payroll-state:"+branch.trim().lowercase()
+private fun payrollPendingKey(branch:String)="payroll-pending:"+branch.trim().lowercase()
+private fun savePayrollCache(context:android.content.Context,branch:String,employees:List<JSONObject>){
+ val a=org.json.JSONArray();employees.forEach{a.put(JSONObject(it.toString()))}
+ offlineCachePrefs(context).edit().putString(payrollCacheKey(branch),a.toString()).apply()
+}
+private fun readPayrollCache(context:android.content.Context,branch:String):List<JSONObject> = try{
+ val a=org.json.JSONArray(offlineCachePrefs(context).getString(payrollCacheKey(branch),"[]")?:"[]")
+ (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{e->JSONObject(e.toString())}}
+}catch(_:Exception){emptyList()}
+private fun readPayrollPending(context:android.content.Context,branch:String):org.json.JSONArray = try{
+ org.json.JSONArray(offlineCachePrefs(context).getString(payrollPendingKey(branch),"[]")?:"[]")
+}catch(_:Exception){org.json.JSONArray()}
+private fun savePayrollPending(context:android.content.Context,branch:String,pending:org.json.JSONArray){
+ offlineCachePrefs(context).edit().putString(payrollPendingKey(branch),pending.toString()).apply()
+}
+
 private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
  OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
 }
@@ -2705,7 +2723,8 @@ private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
 private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
- var employees by remember{mutableStateOf(listOf<JSONObject>())}
+ var employees by remember{mutableStateOf(readPayrollCache(context,branch))}
+ var pendingCount by remember{mutableIntStateOf(readPayrollPending(context,branch).length())}
  var selectedId by remember{mutableStateOf<String?>(null)}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
@@ -2724,7 +2743,7 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
   period=e.optString("payPeriod").ifBlank{period}
  }
  fun refresh(){
-  if(!hasValidatedNetwork(context)){message="OFFLINE: payroll edits are disabled. Connect to the server to load and save official payroll.";return}
+  if(!hasValidatedNetwork(context)){employees=readPayrollCache(context,branch);pendingCount=readPayrollPending(context,branch).length();message="OFFLINE MODE · Showing last saved payroll records. Pending changes remain on this device.";return}
   if(branch.isBlank())return
   scope.launch{busy=true;message=""
    try{
@@ -2734,6 +2753,8 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
     if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch. Refresh and select again.")
     val a=state.optJSONArray("employees")?:org.json.JSONArray()
     employees=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+    savePayrollCache(context,branch,employees)
+    pendingCount=readPayrollPending(context,branch).length()
     message="Loaded "+employees.size+" employees · "+branch
    }catch(e:Exception){message=e.message?:"Could not load payroll."}
    finally{busy=false}
@@ -2741,7 +2762,29 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
  }
  fun save(){
   val id=selectedId?:return
-  if(!hasValidatedNetwork(context)){message="Connect to the internet before saving payroll.";return}
+  
+  if(!hasValidatedNetwork(context)){
+   val original=employees.firstOrNull{it.optString("id")==id}
+   if(original==null){message="No saved employee baseline exists. Connect and refresh first.";return}
+   val values=listOf(basic,ot15,ot20,bonus,allowance,paye,nssa,medical,funeral,leaveAccrued,leaveTaken)
+   val nums=values.map{it.toDoubleOrNull()}
+   if(nums.any{it==null||!it.isFinite()||it<0.0}||nums[0]!!<=0.0||empNo.isBlank()||!period.matches(Regex("\\d{4}-\\d{2}"))){message="Check employee number, YYYY-MM pay period and all non-negative amounts.";return}
+   if(nums[10]!!>nums[9]!!){message="Leave taken cannot exceed leave accrued.";return}
+   val proposed=JSONObject(original.toString()).put("empNo",empNo.trim()).put("position",position.trim()).put("phone",phone.trim()).put("email",email.trim())
+    .put("basicSalary",nums[0]!!).put("ot15Hours",nums[1]!!).put("ot20Hours",nums[2]!!).put("bonus",nums[3]!!).put("cashIn",nums[4]!!)
+    .put("paye",nums[5]!!).put("nssa",nums[6]!!).put("medicalAid",nums[7]!!).put("funeralPolicy",nums[8]!!)
+    .put("leaveAccrued",nums[9]!!).put("leaveTaken",nums[10]!!).put("payPeriod",period)
+   val month=java.time.YearMonth.parse(period)
+   proposed.put("period",month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+month.year)
+   val queue=readPayrollPending(context,branch)
+   val existing=(0 until queue.length()).firstOrNull{queue.optJSONObject(it)?.optString("employeeId")==id}
+   val draft=JSONObject().put("employeeId",id).put("baseline",original).put("proposed",proposed).put("status","PENDING_SYNC").put("createdAt",System.currentTimeMillis())
+   if(existing!=null)queue.put(existing,draft) else queue.put(draft)
+   savePayrollPending(context,branch,queue);pendingCount=queue.length();selectedId=null
+   message="Saved securely on this device · PENDING SYNC. Not yet saved to the server."
+   return
+  }
+
   val values=listOf(basic,ot15,ot20,bonus,allowance,paye,nssa,medical,funeral,leaveAccrued,leaveTaken)
   val nums=values.map{it.toDoubleOrNull()}
   if(nums.any{it==null||!it.isFinite()||it<0.0}||nums[0]!!<=0.0||empNo.isBlank()||period.length!=7){message="Check employee number, pay period and all non-negative amounts.";return}
@@ -2786,6 +2829,8 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
   OutlinedTextField(value=period,onValueChange={period=it},label={Text("Pay period (YYYY-MM)")},singleLine=true,modifier=Modifier.fillMaxWidth())
   OutlinedButton(onClick={refresh},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "REFRESH PAYROLL")}
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text(if(hasValidatedNetwork(context))"ONLINE MODE" else "OFFLINE MODE · LOCAL SAVED DATA",color=if(hasValidatedNetwork(context))Color(0xFF8BE0B2) else Color(0xFFFFC978),fontWeight=FontWeight.Bold)
+  Text("Pending sync: "+pendingCount+" · Changes are not official until server confirmation.",color=Color(0xFFFFC978),fontSize=12.sp)
   Text("MONTHLY OVERVIEW",color=Color.White,fontWeight=FontWeight.Bold)
   Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=Color(0xFFB8C2D4),fontSize=12.sp)
   Text("EMPLOYEES",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
@@ -2807,7 +2852,7 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
    PayrollEditField("Bonus",bonus){bonus=it};PayrollEditField("Allowance / cash-in",allowance){allowance=it}
    PayrollEditField("PAYE",paye){paye=it};PayrollEditField("NSSA",nssa){nssa=it};PayrollEditField("Medical aid",medical){medical=it};PayrollEditField("Funeral policy",funeral){funeral=it}
    PayrollEditField("Leave accrued (days)",leaveAccrued){leaveAccrued=it};PayrollEditField("Leave taken (days)",leaveTaken){leaveTaken=it}
-   Button(onClick={save()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SAVE PAYROLL CHANGES")}
+   Button(onClick={save()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(hasValidatedNetwork(context))"SAVE PAYROLL CHANGES" else "SAVE OFFLINE DRAFT")}
    TextButton(onClick={selectedId=null}){Text("CANCEL")}
   }
   Text("Saving requires internet. The server checks the latest branch revision to prevent overwriting another device's changes. Calculated pay is not payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
