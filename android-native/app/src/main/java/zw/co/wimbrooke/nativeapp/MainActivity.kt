@@ -202,7 +202,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule="Administrator Dashboard"},{activeModule="Notifications"},{ 
+  user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || (user!!.role=="worker" && activeModule=="POS & Catalogue") || (user!!.role=="manager" && activeModule=="POS & Sales")) -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{activeModule="Notifications"},{ 
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -4511,7 +4511,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     Text("Branch Operations",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
     Text("Manage activity for your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
     Spacer(Modifier.height(12.dp))
-    listOf("POS & Sales","Quotations & Invoices","Branch Transfers","Stock Requests","Reports","Notifications").forEach { module ->
+    listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").forEach { module ->
      Surface(Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp),onClick={onOpen(module)}) {
       Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
        Text(module,color=Color.White,fontWeight=FontWeight.Medium)
