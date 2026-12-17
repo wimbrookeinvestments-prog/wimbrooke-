@@ -1,6 +1,7 @@
 package zw.co.wimbrooke.nativeapp
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -43,6 +44,7 @@ import androidx.work.WorkerParameters
 import androidx.work.BackoffPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -67,6 +69,7 @@ data class NativeReceiptSettings(val name:String="",val address:String="",val ph
 data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList(),val receiptSettings:NativeReceiptSettings=NativeReceiptSettings())
 
 class MainActivity : ComponentActivity() {
+ @Volatile private var startupReady = false
  private val prefs by lazy {
   val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
   EncryptedSharedPreferences.create(this,"wimbrooke_session",key,
@@ -74,18 +77,19 @@ class MainActivity : ComponentActivity() {
    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
  }
  override fun onCreate(savedInstanceState:Bundle?) {
-  installSplashScreen()
+  val splashScreen=installSplashScreen()
+  splashScreen.setKeepOnScreenCondition { !startupReady }
   super.onCreate(savedInstanceState)
   setContent {
    MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Ink,surface=Card,onSurface=Color.White)) {
-    WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()})
+    WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()},{startupReady=true})
    }
   }
  }
 }
 
 @Composable
-private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearToken:()->Unit) {
+private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearToken:()->Unit,onStartupReady:()->Unit) {
  val scope= rememberCoroutineScope()
  val appContext=LocalContext.current
  var token by remember { mutableStateOf<String?>(null) }
@@ -125,6 +129,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   }
  }
  LaunchedEffect(Unit) {
+  val startupStartedAt=SystemClock.elapsedRealtime()
   val saved=withContext(Dispatchers.IO){loadToken()}
   if(saved!=null) try {
    val restored=if(hasValidatedNetwork(appContext)) {
@@ -145,7 +150,10 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     message=e.message ?: "Could not restore the saved workspace. Connect and try again."
    }
   }
+  val remainingSplashMs=(1000L-(SystemClock.elapsedRealtime()-startupStartedAt)).coerceAtLeast(0L)
+  if(remainingSplashMs>0L) delay(remainingSplashMs)
   loading=false
+  onStartupReady()
  }
  when {
   loading -> StatusScreen("Restoring secure session…")
