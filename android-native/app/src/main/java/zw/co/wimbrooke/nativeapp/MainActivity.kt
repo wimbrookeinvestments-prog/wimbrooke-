@@ -4821,14 +4821,22 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
 @Composable
 private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val scope=rememberCoroutineScope()
+ val context=LocalContext.current
  var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
  var references by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
  var loading by remember { mutableStateOf(false) }
  var busyKey by remember { mutableStateOf("") }
  var message by remember { mutableStateOf("") }
+ var queued by remember(user.id){mutableStateOf(readPaymentVerificationQueue(context,user.id))}
  var confirming by remember { mutableStateOf<Pair<String,Int>?>(null) }
  fun key(id:String,index:Int)=id+":"+index
  fun refresh() {
+  queued=readPaymentVerificationQueue(context,user.id)
+  if(!hasValidatedNetwork(context)){
+   val cacheKey="pending-payment-verification-index:"+user.id+":"+if(user.role=="manager")user.branch else "ALL"
+   try{val raw=offlineCachePrefs(context).getString(cacheKey,null);if(raw!=null){val a=org.json.JSONArray(raw);rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="OFFLINE: showing the last saved pending payment list. Queued references are not yet verified."}else message="OFFLINE: no saved pending payment list is available. Connect once to load payment proofs."}catch(_:Exception){message="OFFLINE: saved pending payments could not be opened."}
+   loading=false;return
+  }
   loading=true;message=""
   val branch=if(user.role=="manager") user.branch else "ALL"
   val url=BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
@@ -4838,20 +4846,31 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
     val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
     val a=data.optJSONArray("sales")?:org.json.JSONArray()
     rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    val cacheKey="pending-payment-verification-index:"+user.id+":"+if(user.role=="manager")user.branch else "ALL"
+    offlineCachePrefs(context).edit().putString(cacheKey,a.toString()).apply()
+    queued=readPaymentVerificationQueue(context,user.id)
+    if(queued.isNotEmpty())schedulePaymentVerificationSync(context,user.id)
     message=if(rows.isEmpty()) "There are no payments awaiting verification." else "Loaded "+rows.size+" receipt(s) awaiting verification."
    } catch(e:Exception) { message=e.message ?: "Could not load pending payment verifications." }
    finally { loading=false }
   }
  }
  fun verify(id:String,index:Int) {
-  val ref=references[key(id,index)].orEmpty().trim()
+  val ref=references[key(id,index)].orEmpty().ifBlank{queued.firstOrNull{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}?.optString("reference").orEmpty()}.trim()
   if(ref.length<3){message="Enter a transaction reference of at least 3 characters.";return}
+  if(!hasValidatedNetwork(context)){
+   enqueuePaymentVerification(context,user,id,index,ref);queued=readPaymentVerificationQueue(context,user.id);references=references+(key(id,index) to ref);schedulePaymentVerificationSync(context,user.id);confirming=null
+   message="SAVED OFFLINE: this payment reference is queued. It is NOT verified and no balance has changed. Wimbrooke will submit it securely when internet returns."
+   return
+  }
   busyKey=key(id,index);message=""
   val body=JSONObject().put("paymentIndex",index).put("reference",ref).toString().toRequestBody(jsonType)
   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications/"+java.net.URLEncoder.encode(id,"UTF-8")+"/verify").header("Authorization","Bearer "+token).post(body).build()
   scope.launch {
    try {
     withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val remaining=readPaymentVerificationQueue(context,user.id).filterNot{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}
+    writePaymentVerificationQueue(context,user.id,remaining);queued=remaining
     message="Payment verified successfully. The server updated the branch balance and accounting record."
     confirming=null
     refresh()
@@ -4859,7 +4878,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
    finally { busyKey="" }
   }
  }
- LaunchedEffect(user.id,user.branch){refresh()}
+ LaunchedEffect(user.id,user.branch){refresh();if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user.id)}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK")}
   Text("PAYMENT VERIFICATION",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
@@ -4888,9 +4907,11 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
       val amount=leg.optDouble("amount",0.0)
       Column(Modifier.fillMaxWidth().padding(top=10.dp)) {
        Text(mode+" · "+sale.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",amount),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
-       OutlinedTextField(value=references[key(id,index)].orEmpty(),onValueChange={v->references=references+(key(id,index) to v)},label={Text("Transaction reference")},singleLine=true,modifier=Modifier.fillMaxWidth())
-       Button(onClick={confirming=id to index},enabled=busyKey.isBlank()&&references[key(id,index)].orEmpty().trim().length>=3,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
-        Text(if(busyKey==key(id,index))"VERIFYING…" else "VERIFY THIS PAYMENT")
+       val queuedItem=queued.firstOrNull{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}
+       if(queuedItem!=null)Text("QUEUED OFFLINE · NOT VERIFIED",color=Color(0xFFFFC66D),fontSize=10.sp,fontWeight=FontWeight.Bold)
+       OutlinedTextField(value=references[key(id,index)].orEmpty().ifBlank{queuedItem?.optString("reference").orEmpty()},onValueChange={v->references=references+(key(id,index) to v)},label={Text("Transaction reference")},singleLine=true,modifier=Modifier.fillMaxWidth())
+       Button(onClick={confirming=id to index},enabled=busyKey.isBlank()&&(references[key(id,index)].orEmpty().ifBlank{queuedItem?.optString("reference").orEmpty()}).trim().length>=3,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
+        Text(if(busyKey==key(id,index))"VERIFYING…" else if(queuedItem!=null)"UPDATE / SUBMIT QUEUED REFERENCE" else "VERIFY THIS PAYMENT")
        }
       }
      }
@@ -4905,7 +4926,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
   val legs=sale?.optJSONArray("payments")
   val legIndex=if(legs==null) -1 else (0 until legs.length()).firstOrNull{legs.optJSONObject(it)?.optInt("paymentIndex",it)==pending.second}?:-1
   val leg=if(legIndex>=0) legs?.optJSONObject(legIndex) else null
-  AlertDialog(onDismissRequest={if(busyKey.isBlank())confirming=null},title={Text("Confirm payment verification?")},text={Text("Verify only "+(leg?.optString("mode")?:"selected payment")+" for receipt "+pending.first+"? The production server will update the matching virtual balance and accounting entry.")},confirmButton={TextButton(onClick={verify(pending.first,pending.second)},enabled=busyKey.isBlank()){Text("CONFIRM")}},dismissButton={TextButton(onClick={confirming=null},enabled=busyKey.isBlank()){Text("CANCEL")}})
+  AlertDialog(onDismissRequest={if(busyKey.isBlank())confirming=null},title={Text(if(hasValidatedNetwork(context))"Confirm payment verification?" else "Queue payment verification offline?")},text={Text(if(hasValidatedNetwork(context))"Verify only "+(leg?.optString("mode")?:"selected payment")+" for receipt "+pending.first+"? The production server will update the matching virtual balance and accounting entry." else "Save the transaction reference securely on this device and submit it when internet returns? This does not verify the payment now and will not change any balance until the server confirms it.")},confirmButton={TextButton(onClick={verify(pending.first,pending.second)},enabled=busyKey.isBlank()){Text(if(hasValidatedNetwork(context))"CONFIRM VERIFICATION" else "SAVE OFFLINE")}},dismissButton={TextButton(onClick={confirming=null},enabled=busyKey.isBlank()){Text("CANCEL")}})
  }
 }
 
