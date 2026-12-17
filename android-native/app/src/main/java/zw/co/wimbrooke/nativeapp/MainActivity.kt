@@ -2919,6 +2919,27 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
   if(pendingCount>0) OutlinedButton(onClick={syncPending()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CHECK & SYNC PENDING PAYROLL")}
   Text("MONTHLY OVERVIEW",color=Color.White,fontWeight=FontWeight.Bold)
   Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=Color(0xFFB8C2D4),fontSize=12.sp)
+
+  val pendingRows=readPayrollPending(context,branch)
+  if(pendingRows.length()>0){
+   Text("OFFLINE EDITS · REVIEW",color=Color(0xFFFFC978),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   Text("These records are still on this device. A conflict means the server record changed after the offline edit was made. Nothing here is treated as official payroll.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+   for(pendingIndex in 0 until pendingRows.length()){
+    val draft=pendingRows.optJSONObject(pendingIndex)?:continue
+    val proposed=draft.optJSONObject("proposed")?:JSONObject()
+    val baseline=draft.optJSONObject("baseline")?:JSONObject()
+    val displayName=proposed.optString("fullName",proposed.optString("name",draft.optString("employeeId")))
+    val stateLabel=draft.optString("status","PENDING_SYNC")
+    Column(Modifier.fillMaxWidth().padding(vertical=7.dp)){
+     Text(displayName+" · "+stateLabel.replace("_"," "),color=if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Color(0xFFFFC978) else Color.White,fontWeight=FontWeight.SemiBold)
+     Text("Employee no. "+proposed.optString("empNo")+" · Period "+proposed.optString("payPeriod"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text("Basic: "+proposed.optString("basicSalary")+" · PAYE: "+proposed.optString("paye")+" · NSSA: "+proposed.optString("nssa"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Text(draft.optString("conflictReason",draft.optString("lastError","Needs administrator review.")),color=Color(0xFFFFC978),fontSize=11.sp)
+     Text("Saved locally; not server-confirmed.",color=Color(0xFF9EABC2),fontSize=10.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  }
   Text("EMPLOYEES",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   visible.forEach{e->
    val net=e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")
