@@ -340,6 +340,24 @@ private suspend fun logout(token:String)=withContext(Dispatchers.IO) {
 
 
 
+private fun printerPreferences(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_printer_preferences",key,
+  EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+  EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun readAutoPrintEnabled(context:android.content.Context,userId:String):Boolean =
+ printerPreferences(context).getBoolean("auto-print:"+userId,false)
+private fun saveAutoPrintEnabled(context:android.content.Context,userId:String,enabled:Boolean) {
+ printerPreferences(context).edit().putBoolean("auto-print:"+userId,enabled).apply()
+}
+private fun receiptNumberOverrideKey(userId:String,receiptId:String)="receipt-number:"+userId+":"+receiptId
+private fun readReceiptNumberOverride(context:android.content.Context,userId:String,receiptId:String):String =
+ printerPreferences(context).getString(receiptNumberOverrideKey(userId,receiptId),"").orEmpty()
+private fun saveReceiptNumberOverride(context:android.content.Context,userId:String,receiptId:String,value:String) {
+ printerPreferences(context).edit().putString(receiptNumberOverrideKey(userId,receiptId),value.trim()).apply()
+}
+
 private fun receiptPaperWidthMm(settings:NativeReceiptSettings):Int = when(settings.paperWidth) { "58"->58;"110"->110;"A4"->210;else->80 }
 
 private fun createCashierReceiptPdf(context:android.content.Context,receipt:NativeReceipt):ByteArray {
@@ -494,10 +512,24 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var statusMessage by remember { mutableStateOf<String?>(null) }
  var requestId by remember { mutableStateOf(runCatching { JSONObject(pendingSaleJson ?: "{}").optString("clientRequestId") }.getOrNull()?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()) }
  var acceptedReceipt by remember { mutableStateOf<NativeReceipt?>(null) }
+ var receiptNumberEdit by remember { mutableStateOf("") }
+ var autoPrintEnabled by remember(user.id) { mutableStateOf(readAutoPrintEnabled(context,user.id)) }
  var pendingReceiptPdf by remember { mutableStateOf<ByteArray?>(null) }
  val receiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingReceiptPdf;pendingReceiptPdf=null
   if(uri!=null&&bytes!=null) scope.launch { try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};statusMessage="Receipt PDF saved." } catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be saved."} }
+ }
+ LaunchedEffect(acceptedReceipt?.id) {
+  val current=acceptedReceipt ?: return@LaunchedEffect
+  receiptNumberEdit=readReceiptNumberOverride(context,user.id,current.id).ifBlank{current.id}
+  if(autoPrintEnabled) {
+   if(NativePrinterSession.connectedName()==null) statusMessage="Auto-print is enabled, but no Bluetooth/USB printer is connected. Connect a printer to print this receipt."
+   else try {
+    val printReceipt=current.copy(id=receiptNumberEdit.trim().ifBlank{current.id})
+    printCashierReceiptToConnectedPrinter(context,printReceipt)
+    statusMessage="Auto-print: receipt data sent to the connected thermal printer."
+   } catch(e:Exception) { statusMessage=e.message ?: "Auto-print could not send this receipt." }
+  }
  }
  LaunchedEffect(user.id,user.branch,token) {
   while(true) {
@@ -530,6 +562,13 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
+  }
+  Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+   Column(Modifier.weight(1f)) {
+    Text("AUTO-PRINT RECEIPTS",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
+    Text("Automatically send each new receipt to the connected Bluetooth/USB printer.",color=Color(0xFF9EABC2),fontSize=10.sp)
+   }
+   Switch(checked=autoPrintEnabled,onCheckedChange={enabled->autoPrintEnabled=enabled;saveAutoPrintEnabled(context,user.id,enabled)})
   }
   if(offlineQueue.isNotEmpty()) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
@@ -714,7 +753,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(receiptContacts.isNotBlank())Text(receiptContacts,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=Color(0xFFCBD5E1),fontSize=10.sp)
      Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=Color(0xFF9EABC2),fontSize=9.sp)
-     Text("RECEIPT #: "+r.id,color=Color(0xFFCBD5E1),fontSize=11.sp)
+     OutlinedTextField(value=receiptNumberEdit,onValueChange={value->receiptNumberEdit=value.take(64);saveReceiptNumberOverride(context,user.id,r.id,receiptNumberEdit)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
+     Text("This changes the printed receipt number only. The original server transaction ID and sale record remain unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
      if(r.date.isNotBlank()) Text("DATE: "+r.date,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
      if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
@@ -739,9 +779,10 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      Text(previewReceiptSettings.footer.ifBlank{"Thank you for your business."},color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
      Text("Receipt printing and PDF export",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-      OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,r);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
-      Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,r);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
-       OutlinedButton(onClick={try{printCashierReceipt(context,r);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
+      val outputReceipt=r.copy(id=receiptNumberEdit.trim().ifBlank{r.id})
+      OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,outputReceipt);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+outputReceipt.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
+      Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,outputReceipt);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
+       OutlinedButton(onClick={try{printCashierReceipt(context,outputReceipt);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
      }
      statusMessage?.let{Text(it,color=Color(0xFFB8C8FF),fontSize=10.sp)}
     }
@@ -1211,6 +1252,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  val scope= rememberCoroutineScope();val context= LocalContext.current
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
+ var historyReceiptNumber by remember { mutableStateOf("") }
  var pendingHistoryReceiptPdf by remember { mutableStateOf<ByteArray?>(null) }
  val historyReceiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingHistoryReceiptPdf;pendingHistoryReceiptPdf=null
@@ -1258,14 +1300,15 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
     Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
     if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
-    OutlinedButton(onClick={scope.launch{busy=true;try{receipt=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT")}
+    OutlinedButton(onClick={scope.launch{busy=true;try{val loaded=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);receipt=loaded;historyReceiptNumber=readReceiptNumberOverride(context,user.id,loaded.id).ifBlank{loaded.id};message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT")}
    } } }
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
      Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(112.dp).height(75.dp),contentScale=ContentScale.Fit)
      Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
-     Text("Receipt: "+r.id,color=Color(0xFFCBD5E1),fontSize=12.sp)
+     OutlinedTextField(value=historyReceiptNumber,onValueChange={value->historyReceiptNumber=value.take(64);saveReceiptNumberOverride(context,user.id,r.id,historyReceiptNumber)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
+     Text("Printed number only; original sale record and server transaction ID are unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
     }
     if(r.date.isNotBlank())Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp);Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
     if(r.customerPhone.isNotBlank())Text("Phone: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp);if(r.customerAddress.isNotBlank())Text("Address: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
@@ -1275,9 +1318,10 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
     Text("STATUS: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-     OutlinedButton(onClick={try{pendingHistoryReceiptPdf=createCashierReceiptPdf(context,r);historyReceiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){message=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
-     Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,r);message="Receipt data sent to connected thermal printer."}catch(e:Exception){message=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
-      OutlinedButton(onClick={try{printCashierReceipt(context,r);message="Receipt sent to Android print service."}catch(e:Exception){message=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
+     val outputReceipt=r.copy(id=historyReceiptNumber.trim().ifBlank{r.id})
+     OutlinedButton(onClick={try{pendingHistoryReceiptPdf=createCashierReceiptPdf(context,outputReceipt);historyReceiptPdfLauncher.launch("Wimbrooke-Receipt-"+outputReceipt.id+".pdf")}catch(e:Exception){message=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
+     Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,outputReceipt);message="Receipt data sent to connected thermal printer."}catch(e:Exception){message=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
+      OutlinedButton(onClick={try{printCashierReceipt(context,outputReceipt);message="Receipt sent to Android print service."}catch(e:Exception){message=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
     }
    }} }
   }
