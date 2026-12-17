@@ -182,6 +182,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
@@ -2402,6 +2403,73 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   }
   if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+ }
+}
+
+@Composable
+private fun NativeOrdersVouchersScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
+ var orders by remember{mutableStateOf(listOf<JSONObject>())}
+ var vouchers by remember{mutableStateOf(listOf<JSONObject>())}
+ var tab by remember{mutableStateOf("ORDERS")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: purchase orders and vouchers must be refreshed from the production server.";return}
+  if(branch.isBlank()){message="No branch is available.";return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+    fun rows(root:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(root)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)}}
+    orders=rows("branchOrders");vouchers=rows("branchVouchers")
+    message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+"."
+   }catch(e:Exception){message=e.message?:"Could not load orders and vouchers."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("ORDERS & VOUCHERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only · Server records · Read-only review",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
+  }
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
+   OutlinedButton(onClick={tab="ORDERS"}){Text("ORDERS ("+orders.size+")")}
+   OutlinedButton(onClick={tab="VOUCHERS"}){Text("VOUCHERS ("+vouchers.size+")")}
+   OutlinedButton(onClick={refresh},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(tab=="ORDERS"){
+   orders.forEach{o->
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(o.optString("item","Purchase order"),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(o.optString("id")+" · "+o.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Unit cost: "+o.optDouble("unitCost"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text("Supplier: "+o.optString("supplier")+" · "+o.optString("date"),color=Color(0xFF9EABC2),fontSize=11.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  } else {
+   vouchers.forEach{v->
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(v.optString("payee","Payment voucher"),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(v.optString("id")+" · "+v.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  }
  }
 }
 
