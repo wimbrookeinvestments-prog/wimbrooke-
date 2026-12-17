@@ -2310,6 +2310,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
    },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
   }
+  Text("Excel includes Filtered Sales, Daily Summary, Customer Sales and Inventory Report. Inventory figures come from the last saved catalogue for this branch and may be outdated while offline.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
   if(exportMessage.isNotBlank()) Text(exportMessage,color=Color(0xFF8BD5A5),fontSize=11.sp)
   filtered.sortedByDescending{it.date}.forEach { sale ->
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
