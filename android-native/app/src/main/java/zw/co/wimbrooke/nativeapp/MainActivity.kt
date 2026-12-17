@@ -287,6 +287,78 @@ private fun offlineCachePrefs(context:android.content.Context):android.content.S
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
  return EncryptedSharedPreferences.create(context,"wimbrooke_offline_workspace",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
 }
+private fun paymentVerificationQueueKey(userId:String)="payment-verification-queue:"+userId
+private fun readPaymentVerificationQueue(context:android.content.Context,userId:String):List<JSONObject> = try{
+ val raw=offlineCachePrefs(context).getString(paymentVerificationQueueKey(userId),"[]")?:"[]";val a=org.json.JSONArray(raw)
+ (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+}catch(_:Exception){emptyList()}
+private fun writePaymentVerificationQueue(context:android.content.Context,userId:String,rows:List<JSONObject>){
+ val a=org.json.JSONArray();rows.forEach{a.put(it)}
+ offlineCachePrefs(context).edit().putString(paymentVerificationQueueKey(userId),a.toString()).apply()
+}
+private fun enqueuePaymentVerification(context:android.content.Context,user:StaffUser,saleId:String,paymentIndex:Int,reference:String):Boolean{
+ val rows=readPaymentVerificationQueue(context,user.id).toMutableList()
+ val existing=rows.indexOfFirst{it.optString("saleId")==saleId&&it.optInt("paymentIndex",-1)==paymentIndex}
+ val item=JSONObject().put("saleId",saleId).put("paymentIndex",paymentIndex).put("reference",reference.trim()).put("branch",user.branch).put("createdAt",java.time.Instant.now().toString())
+ if(existing>=0)rows[existing]=item else rows.add(item)
+ writePaymentVerificationQueue(context,user.id,rows)
+ return true
+}
+private fun schedulePaymentVerificationSync(context:android.content.Context,userId:String){
+ val constraints=androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()
+ val work=androidx.work.OneTimeWorkRequestBuilder<PaymentVerificationSyncWorker>().setConstraints(constraints).build()
+ androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payment-verification-"+userId,androidx.work.ExistingWorkPolicy.REPLACE,work)
+}
+
+class PaymentVerificationSyncWorker(appContext:android.content.Context,params:androidx.work.WorkerParameters):androidx.work.CoroutineWorker(appContext,params){
+ override suspend fun doWork():androidx.work.ListenableWorker.Result{
+  val token=try{
+   val key=androidx.security.crypto.MasterKey.Builder(applicationContext).setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
+   androidx.security.crypto.EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)
+  }catch(_:Exception){null}?:return androidx.work.ListenableWorker.Result.success()
+  val staff=readCachedStaffUser(applicationContext)?:return androidx.work.ListenableWorker.Result.retry()
+  if(staff.role !in listOf("admin","manager"))return androidx.work.ListenableWorker.Result.success()
+  val pending=readPaymentVerificationQueue(applicationContext,staff.id).toMutableList()
+  if(pending.isEmpty())return androidx.work.ListenableWorker.Result.success()
+  val remaining=mutableListOf<JSONObject>()
+  for(item in pending){
+   try{
+    val branch=if(staff.role=="manager")staff.branch else "ALL"
+    val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(kotlinx.coroutines.Dispatchers.IO){request(get){JSONObject(it)}}
+    val sales=data.optJSONArray("sales")?:org.json.JSONArray()
+    val sale=(0 until sales.length()).mapNotNull{sales.optJSONObject(it)}.firstOrNull{it.optString("id")==item.optString("saleId")}
+    val index=item.optInt("paymentIndex",-1)
+    val legs=sale?.optJSONArray("payments")
+    val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==index}
+    if(!stillPending)continue
+    val body=JSONObject().put("paymentIndex",index).put("reference",item.optString("reference")).toString().toRequestBody(jsonType)
+    val post=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications/"+java.net.URLEncoder.encode(item.optString("saleId"),"UTF-8")+"/verify").header("Authorization","Bearer "+token).post(body).build()
+    withContext(kotlinx.coroutines.Dispatchers.IO){request(post){JSONObject(it)}}
+   }catch(e:ApiHttpException){
+    if(e.statusCode==409){
+     try{
+      val branch=if(staff.role=="manager")staff.branch else "ALL"
+      val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+      val data=withContext(kotlinx.coroutines.Dispatchers.IO){request(get){JSONObject(it)}}
+      val sales=data.optJSONArray("sales")?:org.json.JSONArray()
+      val sale=(0 until sales.length()).mapNotNull{sales.optJSONObject(it)}.firstOrNull{it.optString("id")==item.optString("saleId")}
+      val legs=sale?.optJSONArray("payments")
+      val stillPending=legs!=null&&(0 until legs.length()).any{legs.optJSONObject(it)?.optInt("paymentIndex",-1)==item.optInt("paymentIndex",-1)}
+      if(stillPending)remaining.add(item)
+     }catch(_:Exception){remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()}
+    }else if(e.statusCode in listOf(400,403,404)){
+     item.put("lastError",e.message?: "Server rejected the queued verification.");remaining.add(item)
+    }else{remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()}
+   }catch(_:Exception){
+    remaining.add(item);writePaymentVerificationQueue(applicationContext,staff.id,remaining+pending.dropWhile{it!==item}.drop(1));return androidx.work.ListenableWorker.Result.retry()
+   }
+  }
+  writePaymentVerificationQueue(applicationContext,staff.id,remaining)
+  return androidx.work.ListenableWorker.Result.success()
+ }
+}
+
 private fun cacheStaffUser(context:android.content.Context,user:StaffUser) {
  offlineCachePrefs(context).edit().putString("staff-profile",JSONObject().put("id",user.id).put("username",user.username).put("email",user.email).put("fullName",user.fullName).put("role",user.role).put("title",user.title).put("branch",user.branch).toString()).apply()
 }
