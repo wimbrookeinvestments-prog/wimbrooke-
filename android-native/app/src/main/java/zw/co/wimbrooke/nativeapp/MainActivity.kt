@@ -724,7 +724,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    TextButton(onClick=onSignOut){Text("SIGN OUT")}
   }
   }
-  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+  Column(Modifier.weight(1f).widthIn(max=720.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
