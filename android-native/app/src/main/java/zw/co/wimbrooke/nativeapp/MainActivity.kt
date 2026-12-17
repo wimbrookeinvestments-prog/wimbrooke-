@@ -2718,7 +2718,7 @@ private fun savePayrollPending(context:android.content.Context,branch:String,pen
 
 private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String){
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
- val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setInputData(androidx.work.workDataOf("branch" to branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
  WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+branch.trim().lowercase(),ExistingWorkPolicy.KEEP,work)
 }
 class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
@@ -2726,8 +2726,8 @@ class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:Wo
   val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
   val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
   val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
-  if(staff.role!="admin"||staff.branch.isBlank())return Result.success()
-  val branch=staff.branch
+  if(staff.role!="admin")return Result.success()
+  val branch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.success()
   val queue=readPayrollPending(applicationContext,branch)
   if(queue.length()==0)return Result.success()
   val retained=org.json.JSONArray()
