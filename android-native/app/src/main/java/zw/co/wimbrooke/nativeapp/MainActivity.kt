@@ -2044,9 +2044,9 @@ class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params
   val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return Result.failure()
   val expectedBranch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.failure()
   val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()}
-  if(authenticated.id!=expectedUserId || !authenticated.branch.equals(expectedBranch,true))return Result.retry()
+  if(authenticated.id!=expectedUserId || (authenticated.role!="admin" && !authenticated.branch.equals(expectedBranch,true)))return Result.retry()
   val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
-  if(staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true))return Result.retry()
+  if(staff.id!=expectedUserId || (staff.role!="admin" && !staff.branch.equals(expectedBranch,true)))return Result.retry()
   var pending=readPendingDocumentActions(applicationContext,staff)
   if(pending.isEmpty())return Result.success()
   for(action in pending.toList()){
