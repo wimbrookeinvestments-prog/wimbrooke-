@@ -755,6 +755,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
       OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,r);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
       Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,r);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
+       OutlinedButton(onClick={try{printCashierReceipt(context,r);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
      }
      statusMessage?.let{Text(it,color=Color(0xFFB8C8FF),fontSize=10.sp)}
     }
@@ -1290,6 +1291,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      OutlinedButton(onClick={try{pendingHistoryReceiptPdf=createCashierReceiptPdf(context,r);historyReceiptPdfLauncher.launch("Wimbrooke-Receipt-"+r.id+".pdf")}catch(e:Exception){message=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
      Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,r);message="Receipt data sent to connected thermal printer."}catch(e:Exception){message=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
+      OutlinedButton(onClick={try{printCashierReceipt(context,r);message="Receipt sent to Android print service."}catch(e:Exception){message=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
     }
    }} }
   }
