@@ -43,13 +43,13 @@ Bluetooth discovery polls the device list while scanning; it stops after a bound
 ## Native implementation checklist
 
 - [x] Implement native receipt PDF generation and use that same PDF as the source for Android system printing and rasterized ESC/POS thermal output. Exact visual parity remains pending side-by-side rendered checks.
-- [ ] Load per-branch receipt settings and preserve 58/80/110mm and A4 widths.
+- [x] Load per-branch receipt settings from the branch-scoped cached POS snapshot and preserve 58/80/110mm and A4 widths (source-level; visual parity still needs comparison).
 - [ ] Built-in printer capability detection/output is not implemented; the native APK uses Bluetooth Classic SPP and USB/OTG transports.
 - [x] Implement Android 12+ Bluetooth permission request and paired-device list, connect/disconnect, and ESC/POS receipt raster printing. Discovery is intentionally limited to devices already paired in Android Settings; no active scan is implemented.
 - [x] Implement USB host device listing, permission request, bulk OUT connection and ESC/POS receipt raster printing.
 - [x] Preserve Android system print-service fallback and honest connection/transfer error states.
-- [ ] Keep receipt reprint server-authorized and online-only.
-- [ ] Clearly label any future offline provisional receipt; never allocate an official receipt number locally.
+- [x] Keep receipt reprint server-authorized and online-only; official receipts are reprinted through the authenticated Worker endpoint.
+- [x] Clearly label offline provisional receipts and electronic-tender verification-pending receipts; never allocate an official receipt number locally.
 - [ ] Verify printer output on actual supported Android devices before claiming it works.
 
 No printer was connected or tested. No production endpoint was called. No live system changes or APK build were made.
@@ -58,3 +58,11 @@ No printer was connected or tested. No production endpoint was called. No live s
 ## Source recheck — 2026-12-17
 
 `NativePrinterSupport.kt` and `MainActivity.kt` were re-read. The native code now includes Bluetooth Classic SPP connections to paired devices, USB host bulk-output transport, ESC/POS test print, thermal printing of the generated receipt PDF via monochrome raster commands, Android PrintManager output, and auto-print after a receipt is accepted when enabled. The auto-print path reports data transfer, not confirmed paper output. No printer was connected, no print was physically verified, and no Gradle build/device test was run. The original production built-in printer bridge is not part of this native transport implementation.
+
+
+## Follow-up source verification — 2026-12-17
+
+- The offline cashier outbox now sets `offlinePendingVerification=true` whenever an offline sale contains an electronic tender leg (anything other than CASH or CREDIT). The deployed Worker uses this flag to keep those funds out of branch wallet balances until a manager/administrator verifies the payment. Cash and credit-only offline sales do not set the flag.
+- The local provisional receipt explicitly identifies electronic payments as `PAYMENT VERIFICATION PENDING · NOT SERVER VERIFIED`.
+- This closes a native client contract gap found by comparing `app/src/core/cashier.js` and the deployed Worker sale handler with the native outbox payload. No Worker change was made.
+- Source was read back after commit. Still no Gradle build, emulator/device test, side-by-side PDF rendering, or physical printer test.
