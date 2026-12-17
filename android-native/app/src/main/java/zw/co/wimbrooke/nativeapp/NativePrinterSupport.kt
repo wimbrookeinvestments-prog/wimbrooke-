@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.UUID
 
@@ -45,6 +46,7 @@ internal object NativePrinterSession {
     @Volatile private var usbInterface: android.hardware.usb.UsbInterface? = null
     @Volatile private var usbConnection: android.hardware.usb.UsbDeviceConnection? = null
     @Volatile private var usbOut: android.hardware.usb.UsbEndpoint? = null
+    private val sendMutex = kotlinx.coroutines.sync.Mutex()
 
     @Synchronized fun disconnect() {
         try { bluetoothSocket?.close() } catch (_: Exception) {}
@@ -124,7 +126,8 @@ internal object NativePrinterSession {
         usbOut = endpoint
     }
 
-    suspend fun send(bytes: ByteArray) = withContext(Dispatchers.IO) {
+    suspend fun send(bytes: ByteArray) = sendMutex.withLock {
+      withContext(Dispatchers.IO) {
         val bt = bluetoothSocket
         if (bt?.isConnected == true) {
             bt.outputStream.useOutput(bytes)
@@ -144,6 +147,7 @@ internal object NativePrinterSession {
             return@withContext
         }
         throw IOException("No thermal printer is connected.")
+      }
     }
 
     private fun java.io.OutputStream.useOutput(bytes: ByteArray) {
