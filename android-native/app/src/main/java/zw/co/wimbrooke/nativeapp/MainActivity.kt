@@ -2697,6 +2697,11 @@ private fun StatusScreen(message:String) {
 }
 
 @Composable
+private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
+ OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
+}
+
+@Composable
 private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
  var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
@@ -2766,7 +2771,11 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
   }
  }
  LaunchedEffect(branch){selectedId=null;refresh()}
- val visible=employees.filter{it.optString("payPeriod").ifBlank{period}==period || it.optString("period").contains(period.takeLast(2))}
+ val visible=employees.filter{e->
+  val stored=e.optString("payPeriod")
+  if(stored.matches(Regex("\\d{4}-\\d{2}"))) stored==period
+  else try { java.time.YearMonth.parse(period).let{ym->e.optString("period").equals(ym.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+ym.year,true)} } catch(_:Exception){false}
+ }
  val totalNet=visible.sumOf{e->e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
@@ -2793,12 +2802,11 @@ private fun NativePayrollScreen(token:String,branches:List<String>,onBack:()->Un
   val editing=employees.firstOrNull{it.optString("id")==selectedId}
   if(editing!=null){
    Text("EDIT EMPLOYEE & PAYROLL",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
-   @Composable fun field(label:String,value:String,onChange:(String)->Unit){OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())}
-   field("Employee number",empNo){empNo=it};field("Position",position){position=it};field("Phone",phone){phone=it};field("Email",email){email=it}
-   field("Basic salary",basic){basic=it};field("Overtime 1.5x hours",ot15){ot15=it};field("Overtime 2x hours",ot20){ot20=it}
-   field("Bonus",bonus){bonus=it};field("Allowance / cash-in",allowance){allowance=it}
-   field("PAYE",paye){paye=it};field("NSSA",nssa){nssa=it};field("Medical aid",medical){medical=it};field("Funeral policy",funeral){funeral=it}
-   field("Leave accrued (days)",leaveAccrued){leaveAccrued=it};field("Leave taken (days)",leaveTaken){leaveTaken=it}
+   PayrollEditField("Employee number",empNo){empNo=it};PayrollEditField("Position",position){position=it};PayrollEditField("Phone",phone){phone=it};PayrollEditField("Email",email){email=it}
+   PayrollEditField("Basic salary",basic){basic=it};PayrollEditField("Overtime 1.5x hours",ot15){ot15=it};PayrollEditField("Overtime 2x hours",ot20){ot20=it}
+   PayrollEditField("Bonus",bonus){bonus=it};PayrollEditField("Allowance / cash-in",allowance){allowance=it}
+   PayrollEditField("PAYE",paye){paye=it};PayrollEditField("NSSA",nssa){nssa=it};PayrollEditField("Medical aid",medical){medical=it};PayrollEditField("Funeral policy",funeral){funeral=it}
+   PayrollEditField("Leave accrued (days)",leaveAccrued){leaveAccrued=it};PayrollEditField("Leave taken (days)",leaveTaken){leaveTaken=it}
    Button(onClick={save()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SAVE PAYROLL CHANGES")}
    TextButton(onClick={selectedId=null}){Text("CANCEL")}
   }
