@@ -3154,6 +3154,7 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
  var profileContact by remember{mutableStateOf("")}
  var profileCatalogue by remember{mutableStateOf("")}
  var profileBusy by remember{mutableStateOf(false)}
+ var profileDeleteTarget by remember{mutableStateOf<JSONObject?>(null)}
  var creditTarget by remember{mutableStateOf<JSONObject?>(null)}
  var creditAmount by remember{mutableStateOf("")}
  var creditMode by remember{mutableStateOf("CASH")}
@@ -3252,7 +3253,20 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
       Text(if(r.optBoolean("active",true)) "ACTIVE" else "INACTIVE",color=if(r.optBoolean("active",true)) Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
      Text("ID: "+id,color=Color(0xFF9EABC2),fontSize=11.sp)
-     TextButton(onClick={profileId=id;profileName=r.optString("name");profilePhone=r.optString("phone");profileEmail=r.optString("email");profileAddress=r.optString("address");profileContact=r.optString("contact");profileCatalogue=r.optString("catalogue");profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("EDIT PROFILE")}
+     Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
+      TextButton(onClick={profileId=id;profileName=r.optString("name");profilePhone=r.optString("phone");profileEmail=r.optString("email");profileAddress=r.optString("address");profileContact=r.optString("contact");profileCatalogue=r.optString("catalogue");profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("EDIT")}
+      TextButton(onClick={
+       if(!hasValidatedNetwork(context))message="Reconnect before changing profile status."
+       else{
+        val next=JSONObject(currentState.toString());val key=if(section=="Customer Database")"customers" else "suppliers";val arr=next.optJSONArray(key)?:org.json.JSONArray()
+        for(i in 0 until arr.length()){val row=arr.optJSONObject(i);if(row?.optString("id")==id)row.put("active",!row.optBoolean("active",true))}
+        profileBusy=true;val body=JSONObject().put("state",next).put("expectedUpdatedAt",stateRevision).put("baselineState",currentState)
+        val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+        scope.launch{try{val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}};currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision);message="Profile status updated.";refresh()}catch(e:Exception){message=e.message?:"Could not update profile status."}finally{profileBusy=false}}
+       }
+      },enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text(if(r.optBoolean("active",true))"DEACTIVATE" else "ACTIVATE")}
+      TextButton(onClick={profileDeleteTarget=r},enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+     }
      if(section=="Customer Database") {
       listOf("phone" to "Phone","email" to "Email","address" to "Address").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
       Text("Balance: "+r.optString("balance","0")+" · Non-voided sales: "+linked.size+" · Sales total: "+String.format(java.util.Locale.US,"%.2f",total),color=Color(0xFFCFD7E5),fontSize=12.sp)
@@ -3312,6 +3326,19 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
     finally{profileBusy=false}}
    }
   }){Text("SAVE")}},dismissButton={TextButton(onClick={profileDialog=false},enabled=!profileBusy){Text("CANCEL")}})
+ }
+ if(profileDeleteTarget!=null){
+  val target=profileDeleteTarget!!
+  val targetId=target.optString("id")
+  val linkedCustomer=section=="Customer Database"&&(sales.any{it.optString("customerId")==targetId||it.optString("customer").equals(target.optString("name"),true)}||kotlin.math.abs(target.optDouble("balance"))>0.000001)
+  AlertDialog(onDismissRequest={if(!profileBusy)profileDeleteTarget=null},title={Text("Delete profile?")},text={Text(if(section=="Customer Database"&&linkedCustomer)"This customer has sales or an outstanding balance. Deactivate the customer instead; historical financial records must remain linked." else if(section=="Supplier Database")"Delete "+target.optString("name")+"? Linked purchase orders, vouchers and balances remain in their original records." else "Permanently delete this unused customer profile?")},confirmButton={TextButton(enabled=!profileBusy&&!(section=="Customer Database"&&linkedCustomer),onClick={
+   val key=if(section=="Customer Database")"customers" else "suppliers";val next=JSONObject(currentState.toString());val old=next.optJSONArray(key)?:org.json.JSONArray();val filtered=org.json.JSONArray()
+   for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null&&row.optString("id")!=targetId)filtered.put(row)}
+   next.put(key,filtered);profileBusy=true
+   val body=JSONObject().put("state",next).put("expectedUpdatedAt",stateRevision).put("baselineState",currentState)
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+   scope.launch{try{val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}};currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision);profileDeleteTarget=null;message="Profile deleted. Historical transactions remain unchanged.";refresh()}catch(e:Exception){message=e.message?:"Could not delete profile."}finally{profileBusy=false}}
+  }){Text("DELETE")}},dismissButton={TextButton(onClick={profileDeleteTarget=null},enabled=!profileBusy){Text("CANCEL")}})
  }
  if(creditTarget!=null){
   val sale=creditTarget!!
