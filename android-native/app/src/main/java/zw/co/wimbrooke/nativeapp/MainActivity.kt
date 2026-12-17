@@ -271,7 +271,7 @@ private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapsho
  val branches=org.json.JSONArray();snapshot.branches.forEach{branches.put(it)}
  val rs=snapshot.receiptSettings
  val receiptSettings=JSONObject().put("name",rs.name).put("address",rs.address).put("phone",rs.phone).put("cell",rs.cell).put("tin",rs.tin).put("paperWidth",rs.paperWidth).put("footer",rs.footer)
- offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).put("receiptSettings",receiptSettings).toString()).putString("branch-list",branches.toString()).apply()
+ offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).put("receiptSettings",receiptSettings).put("_savedAt",System.currentTimeMillis()).toString()).putString("branch-list",branches.toString()).apply()
 }
 private fun readCachedReceiptSettings(context:android.content.Context,branch:String):NativeReceiptSettings = try {
  val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null)
@@ -2770,6 +2770,8 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  }
 }
 
+private fun readPosSnapshotSavedAt(context:android.content.Context,branch:String):Long=try{JSONObject(offlineCachePrefs(context).getString(posCacheKey(branch),null)?:return 0L).optLong("_savedAt",0L)}catch(_:Exception){0L}
+
 @Composable
 private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()->Unit,onRefresh:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
@@ -2781,6 +2783,10 @@ private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("CURRENCY & EXCHANGE RATE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Active branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=13.sp)
+  if(!hasValidatedNetwork(context)) {
+   val savedAt=readPosSnapshotSavedAt(context,snapshot.branch)
+   Text(if(savedAt>0L) "OFFLINE · SAVED RATE FROM "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · RATE NOT VERIFIED",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+  }
   Spacer(Modifier.height(18.dp))
   Text("Current ZiG per USD rate",color=Color(0xFFB8C2D4),fontSize=13.sp)
   Text(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "Not available",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
