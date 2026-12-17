@@ -96,8 +96,10 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    selectedBranch=null
    branchError=null
   } else {
-   selectedBranch=staff.branch.takeIf{it.isNotBlank()}
-   if(selectedBranch!=null) posSnapshot=withContext(Dispatchers.IO){getPosState(accessToken,selectedBranch)}
+   val assignedBranch=staff.branch.trim()
+   if(assignedBranch.isBlank()) throw IOException("Your staff account has no assigned branch. Ask an administrator to assign your branch before signing in.")
+   selectedBranch=assignedBranch
+   posSnapshot=withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}
   }
  }
  LaunchedEffect(Unit) {
