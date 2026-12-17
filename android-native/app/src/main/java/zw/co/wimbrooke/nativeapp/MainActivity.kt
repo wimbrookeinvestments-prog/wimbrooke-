@@ -232,7 +232,252 @@ private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapsho
  val items=org.json.JSONArray();snapshot.items.forEach{items.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
  val transfer=org.json.JSONArray();snapshot.transferItems.forEach{transfer.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
  val branches=org.json.JSONArray();snapshot.branches.forEach{branches.put(it)}
- offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).toString()).apply()
+ offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).toString()).putString("branch-list",branches.toString()).apply()
+}
+private fun readCachedPosSnapshot(context:android.content.Context,branch:String):PosSnapshot? = try {
+ val o=offlineCachePrefs(context).getString(posCacheKey(branch),null)?.let{JSONObject(it)}?:return null
+ fun parse(a:org.json.JSONArray?)=(0 until (a?.length()?:0)).mapNotNull{i->a?.optJSONObject(i)?.let{x->CatalogueItem(x.optString("id"),x.optString("name"),x.optString("type"),x.optString("uom"),x.optDouble("price"),x.optDouble("stock"),x.optDouble("minStock",5.0))}}
+ val b=o.optJSONArray("branches")?:org.json.JSONArray()
+ PosSnapshot(o.optString("branch",branch),(0 until b.length()).map{b.optString(it)},parse(o.optJSONArray("items")),o.optDouble("exchangeRate"),parse(o.optJSONArray("transferItems")))
+} catch(_:Exception){null}
+private fun readCachedBranches(context:android.content.Context):List<String> = try {
+ val a=org.json.JSONArray(offlineCachePrefs(context).getString("branch-list","[]")?:"[]")
+ (0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}
+} catch(_:Exception){emptyList()}ackage zw.co.wimbrooke.nativeapp
+
+import android.os.Bundle
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.ComponentActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+private val Ink = Color(0xFF090D16)
+private val Card = Color(0xFF101827)
+private val Accent = Color(0xFF0022EE)
+private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
+data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double,val minStock:Double=5.0)
+data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList())
+
+class MainActivity : ComponentActivity() {
+ private val prefs by lazy {
+  val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+  EncryptedSharedPreferences.create(this,"wimbrooke_session",key,
+   EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+   EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+ }
+ override fun onCreate(savedInstanceState:Bundle?) {
+  installSplashScreen()
+  super.onCreate(savedInstanceState)
+  setContent {
+   MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Ink,surface=Card,onSurface=Color.White)) {
+    WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()})
+   }
+  }
+ }
+}
+
+@Composable
+private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearToken:()->Unit) {
+ val scope= rememberCoroutineScope()
+ val appContext=LocalContext.current
+ var token by remember { mutableStateOf<String?>(null) }
+ var user by remember { mutableStateOf<StaffUser?>(null) }
+ var loading by remember { mutableStateOf(true) }
+ var busy by remember { mutableStateOf(false) }
+ var identifier by remember { mutableStateOf("") }
+ var password by remember { mutableStateOf("") }
+ var message by remember { mutableStateOf("Sign in to access your business system") }
+ var branches by remember { mutableStateOf<List<String>>(emptyList()) }
+ var selectedBranch by remember { mutableStateOf<String?>(null) }
+ var branchError by remember { mutableStateOf<String?>(null) }
+ var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
+ var activeModule by remember { mutableStateOf<String?>(null) }
+ var selectedStockItem by remember { mutableStateOf("") }
+
+ suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
+  cacheStaffUser(appContext,staff)
+  if(staff.role=="admin") {
+   if(hasValidatedNetwork(appContext)) {
+    try {
+     val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
+     branches=available.branches
+     cachePosSnapshot(appContext,available)
+    } catch(e:Exception) { branches=readCachedBranches(appContext);branchError="OFFLINE: using saved branch data." }
+   } else { branches=readCachedBranches(appContext);branchError="OFFLINE MODE — choose a previously saved branch." }
+   selectedBranch=null
+  } else {
+   val assignedBranch=staff.branch.trim()
+   if(assignedBranch.isBlank()) throw IOException("Your staff account has no assigned branch. Ask an administrator to assign your branch before signing in.")
+   selectedBranch=assignedBranch
+   posSnapshot=if(hasValidatedNetwork(appContext)) {
+    try { withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}.also{cachePosSnapshot(appContext,it)} }
+    catch(e:Exception) { readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.") }
+   } else readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.")
+  }
+ }
+ LaunchedEffect(Unit) {
+  val saved=withContext(Dispatchers.IO){loadToken()}
+  if(saved!=null) try {
+   val restored=if(hasValidatedNetwork(appContext)) {
+    try { withContext(Dispatchers.IO){getCurrentUser(saved)}.also{cacheStaffUser(appContext,it)} }
+    catch(e:Exception) { readCachedStaffUser(appContext) ?: throw e }
+   } else readCachedStaffUser(appContext) ?: throw IOException("No saved sign-in profile is available offline. Connect once and sign in.")
+   token=saved; user=restored
+   prepareWorkspace(saved,restored)
+  } catch(e:Exception) {
+   withContext(Dispatchers.IO){clearToken()}
+   token=null; user=null
+   message=e.message ?: "Session expired. Please sign in again."
+  }
+  loading=false
+ }
+ when {
+  loading -> StatusScreen("Restoring secure session…")
+  user!=null && token!=null && user!!.role=="admin" && selectedBranch==null ->
+   BranchSelectionScreen(branches,branchError,busy,{branch ->
+    scope.launch {
+     busy=true
+     try {
+      posSnapshot=if(hasValidatedNetwork(appContext)) {
+       try { withContext(Dispatchers.IO){getPosState(token!!,branch)}.also{cachePosSnapshot(appContext,it)} }
+       catch(e:Exception) { readCachedPosSnapshot(appContext,branch) ?: throw IOException("This branch has no saved offline data yet.") }
+      } else readCachedPosSnapshot(appContext,branch) ?: throw IOException("This branch has no saved offline data yet. Connect once to download it.")
+      selectedBranch=branch
+     } catch(e:Exception) { branchError=e.message ?: "Could not load this branch." }
+     finally { busy=false }
+    }
+   }, {
+    scope.launch {
+     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+     withContext(Dispatchers.IO){clearToken()}
+     token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
+    }
+   })
+  user!=null && token!=null && posSnapshot!=null && (user!!.role=="admin" || activeModule=="POS & Catalogue" || activeModule=="POS & Sales") -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule="Notifications"},{ 
+   scope.launch {
+    busy=true
+    try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+    withContext(Dispatchers.IO){clearToken()}
+    token=null; user=null; branches=emptyList(); selectedBranch=null
+    identifier=""; password=""; message="You have signed out."; busy=false
+   }
+  })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Low Stock" && user!!.role=="worker" -> NativeLowStockScreen(posSnapshot!!,{activeModule=null},{ itemName -> selectedStockItem=itemName;activeModule="Stock Requests" })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Transfers" -> NativeBranchTransfersScreen(user!!,token!!,posSnapshot!!,{activeModule=null},{ branch -> scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,branch)} } catch(_:Exception) { } } })
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="manager" -> NativeManagerStockRequestsScreen(user!!,token!!,{activeModule=null})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="worker" -> NativeCashierStockRequestsScreen(token!!,{activeModule=null},selectedStockItem)
+  user!=null && token!=null && posSnapshot!=null -> NativeWorkspaceScreen(user!!,activeModule,{activeModule=it},{activeModule=null},{
+   scope.launch {
+    busy=true
+    try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
+    withContext(Dispatchers.IO){clearToken()}
+    token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null; activeModule=null
+    identifier=""; password=""; message="You have signed out."; busy=false
+   }
+  })
+  else -> SignInScreen(identifier,{identifier=it},password,{password=it},message,busy) {
+   if(identifier.isBlank()||password.isBlank()) message="Enter your username or email and password."
+   else scope.launch {
+    busy=true; message="Connecting securely…"
+    try {
+     val result=withContext(Dispatchers.IO){login(identifier.trim(),password)}
+     withContext(Dispatchers.IO){saveToken(result.first)}
+     token=result.first; user=result.second; password=""
+     prepareWorkspace(result.first,result.second)
+    } catch(e:Exception) { message=e.message ?: "Unable to sign in. Check your connection." }
+    finally { busy=false }
+   }
+  }
+ }
+}
+
+private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withContext(Dispatchers.IO) {
+ val suffix=if(branch.isNullOrBlank()) "" else "?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state"+suffix)
+  .header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val state=JSONObject(raw).optJSONObject("state") ?: throw IOException("The production POS state is missing.")
+  val list=state.optJSONArray("branches") ?: throw IOException("The production branch list is unavailable.")
+  val branchNames=(0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
+  val array=state.optJSONArray("items") ?: org.json.JSONArray()
+  val allActive=(0 until array.length()).mapNotNull { idx ->
+   val item=array.optJSONObject(idx) ?: return@mapNotNull null
+   if(!item.optBoolean("active",true)) return@mapNotNull null
+   CatalogueItem(item.optString("id"),item.optString("name"),item.optString("type","ITEM"),item.optString("uom","each"),item.optDouble("price",0.0),item.optDouble("stock",0.0),item.optDouble("minStock",item.optDouble("minimumStock",5.0)))
+  }
+  val items=allActive.filter { candidate -> (0 until array.length()).any { idx ->
+   val source=array.optJSONObject(idx)
+   source!=null && source.optString("id")==candidate.id && source.optBoolean("saleable",true) && !source.optBoolean("internalUse",false)
+  } }
+  val transferItems=allActive.filter { candidate ->
+   val kind=candidate.type.uppercase().replace(" ","-")
+   kind !in listOf("SERVICE","SERVICES") && (kind=="STOCK" || kind in listOf("NON-STOCK","NONSTOCK","NON_STOCK","INTERNAL") ||
+    (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==candidate.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) })
+  }
+  PosSnapshot(state.optString("activeBranch",branch.orEmpty()),branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems)
+ }
+}
+
+private fun offlineCachePrefs(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_offline_workspace",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun cacheStaffUser(context:android.content.Context,user:StaffUser) {
+ offlineCachePrefs(context).edit().putString("staff-profile",JSONObject().put("id",user.id).put("username",user.username).put("email",user.email).put("fullName",user.fullName).put("role",user.role).put("title",user.title).put("branch",user.branch).toString()).apply()
+}
+private fun readCachedStaffUser(context:android.content.Context):StaffUser? = try {
+ offlineCachePrefs(context).getString("staff-profile",null)?.let{parseUser(JSONObject(it))}
+} catch(_:Exception){null}
+private fun posCacheKey(branch:String)="pos-state:"+branch.trim().lowercase()
+private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapshot) {
+ val items=org.json.JSONArray();snapshot.items.forEach{items.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
+ val transfer=org.json.JSONArray();snapshot.transferItems.forEach{transfer.put(JSONObject().put("id",it.id).put("name",it.name).put("type",it.type).put("uom",it.uom).put("price",it.price).put("stock",it.stock).put("minStock",it.minStock))}
+ val branches=org.json.JSONArray();snapshot.branches.forEach{branches.put(it)}
+ offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).toString()).putString("branch-list",branches.toString()).apply()
 }
 private fun readCachedPosSnapshot(context:android.content.Context,branch:String):PosSnapshot? = try {
  val o=offlineCachePrefs(context).getString(posCacheKey(branch),null)?.let{JSONObject(it)}?:return null
