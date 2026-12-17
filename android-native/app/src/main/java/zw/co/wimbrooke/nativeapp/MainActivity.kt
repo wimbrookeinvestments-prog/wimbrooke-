@@ -2057,7 +2057,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   Spacer(Modifier.height(10.dp))
   Text("Completed sales",color=Color.White,fontWeight=FontWeight.SemiBold)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
-   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("\$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
   }
   Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
@@ -2066,7 +2066,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     Column(Modifier.padding(12.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
       Text(sale.customer,color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
+      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "\$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
      }
      Text(sale.date+"  •  "+sale.status,color=Color(0xFF9EABC2),fontSize=11.sp)
     }
