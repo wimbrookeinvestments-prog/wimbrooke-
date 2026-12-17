@@ -4597,6 +4597,22 @@ private fun readPayrollPending(context:android.content.Context,branch:String):or
 private fun savePayrollPending(context:android.content.Context,branch:String,pending:org.json.JSONArray){
  offlineCachePrefs(context).edit().putString(payrollPendingKey(branch),pending.toString()).apply()
 }
+private fun payrollDraftKey(draft:JSONObject)=draft.optString("ownerId")+":"+draft.optString("employeeId")+":"+draft.optLong("createdAt",0L)
+private fun mergePayrollPendingAfterSync(context:android.content.Context,branch:String,original:org.json.JSONArray,retained:org.json.JSONArray){
+ val originalByKey=mutableMapOf<String,String>()
+ for(i in 0 until original.length())original.optJSONObject(i)?.let{originalByKey[payrollDraftKey(it)]=it.toString()}
+ val merged=linkedMapOf<String,JSONObject>()
+ for(i in 0 until retained.length())retained.optJSONObject(i)?.let{merged[payrollDraftKey(it)]=JSONObject(it.toString())}
+ val latest=readPayrollPending(context,branch)
+ for(i in 0 until latest.length()){
+  val current=latest.optJSONObject(i)?:continue
+  val key=payrollDraftKey(current)
+  if(!originalByKey.containsKey(key) || originalByKey[key]!=current.toString())merged[key]=JSONObject(current.toString())
+ }
+ val result=org.json.JSONArray()
+ merged.values.forEach{result.put(it)}
+ savePayrollPending(context,branch,result)
+}
 
 
 private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String,userId:String){
@@ -4641,11 +4657,11 @@ class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:Wo
    }catch(e:ApiHttpException){
     if(e.statusCode==409){draft.put("status","CONFLICT").put("conflictReason","Server revision changed. Refresh and review this payroll edit.");retained.put(draft)}
     else if(e.statusCode in 400..499 && e.statusCode !in listOf(408,429)){draft.put("status","REVIEW").put("lastError",e.message?: "Server rejected the edit.");retained.put(draft)}
-    else {retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};savePayrollPending(applicationContext,branch,retained);return Result.retry()}
+    else {retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};mergePayrollPendingAfterSync(applicationContext,branch,queue,retained);return Result.retry()}
    }catch(e:Exception){retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};savePayrollPending(applicationContext,branch,retained);return Result.retry()}
   }
-  savePayrollPending(applicationContext,branch,retained)
-  return if(retained.length()==0)Result.success() else Result.success()
+  mergePayrollPendingAfterSync(applicationContext,branch,queue,retained)
+  return Result.success()
  }
 }
 
@@ -4726,7 +4742,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
       synced++
      }catch(e:Exception){draft.put("status","PENDING_SYNC");draft.put("lastError",e.message?: "Sync failed");retained.put(draft)}
     }
-    savePayrollPending(context,branch,retained);pendingCount=retained.length()
+    mergePayrollPendingAfterSync(context,branch,queue,retained);pendingCount=readPayrollPending(context,branch).length()
     refresh()
     message="Synced "+synced+" payroll edit(s). Conflicts or failed edits retained: "+(retained.length())+". Review them before retrying."
    }finally{busy=false}
