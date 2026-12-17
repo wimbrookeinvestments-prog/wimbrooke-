@@ -2882,6 +2882,7 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
  var savedAt by remember{mutableLongStateOf(0L)}
  var message by remember{mutableStateOf("")}
  var filter by remember{mutableStateOf("ALL")}
+ var busyRequest by remember{mutableStateOf("")}
  val cacheKey="admin-stock-requests:"+branch.trim().lowercase()
  fun restore():Boolean {
   return try {
@@ -2890,6 +2891,19 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
    rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
    savedAt=root.optLong("savedAt",0L);offline=true;true
   }catch(_:Exception){false}
+ }
+ fun updateRequest(id:String,payload:JSONObject) {
+  if(offline||!hasValidatedNetwork(context)){message="Reconnect to update an official stock request.";return}
+  scope.launch {
+   busyRequest=id;message=""
+   try {
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).patch(payload.toString().toRequestBody(jsonType)).build()
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message="Request "+id+" updated by the server."
+    refresh()
+   }catch(e:Exception){message=e.message?:"Could not update request."}
+   finally{busyRequest=""}
+  }
  }
  fun refresh() {
   if(!hasValidatedNetwork(context)){if(!restore())message="No saved stock requests for this branch yet." else message="Showing saved requests. Statuses may have changed.";return}
@@ -2940,6 +2954,22 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
      if(r.optString("reason").isNotBlank())Text("Reason: "+r.optString("reason"),color=Color(0xFFCFD7E5),fontSize=12.sp)
      if(r.optString("management_note").isNotBlank())Text("Management note: "+r.optString("management_note"),color=Color(0xFFCFD7E5),fontSize=12.sp)
      Text("Created: "+r.optString("created_at"),color=Color(0xFF8491A8),fontSize=10.sp)
+     if(!offline){
+      var qty by remember(r.optString("id"),r.optString("quantity")){mutableStateOf(r.optString("quantity"))}
+      var note by remember(r.optString("id"),r.optString("management_note")){mutableStateOf(r.optString("management_note"))}
+      OutlinedTextField(value=qty,onValueChange={qty=it},label={Text("Approved / updated quantity")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(value=note,onValueChange={note=it},label={Text("Management note")},modifier=Modifier.fillMaxWidth())
+      Button(onClick={
+       val n=qty.toDoubleOrNull()
+       if(n==null||!n.isFinite()||n<=0.0||n>1000000.0)message="Enter a quantity greater than zero."
+       else updateRequest(r.optString("id"),JSONObject().put("quantity",n).put("managementNote",note))
+      },enabled=busyRequest.isBlank(),modifier=Modifier.fillMaxWidth()){Text(if(busyRequest==r.optString("id"))"SAVING…" else "SAVE QUANTITY & NOTE")}
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+       listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{next->
+        OutlinedButton(onClick={updateRequest(r.optString("id"),JSONObject().put("status",next).put("managementNote",note))},enabled=busyRequest.isBlank(),modifier=Modifier.weight(1f)){Text(next,fontSize=9.sp)}
+       }
+      }
+     }
     }
    }
   }
