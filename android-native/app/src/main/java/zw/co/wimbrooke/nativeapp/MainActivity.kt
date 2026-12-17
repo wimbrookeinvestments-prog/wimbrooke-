@@ -3111,6 +3111,10 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
  var offline by remember{mutableStateOf(false)}
  var savedAt by remember{mutableLongStateOf(0L)}
  var message by remember{mutableStateOf("")}
+ var creditTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var creditAmount by remember{mutableStateOf("")}
+ var creditMode by remember{mutableStateOf("CASH")}
+ var creditBusy by remember{mutableStateOf(false)}
  val cacheKey=if(section=="Customer Database") "admin-customer-database:"+branch.trim().lowercase() else "admin-supplier-database"
  fun restoreCache():Boolean {
   return try {
@@ -3163,6 +3167,29 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
    TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
   }
   if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  if(section=="Customer Database"){
+   val openCredits=sales.mapNotNull{sale->
+    val payments=sale.optJSONArray("payments")?:org.json.JSONArray()
+    val history=sale.optJSONArray("paymentHistory")?:org.json.JSONArray()
+    var principal=0.0;var paid=0.0
+    for(i in 0 until payments.length()){val p=payments.optJSONObject(i);if(p?.optString("mode")=="CREDIT")principal+=p.optDouble("amount")}
+    for(i in 0 until history.length())paid+=history.optJSONObject(i)?.optDouble("amount")?:0.0
+    val due=kotlin.math.round((principal-paid)*100.0)/100.0
+    if(principal>0.0&&due>0.005)JSONObject(sale.toString()).put("_nativeCreditDue",due) else null
+   }
+   Text("OPEN CREDIT RECEIPTS · "+openCredits.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+   openCredits.forEach{sale->
+    val due=sale.optDouble("_nativeCreditDue")
+    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+     Column(Modifier.padding(10.dp)){
+      Text(sale.optString("id")+" · "+sale.optString("customer","Customer"),color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text(sale.optString("branch")+" · "+sale.optString("date")+" · "+sale.optString("currency","USD"),color=Color(0xFF9EABC2),fontSize=10.sp)
+      Text("Outstanding: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due),color=Color(0xFFFFC66D),fontWeight=FontWeight.Bold)
+      Button(onClick={creditTarget=sale;creditAmount=due.toString();creditMode="CASH"},enabled=!offline&&!loading&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("RECEIVE CREDIT PAYMENT")}
+     }
+    }
+   }
+  }
   filtered.forEach { r ->
    val id=r.optString("id","—");val name=r.optString("name","Unnamed")
    val linked=if(section=="Customer Database") sales.filter { sale ->
@@ -3189,7 +3216,34 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
    }
   }
   if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  Text("Read-only on this screen. Profile changes, balances and linked sales/orders are not modified.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+  Text(if(section=="Customer Database")"Credit settlements are posted by the production server and create a draft accounting journal." else "Supplier profile changes remain separate from this read-only supplier register.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+ if(creditTarget!=null){
+  val sale=creditTarget!!
+  val due=sale.optDouble("_nativeCreditDue")
+  AlertDialog(onDismissRequest={if(!creditBusy)creditTarget=null},title={Text("Receive credit receipt payment")},text={
+   Column{
+    Text("Receipt "+sale.optString("id")+" · Outstanding "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due))
+    OutlinedTextField(value=creditAmount,onValueChange={creditAmount=it},label={Text("Amount received")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+    Text("PAYMENT METHOD",fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+    listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT").forEach{mode->FilterChip(selected=creditMode==mode,onClick={creditMode=mode},enabled=!creditBusy,label={Text(mode,fontSize=10.sp)})}
+    Text("The server checks the debtor balance, updates the receipt and wallet, and creates a draft double-entry journal.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
+   }
+  },confirmButton={TextButton(enabled=!creditBusy&&hasValidatedNetwork(context),onClick={
+   val amount=creditAmount.toDoubleOrNull()
+   if(amount==null||!amount.isFinite()||amount<=0||amount>due+0.001)message="Enter an amount up to the outstanding credit balance."
+   else{
+    creditBusy=true
+    val payload=JSONObject().put("amount",amount).put("mode",creditMode).put("requestId","native-credit-"+java.util.UUID.randomUUID().toString())
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/credit-receipts/"+java.net.URLEncoder.encode(sale.optString("id"),"UTF-8")+"/payment").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+    scope.launch{try{
+     val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     message="Payment recorded. Remaining balance: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",result.optDouble("balanceDue"))+". Accounting journal saved as DRAFT."
+     creditTarget=null;refresh()
+    }catch(e:Exception){message=e.message?:"Payment was not confirmed. Refresh the receipt before retrying."}
+    finally{creditBusy=false}}
+   }
+  }){Text(if(creditBusy)"PROCESSING…" else "RECORD PAYMENT")}},dismissButton={TextButton(onClick={creditTarget=null},enabled=!creditBusy){Text("CANCEL")}})
  }
 }
 
