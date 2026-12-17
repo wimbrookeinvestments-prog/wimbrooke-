@@ -2616,6 +2616,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
  var invoiceTarget by remember{mutableStateOf<JSONObject?>(null)}
  var invoiceReference by remember{mutableStateOf("")}
  var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var deleteKind by remember{mutableStateOf("")}
  var clearTarget by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
  fun applyProjection(state:JSONObject){
@@ -2797,7 +2798,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
        OutlinedButton(onClick={invoiceTarget=o;invoiceReference=o.optString("invoiceRef")},enabled=!busy&&hasValidatedNetwork(context)){Text("INVOICE REF")}
        if(status=="PENDING_APPROVAL"){
         Button(onClick={approvePurchaseOrder(o)},enabled=!busy&&hasValidatedNetwork(context)){Text("APPROVE")}
-        TextButton(onClick={deleteTarget=o},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE")}
+        TextButton(onClick={deleteKind="ORDER";deleteTarget=o},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE")}
        }
       }
      }
@@ -2823,7 +2824,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
      if(user.role=="admin"){
       Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
        OutlinedButton(onClick={exportVoucherPdf(v)},enabled=!busy){Text("DOWNLOAD VOUCHER PDF")}
-       if(status=="PENDING_AUTHORIZATION")TextButton(onClick={deleteTarget=v},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE PENDING")}
+       if(status=="PENDING_AUTHORIZATION")TextButton(onClick={deleteKind="VOUCHER";deleteTarget=v},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE PENDING")}
       }
      }
      if(status=="PENDING_AUTHORIZATION"&&user.role=="admin"){
@@ -2845,6 +2846,62 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
     Divider(color=Color(0xFF334155))
    }
   }
+ }
+ if(showNewOrder){
+  AlertDialog(onDismissRequest={if(!busy)showNewOrder=false},title={Text("Create Purchase Order")},text={
+   Column(Modifier.verticalScroll(rememberScrollState())){
+    Text("Branch: "+branch+" · New orders await administrator approval.",fontSize=11.sp,color=Color(0xFF9EABC2))
+    OutlinedTextField(value=newSupplier,onValueChange={newSupplier=it},label={Text("Supplier name *")},enabled=!busy)
+    OutlinedTextField(value=newItem,onValueChange={newItem=it},label={Text("Item / product name *")},enabled=!busy)
+    OutlinedTextField(value=newInvoiceRef,onValueChange={newInvoiceRef=it},label={Text("Supplier invoice / reference")},enabled=!busy)
+    OutlinedTextField(value=newQuantity,onValueChange={newQuantity=it},label={Text("Quantity *")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=newUnitCost,onValueChange={newUnitCost=it},label={Text("Unit cost (USD) *")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    val q=newQuantity.toDoubleOrNull()?:0.0;val c=newUnitCost.toDoubleOrNull()?:0.0
+    Text("Order total: USD "+String.format(java.util.Locale.US,"%.2f",q*c),fontWeight=FontWeight.Bold,color=Color.White)
+   }
+  },confirmButton={TextButton(enabled=!busy&&newSupplier.isNotBlank()&&newItem.isNotBlank()&&(newQuantity.toDoubleOrNull()?:0.0)>0&&(newUnitCost.toDoubleOrNull()?:0.0)>0&&hasValidatedNetwork(context),onClick={createPurchaseOrder()}){Text("RAISE PURCHASE ORDER")}},dismissButton={TextButton(onClick={showNewOrder=false},enabled=!busy){Text("CANCEL")}})
+ }
+ if(invoiceTarget!=null){
+  val target=invoiceTarget!!
+  AlertDialog(onDismissRequest={if(!busy)invoiceTarget=null},title={Text("Edit supplier invoice reference")},text={
+   Column{
+    Text("Purchase order "+target.optString("id"))
+    OutlinedTextField(value=invoiceReference,onValueChange={invoiceReference=it},label={Text("Invoice / reference number")},enabled=!busy)
+   }
+  },confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val id=target.optString("id");val value=invoiceReference.trim()
+   mutateProjection("Invoice reference saved for "+id+"."){state->
+    val rows=state.optJSONArray("orders")?:org.json.JSONArray()
+    for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==id)row.put("invoiceRef",value)}
+    val pay=state.optJSONArray("vouchers")?:org.json.JSONArray()
+    for(i in 0 until pay.length()){val row=pay.optJSONObject(i);if(row?.optString("poId")==id)row.put("invoiceRef",value)}
+    state.put("orders",rows).put("vouchers",pay)
+   }
+   invoiceTarget=null
+  }){Text("SAVE REFERENCE")}},dismissButton={TextButton(onClick={invoiceTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+ if(deleteTarget!=null){
+  val target=deleteTarget!!
+  val kind=deleteKind
+  AlertDialog(onDismissRequest={if(!busy){deleteTarget=null;deleteKind=""}},title={Text(if(kind=="ORDER")"Delete pending purchase order?" else "Delete pending payment voucher?")},text={Text(if(kind=="ORDER")"Delete "+target.optString("id")+"? Only orders awaiting approval can be deleted. Approved, paid or received orders are retained." else "Delete pending voucher "+target.optString("id")+"? This will not move money or change any account balance.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val id=target.optString("id")
+   mutateProjection(if(kind=="ORDER")"Pending purchase order deleted." else "Pending payment voucher deleted. No balance was changed."){state->
+    val key=if(kind=="ORDER")"orders" else "vouchers"
+    val old=state.optJSONArray(key)?:org.json.JSONArray();val next=org.json.JSONArray();var found=false
+    for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null){if(row.optString("id")==id){if(kind=="ORDER"&&row.optString("status")!="PENDING_APPROVAL")throw IOException("Only pending purchase orders can be deleted.");if(kind=="VOUCHER"&&row.optString("status")!="PENDING_AUTHORIZATION")throw IOException("Only pending payment vouchers can be deleted.");found=true}else next.put(row)}}
+    if(!found)throw IOException("This record no longer exists. Refresh the register.")
+    state.put(key,next)
+   }
+   deleteTarget=null;deleteKind=""
+  }){Text("DELETE")}},dismissButton={TextButton(onClick={deleteTarget=null;deleteKind=""},enabled=!busy){Text("CANCEL")}})
+ }
+ if(clearTarget.isNotBlank()){
+  val kind=clearTarget
+  val count=if(kind=="ORDERS")orders.size else vouchers.size
+  AlertDialog(onDismissRequest={if(!busy)clearTarget=""},title={Text(if(kind=="ORDERS")"Clear purchase order register?" else "Clear payment voucher register?")},text={Text(if(kind=="ORDERS")"Clear all "+count+" purchase orders from "+branch+"? Pending, approved, paid and received orders will be removed from this register. Payment vouchers and account balances will not be changed." else "Clear all "+count+" vouchers from "+branch+"? Pending, paid and rejected voucher records will be removed from this register. Account balances and posted transactions will not be changed.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   mutateProjection(if(kind=="ORDERS")"Purchase order register cleared. Financial balances were not changed." else "Payment voucher register cleared. Account balances were not changed."){state->state.put(if(kind=="ORDERS")"orders" else "vouchers",org.json.JSONArray())}
+   clearTarget=""
+  }){Text("CLEAR REGISTER")}},dismissButton={TextButton(onClick={clearTarget=""},enabled=!busy){Text("CANCEL")}})
  }
  receiveTarget?.let{o->
   AlertDialog(onDismissRequest={if(!busy)receiveTarget=null},title={Text("Receive purchase order goods")},text={
