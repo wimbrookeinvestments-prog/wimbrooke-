@@ -379,3 +379,14 @@ The screenshot comparison and consolidated missing-feature lists earlier in this
 - Branch Document Settings now caches each branch's official document and banking details encrypted and can display the last saved values offline. Fields and save action are read-only while offline; official document details are not presented as successfully changed until the server confirms them.
 
 This improves offline reference access without pretending server-controlled changes were saved. Full offline write/sync parity for all administrative configuration screens remains a release audit item.
+
+
+## Backend idempotency blockers for remaining offline auto-submit — 2026-12-17
+
+A read-only inspection of the deployed Worker confirms that these POST handlers currently create new records with server-generated IDs and do not honour a client idempotency key:
+
+- `POST /api/branch-transfers`
+- `POST /api/cashier/stock-requests`
+- `POST /api/worker/payment-requests`
+
+The native app therefore keeps branch-transfer and cashier-stock-request offline drafts clearly labelled as local/not submitted, with manual submission after reconnection. Supplier payment requests currently require an online submission. Automatically replaying these requests without backend idempotency could create duplicate transfers, stock requests or payment vouchers after a timeout. Safe automatic replay requires a Worker-side idempotency contract and a controlled backend rollout; no live Worker change or deployment has been made.
