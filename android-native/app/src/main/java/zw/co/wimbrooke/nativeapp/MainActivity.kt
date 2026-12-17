@@ -601,6 +601,22 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
+  Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+   Column(Modifier.padding(12.dp)){
+    Text("VIRTUAL PAYMENT BALANCES"+if(onlineAvailable)" · LIVE" else " · LAST SAVED",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold)
+    val walletModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT")
+    Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     Column(Modifier.weight(1f)){
+      Text("USD",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=12.sp)
+      walletModes.forEach{mode->Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(mode,color=Color(0xFF9EABC2),fontSize=9.sp);Text(String.format(java.util.Locale.US,"%,.2f",snapshot.usdWallets[mode]?:0.0),color=Color.White,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
+     }
+     Column(Modifier.weight(1f)){
+      Text("ZiG",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=12.sp)
+      walletModes.forEach{mode->Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(mode,color=Color(0xFF9EABC2),fontSize=9.sp);Text(String.format(java.util.Locale.US,"%,.2f",snapshot.zigWallets[mode]?:0.0),color=Color.White,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
+     }
+    }
+   }
+  }
   Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
    Column(Modifier.weight(1f)) {
     Text("AUTO-PRINT RECEIPTS",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
