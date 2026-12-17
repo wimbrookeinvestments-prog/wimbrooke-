@@ -66,7 +66,7 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
 data class CatalogueItem(val id:String,val name:String,val type:String,val uom:String,val price:Double,val stock:Double,val minStock:Double=5.0)
 data class NativeReceiptSettings(val name:String="",val address:String="",val phone:String="",val cell:String="",val tin:String="",val paperWidth:String="80",val footer:String="")
-data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList(),val receiptSettings:NativeReceiptSettings=NativeReceiptSettings())
+data class PosSnapshot(val branch:String,val branches:List<String>,val items:List<CatalogueItem>,val exchangeRate:Double,val transferItems:List<CatalogueItem> = emptyList(),val receiptSettings:NativeReceiptSettings=NativeReceiptSettings(),val usdWallets:Map<String,Double> = emptyMap(),val zigWallets:Map<String,Double> = emptyMap())
 
 class MainActivity : ComponentActivity() {
  @Volatile private var startupReady = false
@@ -267,9 +267,13 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
     (0 until array.length()).any { idx -> val item=array.optJSONObject(idx);item!=null && item.optString("id")==candidate.id && (item.optBoolean("internalUse",false)||!item.optBoolean("saleable",true)) })
   }
   val activeBranch=state.optString("activeBranch",branch.orEmpty())
+  val walletRoot=state.optJSONObject("wallets")?:JSONObject()
+  fun walletMap(x:JSONObject?):Map<String,Double>{val out=mutableMapOf<String,Double>();x?.keys()?.forEach{key->out[key]=x.optDouble(key)};return out}
+  val usdWallets=walletMap(walletRoot.optJSONObject("USD")?:walletRoot)
+  val zigWallets=walletMap(walletRoot.optJSONObject("ZiG")?:walletRoot.optJSONObject("ZWG")?:state.optJSONObject("walletsByCurrency")?.optJSONObject("ZiG")?:state.optJSONObject("branchWalletsByCurrency")?.optJSONObject(activeBranch))
   val settingsObject=state.optJSONObject("receiptSettings")?.optJSONObject(activeBranch) ?: JSONObject()
   val receiptSettings=NativeReceiptSettings(settingsObject.optString("name"),settingsObject.optString("address"),settingsObject.optString("phone"),settingsObject.optString("cell"),settingsObject.optString("tin"),settingsObject.optString("paperWidth","80").ifBlank{"80"},settingsObject.optString("footer"))
-  PosSnapshot(activeBranch,branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems,receiptSettings)
+  PosSnapshot(activeBranch,branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems,receiptSettings,usdWallets,zigWallets)
  }
 }
 
@@ -296,7 +300,9 @@ private fun cachePosSnapshot(context:android.content.Context,snapshot:PosSnapsho
  val branches=org.json.JSONArray();snapshot.branches.forEach{branches.put(it)}
  val rs=snapshot.receiptSettings
  val receiptSettings=JSONObject().put("name",rs.name).put("address",rs.address).put("phone",rs.phone).put("cell",rs.cell).put("tin",rs.tin).put("paperWidth",rs.paperWidth).put("footer",rs.footer)
- offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).put("receiptSettings",receiptSettings).put("_savedAt",System.currentTimeMillis()).toString()).putString("branch-list",branches.toString()).apply()
+ val usd=JSONObject();snapshot.usdWallets.forEach{(k,v)->usd.put(k,v)}
+ val zig=JSONObject();snapshot.zigWallets.forEach{(k,v)->zig.put(k,v)}
+ offlineCachePrefs(context).edit().putString(posCacheKey(snapshot.branch),JSONObject().put("branch",snapshot.branch).put("branches",branches).put("items",items).put("transferItems",transfer).put("exchangeRate",snapshot.exchangeRate).put("receiptSettings",receiptSettings).put("usdWallets",usd).put("zigWallets",zig).put("_savedAt",System.currentTimeMillis()).toString()).putString("branch-list",branches.toString()).apply()
 }
 private fun readCachedReceiptSettings(context:android.content.Context,branch:String):NativeReceiptSettings = try {
  val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null)
@@ -312,7 +318,8 @@ private fun readCachedPosSnapshot(context:android.content.Context,branch:String)
   val b=o.optJSONArray("branches")?:org.json.JSONArray()
   val r=o.optJSONObject("receiptSettings") ?: JSONObject()
   val settings=NativeReceiptSettings(r.optString("name"),r.optString("address"),r.optString("phone"),r.optString("cell"),r.optString("tin"),r.optString("paperWidth","80").ifBlank{"80"},r.optString("footer"))
-  PosSnapshot(o.optString("branch",branch),(0 until b.length()).map{b.optString(it)},parse(o.optJSONArray("items")),o.optDouble("exchangeRate"),parse(o.optJSONArray("transferItems")),settings)
+  fun walletMap(x:JSONObject?):Map<String,Double>{val out=mutableMapOf<String,Double>();x?.keys()?.forEach{key->out[key]=x.optDouble(key)};return out}
+  PosSnapshot(o.optString("branch",branch),(0 until b.length()).map{b.optString(it)},parse(o.optJSONArray("items")),o.optDouble("exchangeRate"),parse(o.optJSONArray("transferItems")),settings,walletMap(o.optJSONObject("usdWallets")),walletMap(o.optJSONObject("zigWallets")))
  }
 } catch(_:Exception){null}
 private fun readCachedBranches(context:android.content.Context):List<String> = try {
