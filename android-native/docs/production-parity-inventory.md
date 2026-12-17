@@ -365,3 +365,8 @@ Additional queue integrity checks in this pass:
 - Payroll queue sync merges the worker's retained/conflict records with changes added or edited while sync was running. A second administrator's draft for the same employee no longer replaces the first administrator's draft.
 
 No build or runtime tests have been run. These safeguards still require integration testing.
+
+
+## Audit history clarification — 2026-12-17
+
+The screenshot comparison and consolidated missing-feature lists earlier in this document are dated snapshots, not the current status. Later implementation records in this same audit supersede those earlier findings where they explicitly document the feature as implemented. In particular, the later entries cover Payment Verification, Branch Management, Fixed Assets, customer/supplier profile mutations, credit settlement, purchase-order receiving, voucher authorisation/rejection, document settings, final accounting report PDF export, procurement controls and Firebase configuration. Items still requiring end-to-end verification are not marked complete merely because source code exists.
