@@ -777,7 +777,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
 private data class NativeNotificationRow(val id:String,val title:String,val message:String,val createdAt:String,val isRead:Boolean)
 
 private data class NativeTransferLine(val name:String,val type:String,val quantity:String,val unit:String)
-private data class NativeTransfer(val id:String,val fromBranch:String,val toBranch:String,val status:String,val createdBy:String,val createdAt:String,val receivedBy:String,val lines:List<NativeTransferLine>)
+private data class NativeTransfer(val id:String,val fromBranch:String,val toBranch:String,val status:String,val createdBy:String,val createdAt:String,val receivedBy:String,val archivedAt:String,val lines:List<NativeTransferLine>)
 private suspend fun loadNativeTransfers(token:String):List<NativeTransfer> = withContext(Dispatchers.IO) {
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/branch-transfers").header("Authorization","Bearer "+token).get().build()
  request(req) { raw ->
@@ -789,7 +789,7 @@ private suspend fun loadNativeTransfers(token:String):List<NativeTransfer> = wit
     val l=lineArray.optJSONObject(j) ?: return@mapNotNull null
     NativeTransferLine(l.optString("name",l.optString("itemName","Item")),l.optString("type","STOCK"),l.optString("quantity","0"),l.optString("unit",l.optString("uom","each")))
    }
-   NativeTransfer(o.optString("id"),o.optString("from_branch",o.optString("fromBranch")),o.optString("to_branch",o.optString("toBranch")),o.optString("status","IN_TRANSIT"),o.optString("created_by_name",o.optString("createdByName","Staff")),o.optString("created_at",o.optString("createdAt")),o.optString("received_by_name",o.optString("receivedByName")),lines)
+   NativeTransfer(o.optString("id"),o.optString("from_branch",o.optString("fromBranch")),o.optString("to_branch",o.optString("toBranch")),o.optString("status","IN_TRANSIT"),o.optString("created_by_name",o.optString("createdByName","Staff")),o.optString("created_at",o.optString("createdAt")),o.optString("received_by_name",o.optString("receivedByName")),o.optString("archived_at",o.optString("archivedAt")),lines)
   }
  }
 }
@@ -872,6 +872,9 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,onBack:()->U
      }
      Text("Sent by "+transfer.createdBy+" · "+transfer.createdAt,color=Color(0xFF8491A8),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
      if(transfer.receivedBy.isNotBlank()) Text("Received by "+transfer.receivedBy,color=Color(0xFF86EFAC),fontSize=10.sp)
+     if(user.role=="admin"&&status!="IN_TRANSIT"&&transfer.archivedAt.isBlank()) {
+      TextButton(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"archive");transfers=loadNativeTransfers(token);message="Transfer archived. Its production record and audit trail are retained." } catch(e:Exception){message=e.message ?: "Could not archive transfer."} finally{busy=false} }},enabled=!busy){Text("ARCHIVE COMPLETED TRANSFER")}
+     }
      if(canProcess) {
       if(rejecting==transfer.id) {
        OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Rejection reason")},minLines=2)
