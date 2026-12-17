@@ -185,6 +185,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Payroll" && user!!.role=="admin" -> NativePayrollScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Orders & Vouchers" && user!!.role=="admin" -> NativeOrdersVouchersScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Staff & Activity" && user!!.role=="admin" -> NativeStaffActivityScreen(token!!,{activeModule="Administrator Dashboard"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Stock Requests" && user!!.role=="admin" -> NativeAdminStockRequestsScreen(token!!,posSnapshot!!.branch,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Ledgers & Accounts" && user!!.role=="admin" -> NativeAccountingOverviewScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule in listOf("Customer Database","Supplier Database") && user!!.role=="admin" -> NativeCustomerSupplierDatabaseScreen(token!!,posSnapshot!!.branch,activeModule!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
@@ -2867,6 +2868,83 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
   }
   if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
   Text("Read-only on this screen. Profile changes, balances and linked sales/orders are not modified.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+}
+
+
+@Composable
+private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var rows by remember(branch){mutableStateOf<List<JSONObject>>(emptyList())}
+ var loading by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ var filter by remember{mutableStateOf("ALL")}
+ val cacheKey="admin-stock-requests:"+branch.trim().lowercase()
+ fun restore():Boolean {
+  return try {
+   val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+   val root=JSONObject(raw);val a=root.optJSONArray("requests")?:org.json.JSONArray()
+   rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+   savedAt=root.optLong("savedAt",0L);offline=true;true
+  }catch(_:Exception){false}
+ }
+ fun refresh() {
+  if(!hasValidatedNetwork(context)){if(!restore())message="No saved stock requests for this branch yet." else message="Showing saved requests. Statuses may have changed.";return}
+  loading=true;message=""
+  val url=BuildConfig.API_BASE_URL+"api/admin/stock-requests?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+  val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  scope.launch {
+   try {
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val a=root.optJSONArray("requests")?:org.json.JSONArray()
+    val next=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    rows=next;val stamp=System.currentTimeMillis();savedAt=stamp;offline=false
+    val array=org.json.JSONArray();next.forEach{array.put(it)}
+    offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("requests",array).put("savedAt",stamp).put("branch",branch).toString()).apply()
+    message="Loaded "+next.size+" stock requests."
+   }catch(e:Exception){if(restore())message="Refresh failed. Showing the last saved list." else message=e.message?:"Could not load stock requests."}
+   finally{loading=false}
+  }
+ }
+ LaunchedEffect(branch){refresh()}
+ val visible=rows.filter{filter=="ALL"||it.optString("status","PENDING").uppercase()==filter}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("STOCK REQUESTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(offline)Text("OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)) {
+   listOf("ALL","PENDING","APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->
+    FilterChip(selected=filter==status,onClick={filter=status},label={Text(status,fontSize=10.sp)})
+   }
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+   Text(visible.size.toString()+" requests",color=Color.White,fontWeight=FontWeight.SemiBold)
+   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  visible.forEach{r->
+   val status=r.optString("status","PENDING").uppercase()
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.padding(14.dp)){
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+      Text(r.optString("item_name","Stock item"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(status,color=when(status){"APPROVED","SUPPLIED"->Color(0xFF8ED6A5);"REJECTED"->Color(0xFFFF8A80);else->Color(0xFFFFC66D)},fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text("Request: "+r.optString("id")+" · "+r.optString("branch"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("Requested by: "+r.optString("requested_by_name","Staff"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     Text("Quantity: "+r.optString("quantity")+" "+r.optString("unit","each")+" · Priority: "+r.optString("priority","NORMAL"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     if(r.optString("reason").isNotBlank())Text("Reason: "+r.optString("reason"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     if(r.optString("management_note").isNotBlank())Text("Management note: "+r.optString("management_note"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     Text("Created: "+r.optString("created_at"),color=Color(0xFF8491A8),fontSize=10.sp)
+    }
+   }
+  }
+  if(visible.isEmpty()&&!loading)Text("No requests in this filter.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  Text("Read-only view. Approval, rejection, fulfilment, deletion and stock movement are not performed here.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
 }
 
