@@ -4277,6 +4277,9 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
  var message by remember{mutableStateOf("")}
  var filter by remember{mutableStateOf("ALL")}
  var busyRequest by remember{mutableStateOf("")}
+ var selectedIds by remember(branch){mutableStateOf<Set<String>>(emptySet())}
+ var confirmDeleteSelected by remember{mutableStateOf(false)}
+ var confirmClearCompleted by remember{mutableStateOf(false)}
  val cacheKey="admin-stock-requests:"+branch.trim().lowercase()
  fun restore():Boolean {
   return try {
@@ -4317,6 +4320,43 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
    finally{busyRequest=""}
   }
  }
+ fun deleteSelected() {
+  val targets=selectedIds.toList()
+  if(targets.isEmpty()){message="Select rejected requests to delete.";return}
+  if(offline||!hasValidatedNetwork(context)){message="Reconnect before deleting official stock requests.";return}
+  scope.launch {
+   busyRequest="DELETE"
+   var deleted=0
+   try {
+    targets.forEach{id->
+     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+     withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     deleted++
+    }
+    selectedIds=emptySet()
+    message=deleted.toString()+" rejected request(s) deleted."
+    refresh()
+   }catch(e:Exception){
+    message=deleted.toString()+" request(s) deleted; remaining selections were kept. "+(e.message?:"Delete failed.")
+    refresh()
+   }finally{busyRequest=""}
+  }
+ }
+ fun clearCompleted() {
+  if(offline||!hasValidatedNetwork(context)){message="Reconnect before clearing completed requests.";return}
+  scope.launch {
+   busyRequest="CLEAR"
+   try {
+    val url=BuildConfig.API_BASE_URL+"api/admin/stock-requests/clear-approved?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(url).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    selectedIds=emptySet()
+    message=result.optInt("deleted",0).toString()+" approved request(s) cleared."
+    refresh()
+   }catch(e:Exception){message=e.message?:"Could not clear completed requests."}
+   finally{busyRequest=""}
+  }
+ }
  LaunchedEffect(branch){refresh()}
  val visible=rows.filter{filter=="ALL"||it.optString("status","PENDING").uppercase()==filter}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
@@ -4331,15 +4371,28 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
    Text(visible.size.toString()+" requests",color=Color.White,fontWeight=FontWeight.SemiBold)
-   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+   TextButton(onClick={refresh()},enabled=!loading&&busyRequest.isBlank()){Text(if(loading)"LOADING…" else "REFRESH")}
   }
+  val rejectedIds=rows.filter{it.optString("status","PENDING").equals("REJECTED",true)}.map{it.optString("id")}.filter{it.isNotBlank()}.toSet()
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   OutlinedButton(onClick={selectedIds=rejectedIds},enabled=!offline&&busyRequest.isBlank()&&rejectedIds.isNotEmpty(),modifier=Modifier.weight(1f)){Text("SELECT ALL REJECTED",fontSize=9.sp)}
+   OutlinedButton(onClick={selectedIds=emptySet()},enabled=selectedIds.isNotEmpty()&&busyRequest.isBlank(),modifier=Modifier.weight(1f)){Text("CLEAR SELECTION",fontSize=9.sp)}
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   Button(onClick={confirmDeleteSelected=true},enabled=!offline&&busyRequest.isBlank()&&selectedIds.isNotEmpty(),modifier=Modifier.weight(1f)){Text(if(busyRequest=="DELETE")"DELETING…" else "DELETE SELECTED ("+selectedIds.size+")",fontSize=9.sp)}
+   OutlinedButton(onClick={confirmClearCompleted=true},enabled=!offline&&busyRequest.isBlank(),modifier=Modifier.weight(1f)){Text(if(busyRequest=="CLEAR")"CLEARING…" else "CLEAR COMPLETED",fontSize=9.sp)}
+  }
+  Text("Only rejected requests can be deleted. Clear Completed removes approved requests for this branch; other statuses are retained.",color=Color(0xFF9EABC2),fontSize=10.sp)
+  if(confirmDeleteSelected)AlertDialog(onDismissRequest={confirmDeleteSelected=false},title={Text("Delete selected rejected requests?")},text={Text("Permanently delete "+selectedIds.size+" rejected request(s) from this branch? Other request statuses will be kept.")},confirmButton={TextButton(onClick={confirmDeleteSelected=false;deleteSelected()}){Text("DELETE")}},dismissButton={TextButton(onClick={confirmDeleteSelected=false}){Text("CANCEL")}})
+  if(confirmClearCompleted)AlertDialog(onDismissRequest={confirmClearCompleted=false},title={Text("Clear completed requests?")},text={Text("Remove all approved stock requests for "+branch+"? Pending, rejected, ordered and supplied requests will remain.")},confirmButton={TextButton(onClick={confirmClearCompleted=false;clearCompleted()}){Text("CLEAR")}},dismissButton={TextButton(onClick={confirmClearCompleted=false}){Text("CANCEL")}})
   if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
   visible.forEach{r->
    val status=r.optString("status","PENDING").uppercase()
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
     Column(Modifier.padding(14.dp)){
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
       Text(r.optString("item_name","Stock item"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      if(status=="REJECTED")Checkbox(checked=selectedIds.contains(r.optString("id")),onCheckedChange={checked->val id=r.optString("id");selectedIds=if(checked)selectedIds+id else selectedIds-id},enabled=!offline&&busyRequest.isBlank())
       Text(status,color=when(status){"APPROVED","SUPPLIED"->Color(0xFF8ED6A5);"REJECTED"->Color(0xFFFF8A80);else->Color(0xFFFFC66D)},fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
      Text("Request: "+r.optString("id")+" · "+r.optString("branch"),color=Color(0xFF9EABC2),fontSize=11.sp)
@@ -4368,7 +4421,7 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
    }
   }
   if(visible.isEmpty()&&!loading)Text("No requests in this filter.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  Text("Read-only view. Approval, rejection, fulfilment, deletion and stock movement are not performed here.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+  Text("Status changes and deletions are server-checked and recorded. Only rejected requests may be deleted; approved requests can be cleared as completed.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
 }
 
