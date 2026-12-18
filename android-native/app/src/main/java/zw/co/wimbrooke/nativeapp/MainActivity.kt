@@ -5426,6 +5426,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding()) {
+  if(activeModule==null) {
   Surface(color=LightCard,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth().padding(horizontal=PageGutter, vertical=16.dp)) {
    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
@@ -5457,6 +5458,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
      }
     }
    }
+  }
   }
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=16.dp)) {
   Spacer(Modifier.height(2.dp))
