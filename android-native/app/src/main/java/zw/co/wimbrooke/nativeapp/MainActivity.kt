@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -68,7 +69,7 @@ import java.util.zip.ZipOutputStream
 private val Ink = Color(0xFF090D16)
 private val Card = Color(0xFF101827)
 private val Accent = Color(0xFF0022EE)
-private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
@@ -208,7 +209,6 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   }
  }
  LaunchedEffect(Unit) {
-  val startupStartedAt=SystemClock.elapsedRealtime()
   val saved=withContext(Dispatchers.IO){loadToken()}
   if(saved!=null) try {
    val restored=if(hasValidatedNetwork(appContext)) {
@@ -229,8 +229,6 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     message=e.message ?: "Could not restore the saved workspace. Connect and try again."
    }
   }
-  val remainingSplashMs=(4000L-(SystemClock.elapsedRealtime()-startupStartedAt)).coerceAtLeast(0L)
-  if(remainingSplashMs>0L) delay(remainingSplashMs)
   loading=false
   onStartupReady()
  }
@@ -1232,6 +1230,7 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
 
 @Composable
 private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:String,onPassword:(String)->Unit,message:String,busy:Boolean,onSignIn:()->Unit) {
+ var showPassword by remember { mutableStateOf(false) }
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF14265A),Ink,Color(0xFF05070C)))).statusBarsPadding().navigationBarsPadding().padding(24.dp),contentAlignment=Alignment.Center) {
   Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
    Box(Modifier.size(88.dp).background(Color.White,RoundedCornerShape(50)).padding(5.dp),contentAlignment=Alignment.Center) {
@@ -1246,7 +1245,7 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
    Spacer(Modifier.height(20.dp))
    OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")})
    Spacer(Modifier.height(12.dp))
-   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Color(0xFFB8C2D4)) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
    Spacer(Modifier.height(20.dp))
    Button(onClick=onSignIn,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(12.dp)) {
     if(busy) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp) else Text("SIGN IN",fontWeight=FontWeight.Bold,letterSpacing=1.sp)
