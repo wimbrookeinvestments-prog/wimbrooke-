@@ -3076,7 +3076,25 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var pendingExcel by remember { mutableStateOf<ByteArray?>(null) }
  var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
  var company by remember { mutableStateOf(NativeReportCompany()) }
+ var financialReport by remember { mutableStateOf<JSONObject?>(null) }
+ var financialLoading by remember { mutableStateOf(false) }
+ var financialError by remember { mutableStateOf("") }
  var exportMessage by remember { mutableStateOf("") }
+ LaunchedEffect(user.id,user.branch,from,to,reloadKey) {
+  if(user.role=="admin") {
+   financialLoading=true;financialError=""
+   try {
+    val start=from.ifBlank{"0001-01-01"}
+    val end=to.ifBlank{java.time.LocalDate.now().toString()}
+    val branch=if(user.role=="admin")"ALL" else user.branch
+    val url=BuildConfig.API_BASE_URL+"api/admin/accounting/reports?branch="+java.net.URLEncoder.encode(branch,"UTF-8")+"&from="+start+"&to="+end
+    val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    financialReport=result;financialError=""
+   } catch(e:Exception){financialError=e.message ?: "Could not load posted accounting report.";financialReport=null}
+   finally{financialLoading=false}
+  } else { financialReport=null;financialError="Full Profit & Loss is available to Administrators only." }
+ }
  val pdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
   val bytes=pendingPdf
   if(uri!=null&&bytes!=null) try { context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)} ?: throw IOException("Could not open the selected file.");exportMessage="PDF report saved." } catch(e:Exception){exportMessage=e.message ?: "Could not save PDF report."}
