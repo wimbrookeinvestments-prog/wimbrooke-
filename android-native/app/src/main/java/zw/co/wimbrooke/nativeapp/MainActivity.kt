@@ -791,6 +791,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var selectedCategory by remember { mutableStateOf("ALL") }
+ var displayedItemLimit by remember { mutableStateOf(24) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var checkout by remember { mutableStateOf(false) }
@@ -933,18 +934,19 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(14.dp))
-   OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")})
+   OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")})
    Spacer(Modifier.height(10.dp))
    val catalogueCategories=listOf("ALL")+snapshot.items.map{it.type.uppercase()}.distinct().sorted()
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-    catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category},label={Text(if(category=="ALL")"All items" else category)})}
+    catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category;displayedItemLimit=24},label={Text(if(category=="ALL")"All items" else category)})}
    }
    Spacer(Modifier.height(10.dp))
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("CATALOGUE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold);Text(visible.size.toString()+" items",color=Color(0xFF9EABC2),fontSize=11.sp)}
    if(visible.isEmpty()) Text("No active items match this search or category.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
+   val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
     val columns=when { maxWidth>=900.dp->4;maxWidth>=620.dp->3;maxWidth>=420.dp->2;else->1 }
-    visible.chunked(columns).forEach { rowItems ->
+    displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
        Surface(color=Card,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f).padding(vertical=4.dp),onClick={
@@ -970,6 +972,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    }
+   if(displayedItemLimit<visible.size) Button(onClick={displayedItemLimit=(displayedItemLimit+24).coerceAtMost(visible.size)},modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text("LOAD MORE ITEMS · "+(visible.size-displayedItemLimit)+" LEFT")}
+  }
   Spacer(Modifier.height(18.dp))
   if(showCalibrationConfirm){
   AlertDialog(onDismissRequest={if(!calibrationBusy)showCalibrationConfirm=false},title={Text("Printer calibration test")},text={Text("Print one sample receipt on the connected printer using "+(if(paperWidth=="A4")"A4" else paperWidth+"mm")+" paper? This is a test only; no sale or financial record will be created.")},confirmButton={TextButton(enabled=!calibrationBusy&&NativePrinterSession.connectedName()!=null,onClick={
