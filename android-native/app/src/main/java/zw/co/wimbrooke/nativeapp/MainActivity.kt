@@ -2950,7 +2950,7 @@ private fun buildNativeXlsx(sheets:List<Pair<String,List<List<Any?>>>>):ByteArra
 }
 
 
-private fun buildNativeReportPdf(context:android.content.Context,sales:List<NativeReportSale>,company:NativeReportCompany,from:String,to:String):ByteArray {
+private fun buildNativeReportPdf(context:android.content.Context,sales:List<NativeReportSale>,company:NativeReportCompany,from:String,to:String,analyticsRows:List<List<String>>):ByteArray {
  val doc=PdfDocument()
  val pageW=595;val pageH=842
  val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238)
@@ -3055,6 +3055,8 @@ private fun buildNativeReportPdf(context:android.content.Context,sales:List<Nati
   heading("SALES TRANSACTIONS")
   val saleRows=sorted.map{listOf(day(it.date),it.id,it.branch,it.customer,it.currency,money(it.total,it.currency))}
   table(listOf("Date","Receipt","Branch","Customer","Currency","Total"),saleRows,listOf(68f,86f,88f,130f,65f,90f))
+  heading("ADDITIONAL ANALYTICS")
+  table(listOf("Section","Name / Category","Records","Amount / Details"),analyticsRows,listOf(105f,145f,65f,199f))
   while(page!=null)finishPage()
   val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
  } catch(e:Exception){doc.close();throw e}
@@ -3187,7 +3189,13 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
 
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedButton(enabled=filtered.isNotEmpty()&&!loading&&!invalidRange,onClick={
-    try { pendingPdf=buildNativeReportPdf(context,filtered,company,from,to);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
+    try { val pdfAnalytics=mutableListOf<List<String>>()
+    branchPerformance.forEach{(name,list)->pdfAnalytics.add(listOf("Branch performance",name,list.size.toString(),listOf("USD","ZiG").joinToString(" | "){cur->cur+": "+String.format(java.util.Locale.US,"%,.2f",list.filter{it.currency==cur}.sumOf{it.total})}))}
+    cashierPerformance.forEach{(name,list)->pdfAnalytics.add(listOf("Cashier performance",name,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.total})+" "+list.first().currency))}
+    paymentPerformance.forEach{(mode,list)->pdfAnalytics.add(listOf("Payment methods",mode,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.amount})))}
+    customerBalances.forEach{(name,list)->pdfAnalytics.add(listOf("Customer credit",name,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.balanceDue})+" "+list.first().currency))}
+    lowStockItems.forEach{item->pdfAnalytics.add(listOf("Low stock",item.name,"1",item.stock.toString()+" "+item.uom+" remaining; minimum "+item.minStock+"; branch "+user.branch))}
+    pendingPdf=buildNativeReportPdf(context,filtered,company,from,to,pdfAnalytics);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
    },modifier=Modifier.weight(1f)){Text("SAVE PDF (.pdf)")}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
