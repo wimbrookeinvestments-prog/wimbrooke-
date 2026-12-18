@@ -1307,7 +1307,7 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
   if(error!=null) Text(error,color=Color(0xFFFFB4AB),modifier=Modifier.padding(top=12.dp))
   if(busy) CircularProgressIndicator(color=Accent,modifier=Modifier.padding(top=14.dp))
   Spacer(Modifier.height(16.dp))
-  TextButton(onClick=onSignOut){Text("SIGN OUT")}
+  OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
  }
 }
 
@@ -5384,6 +5384,42 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
  }){Text("PRINT TEST")}},dismissButton={TextButton(onClick={calibration=false}){Text("CANCEL")}})
 }
 
+
+@Composable
+private fun NativeBackButton(label:String,onClick:()->Unit) {
+ FilledTonalButton(
+  onClick=onClick,
+  modifier=Modifier.heightIn(min=40.dp),
+  contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
+  colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent),
+  shape=RoundedCornerShape(12.dp)
+ ) {
+  Text("←  "+label,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+ }
+}
+
+private fun workspaceGlyph(module:String):String = when(module) {
+ "POS & Catalogue","POS & Sales" -> "▦"
+ "Catalogue Management" -> "▤"
+ "Ledgers & Accounts","Accountant Dashboard" -> "▥"
+ "Fixed Assets & Depreciation" -> "◫"
+ "Branch Management","Branch Transfers" -> "⌖"
+ "Currency & Exchange Rate" -> "$"
+ "Quotations & Invoices","Document Settings" -> "▧"
+ "Accounting & Finance","Reports","Reports & Analytics" -> "∑"
+ "Payment Verification" -> "✓"
+ "Orders & Vouchers" -> "▣"
+ "Payroll" -> "▤"
+ "Staff & Activity" -> "♙"
+ "Stock Requests","Low Stock" -> "▦"
+ "Customer Database" -> "♧"
+ "Supplier Database","Supplier Payment Request" -> "◇"
+ "Bluetooth Devices" -> "ᛒ"
+ "Receipt & Printer Settings" -> "▤"
+ "Notifications" -> "♢"
+ else -> "•"
+}
+
 @Composable
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
@@ -5401,14 +5437,14 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
      Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
      Text(role,color=TextSecondary,fontSize=12.sp)
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
-      TextButton(onClick={onOpen("Notifications")},contentPadding=PaddingValues(horizontal=8.dp)){Text("🔔")}
-      TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp)){Text("SIGN OUT",fontSize=10.sp)}
+      FilledTonalButton(onClick={onOpen("Notifications")},contentPadding=PaddingValues(horizontal=12.dp,vertical=7.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢  Notifications",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
+      OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=12.dp,vertical=7.dp),shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
      }
     }
    } else {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
      Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=TextSecondary,fontSize=13.sp)}
-     TextButton(onClick={onOpen("Notifications")}){Text("🔔")}
+     FilledTonalButton(onClick={onOpen("Notifications")},colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢  Notifications",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
      TextButton(onClick=onSignOut){Text("SIGN OUT")}
     }
    }
@@ -5429,10 +5465,10 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
        Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=LightCard,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
          Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
-          Text(module.take(1),color=Accent,fontWeight=FontWeight.Bold,fontSize=16.sp)
+          Text(workspaceGlyph(module),color=Accent,fontWeight=FontWeight.Bold,fontSize=19.sp)
          }
          Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         Text("OPEN  ›",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold)
+         Text("Tap to open",color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Medium)
         }
        }
       }
