@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - native-apk-live-production-fresh
+      - fix/native-app-responsiveness
 
 permissions:
   contents: read
