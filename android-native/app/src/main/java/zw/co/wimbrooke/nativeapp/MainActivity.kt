@@ -202,7 +202,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
       saveNotificationCache(appContext,activeUser,fresh)
      } catch(_:Exception) { }
     }
-    delay(5000)
+    delay(3_000)
    }
   }
  
@@ -227,7 +227,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
       }
      } catch(_:Exception) { /* Keep the last complete cached snapshot when the server is unavailable. */ }
     }
-    delay(30_000)
+    delay(3_000)
    }
   }
 
