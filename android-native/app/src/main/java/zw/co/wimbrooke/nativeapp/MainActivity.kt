@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
