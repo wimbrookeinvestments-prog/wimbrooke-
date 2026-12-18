@@ -13,6 +13,7 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -201,19 +202,19 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF090D16)).verticalScroll(rememberScrollState()).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack) { Text("‹ BACK") }
-            Text("THERMAL PRINTERS", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("Bluetooth Devices", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         }
-        Text("Bluetooth and USB / OTG", color = Color(0xFF9EABC2))
+        Text("Connect and manage receipt printers", color = TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101827))) {
+        Card(colors = CardDefaults.cardColors(containerColor = LightCard)) {
             Column(Modifier.padding(14.dp)) {
                 Text(if (connected == null) "NO PRINTER CONNECTED" else "CONNECTED · $connected",
                     color = if (connected == null) Color(0xFFFFC36A) else Color(0xFF8FE0A5))
                 Text("Initial driver: ESC/POS. Some printers use proprietary commands and require a model-specific profile.",
-                    color = Color(0xFFB8C2D4), style = MaterialTheme.typography.bodySmall)
+                    color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.height(12.dp))
