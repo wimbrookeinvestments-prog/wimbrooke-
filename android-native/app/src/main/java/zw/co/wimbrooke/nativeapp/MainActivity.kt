@@ -676,7 +676,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   doc.finishPage(page)
   val out=java.io.ByteArrayOutputStream()
   doc.writeTo(out)
-  out.toByteArray()
+  return out.toByteArray()
  } finally { doc.close() }
 }
 private suspend fun printCashierReceiptToConnectedPrinter(context:android.content.Context,receipt:NativeReceipt) =
@@ -1580,6 +1580,7 @@ private fun cashierSaleDateMillis(value:String):Long? {
  return null
 }
 
+@Composable
 private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:()->Unit,onNewSale:()->Unit) {
  val scope= rememberCoroutineScope();val context= LocalContext.current
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
