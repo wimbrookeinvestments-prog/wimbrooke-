@@ -5442,8 +5442,8 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
- Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=16.dp)) {
-  Surface(color=LightCard,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth()) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding()) {
+  Surface(color=LightCard,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth().padding(horizontal=PageGutter, vertical=16.dp)) {
    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
      Column(Modifier.weight(1f)) {
@@ -5475,7 +5475,8 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     }
    }
   }
-  Spacer(Modifier.height(18.dp))
+  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=16.dp)) {
+  Spacer(Modifier.height(2.dp))
   if(activeModule==null) {
    Text(when(user.role){"admin"->"ADMINISTRATOR DASHBOARD";"manager"->"MANAGER DASHBOARD";"accountant"->"ACCOUNTANT WORKSPACE";else->"WORKSPACE"},color=Accent,fontSize=10.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=1.1.sp)
    Text(when(user.role){"admin"->"Company operations";"manager"->"Branch operations";"accountant"->"Financial overview";else->"Your workspace"},color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.ExtraBold,modifier=Modifier.padding(top=3.dp))
@@ -5549,6 +5550,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
      Text("This menu item does not have a verified native screen yet. Return to the workspace; no production records were changed.",color=TextSecondary,fontSize=13.sp)
     }
    }
+  }
   }
  }
 }
