@@ -573,7 +573,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   style(bodySize);c.drawText(item.name.take(nameLimit),left,y,paint);c.drawText(item.quantity.take(6),qtyX,y,paint);c.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),unitX,y,paint);style(bodySize,align=Paint.Align.RIGHT);c.drawText(String.format(java.util.Locale.US,"%.2f",item.total),totalX,y,paint);y+=bodySize+6f
  }
  val totalsHeight=bodySize*14f+receipt.payments.size*(bodySize+5f)+(if(receipt.creditPrincipal>0.005)bodySize*3f else 0f)+(if(paymentVerificationPending&&pendingVerificationAmount>0.005)bodySize*2f else 0f)+(if(provisional)bodySize*3f else 0f)
- if(y+totalsHeight>height-24f){finishPage();beginPage(true)}
+ if(paperMm==210&&y+totalsHeight>height-24f){finishPage();beginPage(true)}
  y+=3f;paint.color=android.graphics.Color.rgb(0,34,120);c.drawLine(left,y,right,y,paint);y+=bodySize+6f
  style(bodySize,true);c.drawText("SUBTOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.subtotal),left,y,paint);y+=bodySize+6f
  receipt.payments.forEach{style(bodySize);c.drawText(it.mode+": "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount),left,y,paint);y+=bodySize+6f}
