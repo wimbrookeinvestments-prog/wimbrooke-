@@ -1269,7 +1269,6 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
  }
 }
-}
 @Composable
 private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boolean,onSelect:(String)->Unit,onSignOut:()->Unit) {
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().padding(22.dp),verticalArrangement=Arrangement.Center) {
