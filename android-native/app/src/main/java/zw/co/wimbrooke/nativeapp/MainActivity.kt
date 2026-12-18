@@ -2110,7 +2110,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
 
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  NativeBackButton("Workspace",onBack)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
    TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
@@ -2272,7 +2272,7 @@ private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Uni
   while(true){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)){try{val fresh=visibleNotifications(context,user,loadNativeNotifications(token));rows=fresh;saveNotificationCache(context,user,fresh)}catch(_:Exception){}}}
  }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  NativeBackButton("Workspace",onBack)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("NOTIFICATIONS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
   Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
   if(rows.isNotEmpty()) { Spacer(Modifier.height(6.dp)); OutlinedButton(onClick={showClearConfirmation=true},enabled=!busy){Text("CLEAR NOTIFICATIONS ON THIS DEVICE")} }
@@ -2344,7 +2344,7 @@ private suspend fun createCashierStockRequest(token:String,itemName:String,quant
 private fun NativeLowStockScreen(snapshot:PosSnapshot,isOffline:Boolean,onBack:()->Unit,onRequest:(String)->Unit) {
  val lowItems=snapshot.items.filter { it.type.equals("STOCK",true) && it.stock<=it.minStock }.sortedBy { it.stock }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  NativeBackButton("Workspace",onBack)
   Text("LOW STOCK",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
   Text("Branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("Items at or below their minimum stock level (default minimum: 5).",color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=5.dp,bottom=14.dp))
@@ -2387,7 +2387,7 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
  }
  LaunchedEffect(token,user.id,user.branch){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
   Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=11.sp)
   Text(message,color=if(offline)Color(0xFFFFD180)else Color(0xFF9EABC2),fontSize=12.sp)
   OutlinedTextField(itemName,{itemName=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Item name")})
@@ -2670,7 +2670,7 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  LaunchedEffect(token,user.branch,pendingActions){while(pendingActions.isNotEmpty()){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)&&!busy)refresh()}}
  val subtotal=lines.sumOf{it.quantity*it.unitPrice};val discountValue=discount.toDoubleOrNull()?:0.0
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("QUOTATIONS & INVOICES",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  NativeBackButton("Workspace",onBack);Text("QUOTATIONS & INVOICES",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(!showForm){
    Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
    Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp));if(pendingActions.isNotEmpty())Text(pendingActions.size.toString()+" action(s) queued securely for automatic sync when internet returns.",color=Color(0xFFFFD180),fontSize=11.sp)
@@ -2791,7 +2791,7 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
  }
  LaunchedEffect(token,user.branch){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Text(message,color=if(offline||pending.isNotEmpty())Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(pending.isNotEmpty())Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=Color.White,fontSize=11.sp)}}
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"REFRESH SAVED REQUESTS" else "REFRESH / SYNC REQUESTS")}
@@ -3195,7 +3195,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val inventorySnapshot=readCachedPosSnapshot(context,user.branch)?.items.orEmpty()
  val lowStockItems=inventorySnapshot.filter{it.type.equals("STOCK",true)&&it.stock<=it.minStock}.sortedBy{it.stock}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  NativeBackButton("Workspace",onBack)
   Text("REPORTS & ANALYTICS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text(if(user.role=="admin")"Branch: All branches" else "Branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Spacer(Modifier.height(12.dp))
@@ -3777,7 +3777,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
  }
  LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Administrator-only staff register and audit history.",color=Color(0xFF9EABC2),fontSize=12.sp)
   if(showingOfflineCache) Text("OFFLINE · SAVED DEVICE COPY",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
@@ -3983,7 +3983,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   if(!showTrialScreen){
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("LEDGERS & ACCOUNTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Read-only accounting overview · Administrator",color=Color(0xFF9EABC2),fontSize=12.sp)
   if(showingCachedAccounting) Text("OFFLINE · SAVED DEVICE COPY · NOT LIVE SERVER FIGURES",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
@@ -4249,7 +4249,7 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
   haystack.contains(search.trim(),ignoreCase=true)
  }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text(section.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text(if(section=="Customer Database") "Branch: "+branch+" · Customer records are branch-specific" else "Shared supplier records · Branch view: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   if(offline) Text(if(savedAt>0L) "OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
@@ -4515,7 +4515,7 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
  LaunchedEffect(branch){refresh()}
  val visible=rows.filter{filter=="ALL"||it.optString("status","PENDING").uppercase()==filter}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("STOCK REQUESTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Branch: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   if(offline)Text("OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
@@ -4792,7 +4792,7 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
  LaunchedEffect(branch){load();loadFinalReports()}
  val currencies=report.optJSONArray("currencies")?:org.json.JSONArray()
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("ACCOUNTING & FINANCE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Profit & loss, balance sheet and financial activity",color=Color(0xFF9EABC2),fontSize=12.sp)
   if(offline)Text("OFFLINE · SAVED REPORT · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
@@ -4963,7 +4963,7 @@ private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()
  }
  LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO POS & CATALOGUE")}
+  NativeBackButton("POS & Catalogue",onBack)
   Text("CATALOGUE MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Administrator only · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=10.dp)){
@@ -5089,7 +5089,7 @@ private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBa
  }
  LaunchedEffect(Unit){load()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("BRANCH MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Administrator only · Existing branch history is protected.",color=Color(0xFF9EABC2),fontSize=12.sp)
   OutlinedTextField(value=name,onValueChange={name=it},label={Text("New branch name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
@@ -5184,7 +5184,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
  }
  LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("FIXED ASSETS & DEPRECIATION",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Company asset register · Straight-line and reducing-balance depreciation",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text(if(editingAssetId==null)"ADD FIXED ASSET" else "EDIT FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
@@ -5257,7 +5257,7 @@ private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()
  var message by remember{mutableStateOf(if(!hasValidatedNetwork(context)) "OFFLINE: rate changes require a live server connection." else "")}
  val scope=rememberCoroutineScope()
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("CURRENCY & EXCHANGE RATE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Active branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=13.sp)
   if(!hasValidatedNetwork(context)) {
@@ -5303,7 +5303,7 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
  var calibration by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  NativeBackButton("Workspace",onBack)
   Text("RECEIPT & PRINTER SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("These settings apply to receipts for "+snapshot.branch+".",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
@@ -5445,7 +5445,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
      Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=TextSecondary,fontSize=13.sp)}
      FilledTonalButton(onClick={onOpen("Notifications")},colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢  Notifications",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-     TextButton(onClick=onSignOut){Text("SIGN OUT")}
+     OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
     }
    }
   }
@@ -5468,7 +5468,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
           Text(workspaceGlyph(module),color=Accent,fontWeight=FontWeight.Bold,fontSize=19.sp)
          }
          Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         Text("Tap to open",color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Medium)
+         
         }
        }
       }
@@ -5484,10 +5484,10 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
        Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=LightCard,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
          Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
-          Text(module.take(1),color=Accent,fontWeight=FontWeight.Bold,fontSize=16.sp)
+          Text(workspaceGlyph(module),color=Accent,fontWeight=FontWeight.Bold,fontSize=19.sp)
          }
          Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         Text("OPEN  ›",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold)
+         
         }
        }
       }
@@ -5496,7 +5496,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     }
    }
   } else {
-   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+   NativeBackButton("Workspace",onBack)
    Text(activeModule.uppercase(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
    Spacer(Modifier.height(12.dp))
    Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
@@ -5828,7 +5828,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
  }
  val totalNet=visible.sumOf{e->e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("PAYROLL",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Administrator-only · Edit and save official branch payroll",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
@@ -5957,7 +5957,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
   if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user)
  }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-  TextButton(onClick=onBack){Text("‹ BACK")}
+  NativeBackButton("Back",onBack)
   Text("PAYMENT VERIFICATION",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
   Text(if(user.role=="manager") "Assigned branch: "+user.branch else "All branches · Administrator review",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("Check the payment proof and enter its transaction reference before confirming. Only the selected payment leg is verified.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(top=8.dp,bottom=12.dp))
@@ -6066,7 +6066,7 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
  }
  LaunchedEffect(branch){load()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  NativeBackButton("Administrator dashboard",onBack)
   Text("BRANCH DOCUMENT SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Administrator only · These details appear on official business documents.",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Text("SELECT BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
@@ -6143,7 +6143,7 @@ private fun NativeSupplierPaymentRequestScreen(user:StaffUser,token:String,onBac
   sendRequest(draft,draft.optString("localId"))
  }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO CASHIER WORKSPACE")}
+  NativeBackButton("Cashier workspace",onBack)
   Text("SUPPLIER PAYMENT REQUEST",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Text("Submit a request for management approval. Cashiers cannot authorise or pay their own requests.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
