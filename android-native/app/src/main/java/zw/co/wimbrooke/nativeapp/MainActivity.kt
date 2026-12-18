@@ -1977,9 +1977,13 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
      voidCashierSale(token,target.id,voidReason)
      message="Sale "+target.id+" was voided by the server."
      voidTarget=null;receipt=null
-     val official=loadCashierSales(token)
-     saveCashierSalesCache(context,user,official)
-     sales=combineCashierSales(official,offlineCashierRows(context,user))
+     try {
+      val official=loadCashierSales(token)
+      saveCashierSalesCache(context,user,official)
+      sales=combineCashierSales(official,offlineCashierRows(context,user))
+     } catch(refreshError:Exception) {
+      message="Sale "+target.id+" was voided successfully. Refresh failed: "+(refreshError.message?: "please refresh sales history.")
+     }
     } catch(e:Exception) {
      message=e.message?: "Sale could not be voided. Refresh and check its status before retrying."
     } finally { voidingSale=false }
