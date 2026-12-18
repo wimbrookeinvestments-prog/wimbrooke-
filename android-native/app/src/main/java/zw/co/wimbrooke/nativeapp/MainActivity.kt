@@ -3958,7 +3958,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
    }
   }
   } else {
-   TextButton(onClick={showTrialScreen=false;selectedTrialKeys=emptySet()}){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
+   OutlinedButton(onClick={showTrialScreen=false;selectedTrialKeys=emptySet()},modifier=Modifier.fillMaxWidth()){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
    Text("TRIAL BALANCE",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
    Text("Posted journal balances · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
