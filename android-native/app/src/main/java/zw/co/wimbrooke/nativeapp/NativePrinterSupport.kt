@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +41,12 @@ import java.util.UUID
  * USB uses Android USB Host bulk OUT endpoints.
  * ESC/POS is the initial command dialect; vendor-specific protocols need profiles/drivers.
  */
+private val PrinterPage = Color(0xFFEEF3FA)
+private val PrinterCard = Color(0xFFFFFFFF)
+private val PrinterNavy = Color(0xFF14213D)
+private val PrinterMuted = Color(0xFF5A6B82)
+private val PrinterCobalt = Color(0xFF1646A7)
+
 internal object NativePrinterSession {
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     @Volatile private var bluetoothSocket: BluetoothSocket? = null
@@ -203,16 +211,20 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onBack) { Text("‹ BACK") }
-            Text("Bluetooth Devices", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        Card(colors = CardDefaults.cardColors(containerColor = PrinterCard), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp)) {
+                TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 3.dp), colors = ButtonDefaults.textButtonColors(contentColor = PrinterCobalt)) {
+                    Text("‹  WORKSPACE", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("Bluetooth Devices", color = PrinterNavy, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Connect and manage receipt printers", color = PrinterMuted, fontSize = 12.sp)
+            }
         }
-        Text("Connect and manage receipt printers", color = TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
         Card(colors = CardDefaults.cardColors(containerColor = LightCard)) {
             Column(Modifier.padding(14.dp)) {
                 Text(if (connected == null) "NO PRINTER CONNECTED" else "CONNECTED · $connected",
-                    color = if (connected == null) Color(0xFFFFC36A) else Color(0xFF8FE0A5))
+                    color = if (connected == null) Color(0xFFB45309) else Color(0xFF156B3E), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                 Text("Initial driver: ESC/POS. Some printers use proprietary commands and require a model-specific profile.",
                     color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
@@ -221,22 +233,22 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         Button(onClick = {
             if (!hasBtPermission && btPermissions.isNotEmpty()) permissionLauncher.launch(btPermissions)
             else refreshDevices()
-        }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH PRINTERS") }
+        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = PrinterCobalt, contentColor = Color.White), shape = RoundedCornerShape(13.dp)) { Text("REFRESH PRINTERS", fontWeight = FontWeight.Bold) }
         OutlinedButton(onClick = {
             try { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (e: Exception) { message = e.message ?: "Could not open Bluetooth settings." }
-        }, modifier = Modifier.fillMaxWidth()) { Text("PAIR A BLUETOOTH PRINTER") }
+        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = PrinterCobalt), border = BorderStroke(1.dp, Color(0xFFB8CBE8)), shape = RoundedCornerShape(13.dp)) { Text("PAIR A BLUETOOTH PRINTER", fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(10.dp))
-        Text("PAIRED BLUETOOTH PRINTERS", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Text("PAIRED BLUETOOTH PRINTERS", color = PrinterNavy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
         if (paired.isEmpty()) {
-            Text("No paired Bluetooth printers found. Pair a printer in Android settings, then refresh.", color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
+            Text("No paired Bluetooth printers found. Pair a printer in Android settings, then refresh.", color = PrinterMuted, style = MaterialTheme.typography.bodySmall)
         }
         paired.forEach { device ->
             Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF101827))) {
+                colors = CardDefaults.cardColors(containerColor = PrinterCard), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(14.dp)) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text(device.name ?: "Bluetooth device", color = Color.White)
+                        Text(device.name ?: "Bluetooth device", color = PrinterNavy)
                         Text(device.address, color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(enabled = !busy, onClick = {
@@ -249,12 +261,12 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
                             } catch (e: Exception) { message = e.message ?: "Bluetooth connection failed." }
                             finally { busy = false }
                         }
-                    }) { Text("CONNECT") }
+                    }) { Text("CONNECT", fontWeight = FontWeight.Bold) }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("USB / OTG PRINTERS", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Text("USB / OTG PRINTERS", color = PrinterNavy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
         if (usbDevices.isEmpty()) {
             Text("No USB devices detected. Connect a printer using a compatible USB/OTG adapter, then refresh.", color = Color(0xFF9EABC2), style = MaterialTheme.typography.bodySmall)
         }
@@ -292,8 +304,8 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("PRINTER TEST SECTION", color = Color.White, style = MaterialTheme.typography.titleSmall)
-        Text("Test paper only · FX DEVELOPMENT · +263784552452", color = Color(0xFFB8C2D4), style = MaterialTheme.typography.bodySmall)
+        Text("PRINTER TEST SECTION", color = PrinterNavy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Test paper only · FX DEVELOPMENT · +263784552452", color = PrinterMuted, style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = connected != null, onClick = {
                 NativePrinterSession.disconnect()
