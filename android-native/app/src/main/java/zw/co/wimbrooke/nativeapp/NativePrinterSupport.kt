@@ -210,7 +210,7 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
         onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(PrinterPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = PrinterCard), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp)) {
                 TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 3.dp), colors = ButtonDefaults.textButtonColors(contentColor = PrinterCobalt)) {
@@ -226,7 +226,7 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
                 Text(if (connected == null) "NO PRINTER CONNECTED" else "CONNECTED · $connected",
                     color = if (connected == null) Color(0xFFB45309) else Color(0xFF156B3E), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                 Text("Initial driver: ESC/POS. Some printers use proprietary commands and require a model-specific profile.",
-                    color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    color = PrinterMuted, style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.height(12.dp))
