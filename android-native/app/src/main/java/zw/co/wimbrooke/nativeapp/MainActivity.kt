@@ -602,8 +602,20 @@ private suspend fun printCashierReceiptToConnectedPrinter(context:android.conten
         bitmap.eraseColor(android.graphics.Color.WHITE)
         page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
         val widthBytes=(width+7)/8
-        val raster=ByteArray(widthBytes*height)
-        for(y in 0 until height) for(x in 0 until width) {
+        // The PDF uses a safe fixed canvas; thermal paper must only receive rows
+        // containing receipt content plus a small trailing margin.
+        var lastContentRow=height-1
+        scan@ for(y in height-1 downTo 0) {
+         for(x in 0 until width) {
+          val color=bitmap.getPixel(x,y)
+          val lum=(android.graphics.Color.red(color)*299+android.graphics.Color.green(color)*587+android.graphics.Color.blue(color)*114)/1000
+          if(lum<245) { lastContentRow=y; break@scan }
+         }
+        }
+        val trailingMargin=((width.toFloat()/paperMm.toFloat())*4f).toInt().coerceAtLeast(8)
+        val printHeight=(lastContentRow+1+trailingMargin).coerceIn(1,height)
+        val raster=ByteArray(widthBytes*printHeight)
+        for(y in 0 until printHeight) for(x in 0 until width) {
          val color=bitmap.getPixel(x,y)
          val lum=(android.graphics.Color.red(color)*299+android.graphics.Color.green(color)*587+android.graphics.Color.blue(color)*114)/1000
          if(lum<170) {
@@ -615,7 +627,7 @@ private suspend fun printCashierReceiptToConnectedPrinter(context:android.conten
         output.write(byteArrayOf(0x1B,0x40))
         output.write(byteArrayOf(0x1D,0x76,0x30,0x00,
          (widthBytes and 0xFF).toByte(),((widthBytes shr 8) and 0xFF).toByte(),
-         (height and 0xFF).toByte(),((height shr 8) and 0xFF).toByte()))
+         (printHeight and 0xFF).toByte(),((printHeight shr 8) and 0xFF).toByte()))
         output.write(raster)
         output.write(byteArrayOf(0x0A,0x0A))
         NativePrinterSession.send(output.toByteArray())
