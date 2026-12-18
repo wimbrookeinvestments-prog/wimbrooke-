@@ -1037,10 +1037,10 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
   Spacer(Modifier.height(14.dp))
   Surface(color=Color(0xFFEAF1FF),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
-   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+   Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=17.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
     Column(Modifier.weight(1f)) {
      Text("SALES CATALOGUE",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
-     Text("Find an item",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+     Text("Find the right item",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold)
      Text(snapshot.items.size.toString()+" items available",color=TextSecondary,fontSize=12.sp)
     }
     Box(Modifier.size(46.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center) {
@@ -1049,16 +1049,16 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(12.dp))
-   OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
+   OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(14.dp),label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
    Spacer(Modifier.height(10.dp))
    fun catalogueType(item:CatalogueItem):String = when(item.type.trim().uppercase()) { "SERVICE","SERVICES" -> "SERVICES"; "STOCK" -> "STOCK"; else -> item.type.trim().uppercase().ifBlank { "OTHER" } }
 
    val catalogueCategories=listOf("ALL")+snapshot.items.map{catalogueType(it)}.distinct().sorted()
-   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=3.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category;displayedItemLimit=24},label={Text(if(category=="ALL")"All items" else category,color=if(selectedCategory==category)Color.White else TextPrimary)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Accent,selectedLabelColor=Color.White,containerColor=Color(0xFFE5ECF6),labelColor=TextPrimary))}
    }
    Spacer(Modifier.height(10.dp))
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("CATALOGUE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(visible.size.toString()+" items",color=TextSecondary,fontSize=11.sp)}
+   Row(Modifier.fillMaxWidth().padding(top=4.dp,bottom=3.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("AVAILABLE PRODUCTS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=0.5.sp);Text(visible.size.toString()+" items",color=TextSecondary,fontSize=11.sp)}
    if(visible.isEmpty()) Text("No active items match this search or category.",color=TextSecondary,modifier=Modifier.padding(16.dp))
    val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1066,20 +1066,20 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
-       Surface(color=LightCard,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f).padding(vertical=4.dp).heightIn(min=StandardTouchTarget),onClick={
+       Surface(color=LightCard,shape=RoundedCornerShape(16.dp),modifier=Modifier.weight(1f).padding(vertical=5.dp).heightIn(min=112.dp),onClick={
         if(user.role=="worker") cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
        }) {
-        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
          Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-          Box(Modifier.size(32.dp).background(Color(0xFFE5EEFF),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Accent,fontSize=15.sp,fontWeight=FontWeight.Bold)}
+          Box(Modifier.size(36.dp).background(Color(0xFFE5EEFF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Accent,fontSize=15.sp,fontWeight=FontWeight.Bold)}
           Column(Modifier.weight(1f)) {
-           Text(item.name,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-           Text(item.type+" · "+item.uom,color=TextSecondary,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+           Text(item.name,color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+           Text(item.type+" · "+item.uom,color=TextSecondary,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
           }
          }
-         if(item.type=="STOCK")Text("Available: "+String.format(java.util.Locale.US,"%.0f",item.stock),color=TextSecondary,fontSize=10.sp)
+         if(item.type=="STOCK")Text("IN STOCK  ·  "+String.format(java.util.Locale.US,"%.0f",item.stock),color=Color(0xFF176B45),fontSize=9.sp,fontWeight=FontWeight.SemiBold)
          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=13.sp)
+          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=15.sp)
           Text(if(user.role=="worker")"ADD +" else "CATALOGUE",color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold)
          }
         }
@@ -1217,7 +1217,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
 
   } else if(user.role=="worker" && acceptedReceipt==null) {
 
-   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp,bottom=8.dp)) {
+   Surface(color=Color(0xFFEAF1FF),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp,bottom=8.dp)) {
     Column(Modifier.padding(10.dp)) {
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
       Column(Modifier.weight(1f)) {
