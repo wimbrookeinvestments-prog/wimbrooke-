@@ -3209,7 +3209,17 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     val inventory=readCachedPosSnapshot(context,user.branch)?.items.orEmpty()
     val inventoryRows=mutableListOf<List<Any?>>();inventoryRows.add(listOf("Item_ID","Item","Type","Unit","Price","Branch_Stock","Minimum_Stock","Branch"))
     inventory.forEach{item->inventoryRows.add(listOf(item.id,item.name,item.type,item.uom,item.price,item.stock,item.minStock,user.branch))}
-    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows))
+    val branchRows=mutableListOf<List<Any?>>();branchRows.add(listOf("Branch","Receipts","Sales_Total"))
+    branchPerformance.forEach{(name,list)->branchRows.add(listOf(name,list.size,list.sumOf{it.total}))}
+    val cashierRows=mutableListOf<List<Any?>>();cashierRows.add(listOf("Cashier","Receipts","Sales_Total"))
+    cashierPerformance.forEach{(name,list)->cashierRows.add(listOf(name,list.size,list.sumOf{it.total}))}
+    val paymentRows=mutableListOf<List<Any?>>();paymentRows.add(listOf("Payment_Mode","Entries","Amount"))
+    paymentPerformance.forEach{(mode,list)->paymentRows.add(listOf(mode,list.size,list.sumOf{it.amount}))}
+    val creditRows=mutableListOf<List<Any?>>();creditRows.add(listOf("Customer","Currency","Outstanding"))
+    customerBalances.forEach{(name,list)->creditRows.add(listOf(name,list.first().currency,list.sumOf{it.balanceDue}))}
+    val lowStockRows=mutableListOf<List<Any?>>();lowStockRows.add(listOf("Item","Stock","Unit","Minimum","Branch"))
+    lowStockItems.forEach{item->lowStockRows.add(listOf(item.name,item.stock,item.uom,item.minStock,user.branch))}
+    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows,"Branch_Performance" to branchRows,"Cashier_Performance" to cashierRows,"Payment_Methods" to paymentRows,"Customer_Credit" to creditRows,"Low_Stock" to lowStockRows))
     excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
    },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
   }
