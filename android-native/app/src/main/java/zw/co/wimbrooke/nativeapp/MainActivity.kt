@@ -19,6 +19,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -4008,7 +4009,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    listOf("Accounts" to accountCount,"Posted" to postedCount,"Drafts" to draftCount).forEach{(label,count)->
-    Surface(color=LightCard),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=TextSecondary,fontSize=11.sp);Text(count.toString(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
+    Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=TextSecondary,fontSize=11.sp);Text(count.toString(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
    }
   }
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"REFRESHING…" else "REFRESH ACCOUNTING DATA")}
@@ -4053,7 +4054,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   OutlinedTextField(value=journalRate,onValueChange={journalRate=it},label={Text("Exchange rate")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
   OutlinedTextField(value=journalDescription,onValueChange={journalDescription=it.take(300)},label={Text("Journal description")},enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
   journalLines.forEachIndexed{idx,line->
-   Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(LightPage),RoundedCornerShape(8.dp)).padding(9.dp)){
+   Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(LightPage, RoundedCornerShape(8.dp)).padding(9.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=TextPrimary,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
     Text("ACCOUNT",color=TextSecondary,fontSize=10.sp)
     Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())){
