@@ -131,7 +131,7 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
         val recipientBranch = data["recipient_branch"]
         if (!recipientId.isNullOrBlank() && recipientId != localUserId) return
         if (!recipientRole.isNullOrBlank() && recipientRole != localRole) return
-        if (!recipientBranch.isNullOrBlank() && !recipientBranch.equals(localBranch, ignoreCase = true)) return
+        if (localRole != "admin" && !recipientBranch.isNullOrBlank() && !recipientBranch.equals(localBranch, ignoreCase = true)) return
         val title = data["title"] ?: message.notification?.title ?: "Wimbrooke update"
         val body = data["body"] ?: message.notification?.body ?: "There is a new business notification."
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -141,6 +141,7 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
             ).apply { description = "Important updates from your Wimbrooke business system." })
         }
         val notificationId = data["notification_id"] ?: data["id"].orEmpty()
+        val androidNotificationId = (notificationId.ifBlank { "$title|$body|" + System.currentTimeMillis() }).hashCode()
         val destination = data["target_module"] ?: data["destination"].orEmpty()
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -148,7 +149,7 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
             putExtra("wimbrooke_notification_destination", destination)
         }
         val pendingIntent = PendingIntent.getActivity(
-            this, 4102, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            this, androidNotificationId, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, WIMBROOKE_NOTIFICATION_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -173,7 +174,7 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
                 return
             }
             NotificationManagerCompat.from(this).notify(
-                (data["notification_id"] ?: System.currentTimeMillis().toString()).hashCode(), notification
+                androidNotificationId, notification
             )
         } catch (error: Exception) {
             Log.e("WimbrookePush", "Could not display business notification", error)
