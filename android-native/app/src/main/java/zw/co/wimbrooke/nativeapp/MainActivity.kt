@@ -4828,6 +4828,8 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
         val body=JSONObject().put("state",live).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
         val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
         withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+        // Keep the local/offline printer configuration in sync with the server setting.
+        cachePosSnapshot(context,snapshot.copy(receiptSettings=snapshot.receiptSettings.copy(paperWidth=width)))
         paperWidth=width;message="Receipt paper width saved for "+snapshot.branch+"."
        } catch(e:Exception) { message=e.message?:"Could not save receipt paper width." }
        finally { busy=false }
