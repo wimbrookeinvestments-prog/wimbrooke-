@@ -883,7 +883,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var selectedCategory by remember { mutableStateOf("ALL") }
- var displayedItemLimit by remember { mutableStateOf(Int.MAX_VALUE) }
+ var displayedItemLimit by remember { mutableStateOf(12) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var cartExpanded by remember { mutableStateOf(false) }
@@ -1089,7 +1089,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    }
-   if(visible.size>12) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)12 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=8.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text(if(displayedItemLimit>=visible.size)"COLLAPSE PRODUCTS" else "EXPAND ALL PRODUCTS · "+visible.size)}
+   if(visible.size>12) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)12 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text(if(displayedItemLimit>=visible.size)"SHOW FEWER PRODUCTS  ↑" else "SHOW ALL "+visible.size+" PRODUCTS  ↓",fontWeight=FontWeight.Bold,fontSize=12.sp)}
   }
   }
   Spacer(Modifier.height(18.dp))
