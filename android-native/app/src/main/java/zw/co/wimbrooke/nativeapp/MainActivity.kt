@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -36,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -43,6 +43,8 @@ import androidx.security.crypto.MasterKey
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -66,7 +68,7 @@ import java.util.zip.ZipOutputStream
 private val Ink = Color(0xFF090D16)
 private val Card = Color(0xFF101827)
 private val Accent = Color(0xFF0022EE)
-private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 data class StaffUser(val id:String,val username:String,val email:String,val fullName:String,val role:String,val title:String,val branch:String)
@@ -157,8 +159,34 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    }
   }
  
+  LaunchedEffect(user?.id,token,selectedBranch) {
+   val activeUser=user ?: return@LaunchedEffect
+   val activeToken=token ?: return@LaunchedEffect
+   while(true) {
+    if(hasValidatedNetwork(appContext)) {
+     try {
+      if(activeUser.role=="admin" && selectedBranch==null) {
+       val latest=withContext(Dispatchers.IO){getPosState(activeToken,null)}
+       branches=latest.branches
+       cachePosSnapshot(appContext,latest)
+      } else {
+       val branch=if(activeUser.role=="admin")selectedBranch.orEmpty() else activeUser.branch
+       if(branch.isNotBlank()) {
+        val latest=withContext(Dispatchers.IO){getPosState(activeToken,branch)}
+        cachePosSnapshot(appContext,latest)
+        posSnapshot=latest
+        if(activeUser.role=="admin")branches=latest.branches
+       }
+      }
+     } catch(_:Exception) { /* Keep the last complete cached snapshot when the server is unavailable. */ }
+    }
+    delay(30_000)
+   }
+  }
+
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   cacheStaffUser(appContext,staff)
+  scheduleWimbrookeSystemSync(appContext,staff)
   enqueueOfflineCashierSync(appContext,staff)
   if(staff.role=="admin") {
    if(hasValidatedNetwork(appContext)) {
@@ -180,7 +208,6 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   }
  }
  LaunchedEffect(Unit) {
-  val startupStartedAt=SystemClock.elapsedRealtime()
   val saved=withContext(Dispatchers.IO){loadToken()}
   if(saved!=null) try {
    val restored=if(hasValidatedNetwork(appContext)) {
@@ -201,8 +228,6 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     message=e.message ?: "Could not restore the saved workspace. Connect and try again."
    }
   }
-  val remainingSplashMs=(4000L-(SystemClock.elapsedRealtime()-startupStartedAt)).coerceAtLeast(0L)
-  if(remainingSplashMs>0L) delay(remainingSplashMs)
   loading=false
   onStartupReady()
  }
@@ -292,6 +317,19 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   popupNotification?.let { notice ->
    AlertDialog(onDismissRequest={popupNotification=null},title={Text(notice.title.ifBlank{"New notification"})},text={Text(notice.message.ifBlank{"You have a new Wimbrooke notification."})},confirmButton={TextButton(onClick={popupNotification=null;activeModule="Notifications"}){Text("VIEW NOTIFICATIONS")}},dismissButton={TextButton(onClick={popupNotification=null}){Text("DISMISS")}})
   }
+}
+
+private fun scheduleWimbrookeSystemSync(context:android.content.Context,user:StaffUser) {
+ if(user.id.isBlank())return
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val periodic=PeriodicWorkRequestBuilder<WimbrookeSystemSyncWorker>(15,TimeUnit.MINUTES)
+  .setInputData(androidx.work.workDataOf("userId" to user.id,"role" to user.role,"branch" to user.branch))
+  .setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniquePeriodicWork("wimbrooke-system-sync-"+user.id,ExistingPeriodicWorkPolicy.KEEP,periodic)
+ val immediate=OneTimeWorkRequestBuilder<WimbrookeSystemSyncWorker>()
+  .setInputData(androidx.work.workDataOf("userId" to user.id,"role" to user.role,"branch" to user.branch))
+  .setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-system-sync-now-"+user.id,ExistingWorkPolicy.KEEP,immediate)
 }
 
 private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withContext(Dispatchers.IO) {
@@ -1034,6 +1072,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(primaryAmount>0.0)legs.add(primaryMode to primaryAmount)
      if(splitMode!="NONE" && split>0.0)legs.add(splitMode to split)
      scope.launch {
+      var retryPayload:String?=null
       try {
        if(!hasValidatedNetwork(context)) {
         val exactPayload=buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
@@ -1058,13 +1097,33 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
         statusMessage="Sale saved locally as provisional. It is not an official server receipt."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
-        val exactPayload=pendingSaleJson ?: buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId).also { savePendingCashierSale(context,user,it);pendingSaleJson=it }
+        // Every checkout gets its own request ID. A previous pending request must never block a new sale.
+        val exactPayload=buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
+        retryPayload=exactPayload
+        savePendingCashierSale(context,user,exactPayload);pendingSaleJson=exactPayload
         acceptedReceipt=submitNativeCashierSale(token,exactPayload,requestId)
         clearPendingCashierSale(context,user);pendingSaleJson=null
         statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
        }
-      } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
+      } catch(e:Exception) {
+       val failedPayload=retryPayload
+       if(!failedPayload.isNullOrBlank()) {
+        // Preserve the exact request and ID for idempotent background retry, then allow the next sale.
+        val savedId=try{JSONObject(failedPayload).optString("clientRequestId")}catch(_:Exception){""}
+        val latest=readOfflineCashierQueue(context,user)
+        if(savedId.isNotBlank() && latest.none { runCatching { JSONObject(it).optString("clientRequestId")==savedId }.getOrDefault(false) }) {
+         writeOfflineCashierQueue(context,user,latest+failedPayload)
+        }
+        clearPendingCashierSale(context,user);pendingSaleJson=null
+        offlineQueue=readOfflineCashierQueue(context,user)
+        enqueueOfflineCashierSync(context,user)
+        statusMessage="Sale saved securely and queued for confirmation. You can continue with the next sale; this sale is not marked paid until the server confirms it."
+        cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
+       } else {
+        statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected."
+       }
+      }
       finally { submitting=false }
      }
     }
@@ -1170,6 +1229,7 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
 
 @Composable
 private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:String,onPassword:(String)->Unit,message:String,busy:Boolean,onSignIn:()->Unit) {
+ var showPassword by remember { mutableStateOf(false) }
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF14265A),Ink,Color(0xFF05070C)))).statusBarsPadding().navigationBarsPadding().padding(24.dp),contentAlignment=Alignment.Center) {
   Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
    Box(Modifier.size(88.dp).background(Color.White,RoundedCornerShape(50)).padding(5.dp),contentAlignment=Alignment.Center) {
@@ -1184,7 +1244,7 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
    Spacer(Modifier.height(20.dp))
    OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")})
    Spacer(Modifier.height(12.dp))
-   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Color(0xFFB8C2D4)) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
    Spacer(Modifier.height(20.dp))
    Button(onClick=onSignIn,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(12.dp)) {
     if(busy) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp) else Text("SIGN IN",fontWeight=FontWeight.Bold,letterSpacing=1.sp)
@@ -1326,6 +1386,23 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   if(authenticatedStaff.role!="worker" || authenticatedStaff.id!=expectedUserId || !authenticatedStaff.branch.equals(expectedBranch,true)) return Result.retry()
   val staff=readCachedStaffUser(applicationContext) ?: return Result.retry()
   if(staff.role!="worker" || staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true)) return Result.retry()
+  // Recover the legacy single pending-sale slot before processing the normal queue.
+  // The request ID is retained so a retry cannot create a duplicate sale.
+  val legacyPending=readPendingCashierSale(applicationContext,staff)
+  if(!legacyPending.isNullOrBlank()) {
+   val legacyId=try{JSONObject(legacyPending).optString("clientRequestId")}catch(_:Exception){""}
+   if(legacyId.isBlank()) return Result.retry()
+   try {
+    submitNativeCashierSale(token,legacyPending,legacyId)
+    clearPendingCashierSale(applicationContext,staff)
+   } catch(e:Exception) {
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) {
+     saveOfflineCashierRejection(applicationContext,staff,legacyId,e.message ?: "Server rejected saved sale (HTTP "+e.statusCode+").")
+     return Result.failure()
+    }
+    return Result.retry()
+   }
+  }
   val queued=readOfflineCashierQueue(applicationContext,staff)
   if(queued.isEmpty()) return Result.success()
   val rejected=readOfflineCashierRejections(applicationContext,staff)
@@ -1392,6 +1469,48 @@ class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,pa
  }
 }
 
+
+class WimbrookeSystemSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
+ override suspend fun doWork():Result {
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val session=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)}catch(_:Exception){return Result.retry()}
+  val token=session.getString("token",null) ?: return Result.success()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()} ?: return Result.failure()
+  val expectedRole=inputData.getString("role")?.takeIf{it.isNotBlank()} ?: return Result.failure()
+  val expectedBranch=inputData.getString("branch").orEmpty()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){
+   return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()
+  }
+  if(authenticated.id!=expectedUserId || authenticated.role!=expectedRole || authenticated.role !in listOf("admin","manager","worker"))return Result.failure()
+  val cached=readCachedStaffUser(applicationContext) ?: return Result.retry()
+  if(cached.id!=expectedUserId || cached.role!=expectedRole || !cached.branch.equals(expectedBranch,true))return Result.failure()
+  try {
+   if(authenticated.role=="admin") {
+    val overview=getPosState(token,null)
+    cachePosSnapshot(applicationContext,overview)
+    for(branch in overview.branches.distinct()) {
+     if(branch.isBlank())continue
+     cachePosSnapshot(applicationContext,getPosState(token,branch))
+    }
+   } else {
+    if(authenticated.branch.isBlank())return Result.failure()
+    cachePosSnapshot(applicationContext,getPosState(token,authenticated.branch))
+   }
+   saveNotificationCache(applicationContext,authenticated,visibleNotifications(applicationContext,authenticated,loadNativeNotifications(token)))
+   when(authenticated.role) {
+    "worker" -> enqueueOfflineCashierSync(applicationContext,authenticated)
+    "manager" -> {
+     enqueueOfflineManagerStockRequestSync(applicationContext,authenticated)
+     if(readPaymentVerificationQueue(applicationContext,authenticated.id).isNotEmpty())schedulePaymentVerificationSync(applicationContext,authenticated)
+    }
+    "admin" -> if(readPaymentVerificationQueue(applicationContext,authenticated.id).isNotEmpty())schedulePaymentVerificationSync(applicationContext,authenticated)
+   }
+   return Result.success()
+  } catch(e:Exception) {
+   return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()
+  }
+ }
+}
 
 private fun cashierSalesCachePrefs(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
