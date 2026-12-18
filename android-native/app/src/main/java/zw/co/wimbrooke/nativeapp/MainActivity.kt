@@ -2088,6 +2088,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  fun refresh() { scope.launch { busy=true;try { transfers=loadNativeTransfers(token,context,user);message=if(hasValidatedNetwork(context)) "Transfer history updated." else "Showing saved transfer history. Actions are disabled offline." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+  if(!showTrialScreen){
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -3795,6 +3796,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var clearTrialConfirm by remember{mutableStateOf(false)}
  var selectedTrialKeys by remember{mutableStateOf(setOf<String>())}
  var deleteSelectedConfirm by remember{mutableStateOf(false)}
+ var showTrialScreen by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun applyAccountingData(data:JSONObject){
   fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
@@ -3943,30 +3945,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
 
   if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
   accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
-  Spacer(Modifier.height(22.dp))
-  Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
-  Text("Select account/currency rows to remove the complete posted journals affecting them.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=4.dp,bottom=10.dp))
-  if(trial.isNotEmpty()){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    OutlinedButton(onClick={selectedTrialKeys=trial.map{it.optString("code")+"|"+it.optString("currency")}.toSet()},enabled=!busy&&!showingCachedAccounting,modifier=Modifier.weight(1f)){Text("SELECT ALL")}
-    OutlinedButton(onClick={selectedTrialKeys=emptySet()},enabled=selectedTrialKeys.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR SELECTION")}
-   }
-   OutlinedButton(onClick={deleteSelectedConfirm=true},enabled=selectedTrialKeys.isNotEmpty()&&!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("DELETE SELECTED ("+selectedTrialKeys.size+")")}
-   OutlinedButton(onClick={clearTrialConfirm=true},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED JOURNALS")}
-  }
-  trial.forEach{t->
-   val rowKey=t.optString("code")+"|"+t.optString("currency")
-   val chosen=rowKey in selectedTrialKeys
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
-    Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-     FilterChip(selected=chosen,onClick={selectedTrialKeys=if(chosen)selectedTrialKeys-rowKey else selectedTrialKeys+rowKey},enabled=!busy,label={Text(if(chosen)"SELECTED" else "SELECT")})
-     Column(Modifier.weight(1f)){
-      Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text("Debit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("credit")),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     }
-    }
-   }
-  }
+  OutlinedButton(onClick={showTrialScreen=true},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=18.dp)){Text("OPEN TRIAL BALANCE")}
   Spacer(Modifier.height(24.dp))
   Text("RECENT JOURNALS",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
   journals.forEach{j->
@@ -3975,6 +3954,31 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
      Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold)
      Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
      Text("Debit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_credit")),color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=5.dp))
+    }
+   }
+  }
+  } else {
+   TextButton(onClick={showTrialScreen=false;selectedTrialKeys=emptySet()}){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
+   Text("TRIAL BALANCE",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
+   Text("Posted journal balances · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedButton(onClick={selectedTrialKeys=trial.map{it.optString("code")+"|"+it.optString("currency")}.toSet()},enabled=!busy&&!showingCachedAccounting,modifier=Modifier.weight(1f)){Text("SELECT ALL")}
+    OutlinedButton(onClick={selectedTrialKeys=emptySet()},enabled=selectedTrialKeys.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR SELECTION")}
+   }
+   OutlinedButton(onClick={deleteSelectedConfirm=true},enabled=selectedTrialKeys.isNotEmpty()&&!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("DELETE SELECTED ("+selectedTrialKeys.size+")")}
+   OutlinedButton(onClick={clearTrialConfirm=true},enabled=trial.isNotEmpty()&&!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED JOURNALS")}
+   if(trial.isEmpty())Text("No posted trial-balance rows for this branch scope.",color=Color(0xFF9EABC2),modifier=Modifier.padding(top=16.dp))
+   trial.forEach{t->
+    val rowKey=t.optString("code")+"|"+t.optString("currency")
+    val chosen=rowKey in selectedTrialKeys
+    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+     Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+      FilterChip(selected=chosen,onClick={selectedTrialKeys=if(chosen)selectedTrialKeys-rowKey else selectedTrialKeys+rowKey},enabled=!busy&&!showingCachedAccounting,label={Text(if(chosen)"SELECTED" else "SELECT")})
+      Column(Modifier.weight(1f)){
+       Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White,fontWeight=FontWeight.SemiBold)
+       Text("Debit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("credit")),color=Color(0xFFB8C2D4),fontSize=12.sp)
+      }
+     }
     }
    }
   }
