@@ -68,11 +68,11 @@ import java.util.zip.ZipOutputStream
 
 private val Ink = Color(0xFF090D16)
 private val Card = Color(0xFF101827)
-private val Accent = Color(0xFF175CD3)
-private val LightPage = Color(0xFFF4F7FC)
+private val Accent = Color(0xFF1557B0)
+private val LightPage = Color(0xFFF1F5FB)
 private val LightCard = Color(0xFFFFFFFF)
 private val TextPrimary = Color(0xFF172B4D)
-private val TextSecondary = Color(0xFF66758A)
+private val TextSecondary = Color(0xFF52627A)
 private val PageGutter = 16.dp
 private val ContentMaxWidth = 1200.dp
 private val StandardTouchTarget = 48.dp
@@ -951,7 +951,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
        FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
        FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
-       OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
+       OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
       }
      }
     } else {
@@ -962,15 +962,15 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
       }
       FilledTonalButton(onClick=onWorkspace,colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
       FilledTonalButton(onClick=onNotifications,colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
-      OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
+      OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
      }
     }
    }
   }
   if(!checkout) {
   Column(Modifier.weight(1f).widthIn(max=ContentMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter)) {
-  Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
-   Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
+  Surface(color=if(onlineAvailable)Color(0xFF176B45) else Color(0xFF80520E),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
+   Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
   if(user.role=="admin") Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
    Column(Modifier.padding(12.dp)){
@@ -1048,20 +1048,20 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(12.dp))
-   OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")})
+   OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
    Spacer(Modifier.height(10.dp))
    fun catalogueType(item:CatalogueItem):String = when(item.type.trim().uppercase()) { "SERVICE","SERVICES" -> "SERVICES"; "STOCK" -> "STOCK"; else -> item.type.trim().uppercase().ifBlank { "OTHER" } }
 
    val catalogueCategories=listOf("ALL")+snapshot.items.map{catalogueType(it)}.distinct().sorted()
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-    catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category;displayedItemLimit=24},label={Text(if(category=="ALL")"All items" else category)})}
+    catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category;displayedItemLimit=24},label={Text(if(category=="ALL")"All items" else category,color=if(selectedCategory==category)Color.White else TextPrimary)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Accent,selectedLabelColor=Color.White,containerColor=Color(0xFFE5ECF6),labelColor=TextPrimary))}
    }
    Spacer(Modifier.height(10.dp))
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("CATALOGUE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(visible.size.toString()+" items",color=TextSecondary,fontSize=11.sp)}
    if(visible.isEmpty()) Text("No active items match this search or category.",color=TextSecondary,modifier=Modifier.padding(16.dp))
    val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val columns=when { maxWidth>=1000.dp->4;maxWidth>=720.dp->3;maxWidth>=380.dp->2;else->1 }
+    val columns=when { maxWidth>=1000.dp->4;maxWidth>=720.dp->3;maxWidth>=320.dp->2;else->1 }
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
@@ -1103,7 +1103,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
 
   Column(Modifier.weight(1f).fillMaxWidth().widthIn(max=ContentMaxWidth).verticalScroll(rememberScrollState()).padding(horizontal=PageGutter)) {
 
-  TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
+  TextButton(onClick={if(!submitting)checkout=false},colors=ButtonDefaults.textButtonColors(contentColor=Accent)){Text("‹ BACK TO CATALOGUE")}
    Text("PAYMENT DETAILS",color=TextPrimary,fontSize=19.sp,fontWeight=FontWeight.Bold)
    Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Accent,fontWeight=FontWeight.Bold)
    Text("1 USD = "+String.format(java.util.Locale.US,"%.2f",rate)+" ZiG · administrator rate",color=TextSecondary,fontSize=11.sp)
@@ -1307,7 +1307,7 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
   if(error!=null) Text(error,color=Color(0xFFFFB4AB),modifier=Modifier.padding(top=12.dp))
   if(busy) CircularProgressIndicator(color=Accent,modifier=Modifier.padding(top=14.dp))
   Spacer(Modifier.height(16.dp))
-  OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
+  OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
  }
 }
 
@@ -5445,7 +5445,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
      Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=TextSecondary,fontSize=13.sp)}
      FilledTonalButton(onClick={onOpen("Notifications")},colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢  Notifications",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-     OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
+     OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
     }
    }
   }
