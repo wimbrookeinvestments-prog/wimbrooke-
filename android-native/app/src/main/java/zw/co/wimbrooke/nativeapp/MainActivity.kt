@@ -884,7 +884,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var selectedCategory by remember { mutableStateOf("ALL") }
- var displayedItemLimit by remember { mutableStateOf(12) }
+ var displayedItemLimit by remember { mutableStateOf(4) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var cartExpanded by remember { mutableStateOf(false) }
@@ -1050,7 +1050,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(12.dp))
-   OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(14.dp),label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
+   OutlinedTextField(query,{query=it;displayedItemLimit=4},Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(14.dp),label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
    Spacer(Modifier.height(10.dp))
    fun catalogueType(item:CatalogueItem):String = when(item.type.trim().uppercase()) { "SERVICE","SERVICES" -> "SERVICES"; "STOCK" -> "STOCK"; else -> item.type.trim().uppercase().ifBlank { "OTHER" } }
 
@@ -1090,7 +1090,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    }
-   if(visible.isNotEmpty()) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)12 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text(if(displayedItemLimit>=visible.size)"SHOW FEWER PRODUCTS  ↑" else "SHOW ALL "+visible.size+" PRODUCTS  ↓",fontWeight=FontWeight.Bold,fontSize=12.sp)}
+   if(visible.size>4) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)4 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text(if(displayedItemLimit>=visible.size)"SHOW FEWER PRODUCTS  ↑" else "SHOW ALL "+visible.size+" PRODUCTS  ↓",fontWeight=FontWeight.Bold,fontSize=12.sp)}
   }
   }
   Spacer(Modifier.height(18.dp))
