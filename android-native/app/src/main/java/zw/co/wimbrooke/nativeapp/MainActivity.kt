@@ -1063,7 +1063,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    if(visible.isEmpty()) Text("No active items match this search or category.",color=TextSecondary,modifier=Modifier.padding(16.dp))
    val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val columns=when { maxWidth>=1000.dp->4;maxWidth>=720.dp->3;maxWidth>=260.dp->2;else->1 }
+    val columns=2 // Keep product cards in a consistent two-column grid on phones and tablets.
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
