@@ -3960,6 +3960,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  }
  LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+  if(!showTrialScreen){
   TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("LEDGERS & ACCOUNTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Read-only accounting overview · Administrator",color=Color(0xFF9EABC2),fontSize=12.sp)
