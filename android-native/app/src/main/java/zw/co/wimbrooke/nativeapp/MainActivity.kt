@@ -69,6 +69,9 @@ import java.util.zip.ZipOutputStream
 private val Ink = Color(0xFF090D16)
 private val Card = Color(0xFF101827)
 private val Accent = Color(0xFF0022EE)
+private val PageGutter = 16.dp
+private val ContentMaxWidth = 1200.dp
+private val StandardTouchTarget = 48.dp
 private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -934,8 +937,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
-  Column(Modifier.fillMaxWidth().widthIn(max=1200.dp).padding(horizontal=16.dp)) {
+ Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
+  Column(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter)) {
    BoxWithConstraints(Modifier.fillMaxWidth()) {
     if(maxWidth < 420.dp) {
      Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
@@ -960,7 +963,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  Column(Modifier.weight(1f).widthIn(max=1200.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
+  Column(Modifier.weight(1f).widthIn(max=ContentMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter)) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
@@ -5377,7 +5380,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+ Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=20.dp)) {
   BoxWithConstraints(Modifier.fillMaxWidth()) {
    if(maxWidth < 420.dp) {
     Column(Modifier.fillMaxWidth()) {
