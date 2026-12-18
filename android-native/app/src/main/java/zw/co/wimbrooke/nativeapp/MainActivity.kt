@@ -1267,7 +1267,6 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  }
  }
 }
 @Composable
