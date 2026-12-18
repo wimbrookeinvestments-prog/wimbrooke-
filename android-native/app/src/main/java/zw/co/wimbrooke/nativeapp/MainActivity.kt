@@ -5502,9 +5502,6 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
          Box(Modifier.size(38.dp).background(Color(0xFFEEF4FD),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
           Text(workspaceGlyph(module),color=Accent,fontWeight=FontWeight.Bold,fontSize=19.sp)
          }
-         if(module=="Payment Verification") {
-          Surface(color=Color(0xFFFFF7E6),shape=RoundedCornerShape(50)) { Text("Review",color=Color(0xFF946200),fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=7.dp,vertical=4.dp)) }
-         }
         }
         Column(Modifier.padding(top=13.dp)) {
          Text(module,color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=12.sp,lineHeight=16.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
