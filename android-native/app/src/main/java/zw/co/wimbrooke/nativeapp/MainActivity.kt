@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
     .setDuration(350L).withEndAction { splashProvider.remove() }.start()
   }
   setContent {
-   MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Ink,surface=Card,onSurface=Color.White)) {
+   MaterialTheme(colorScheme=lightColorScheme(primary=Accent,onPrimary=Color.White,secondary=Accent,onSecondary=Color.White,background=LightPage,onBackground=TextPrimary,surface=LightCard,onSurface=TextPrimary,outline=Color(0xFF9AAAC0))) {
     WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()},{startupReady=true},notificationLaunch,{notificationLaunch=null})
    }
   }
@@ -286,7 +286,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   onStartupReady()
  }
  when {
-  loading -> Box(Modifier.fillMaxSize().background(Ink)) {}
+  loading -> Box(Modifier.fillMaxSize().background(LightPage)) {}
   user!=null && token!=null && user!!.role=="admin" && selectedBranch==null ->
    BranchSelectionScreen(branches,branchError,busy,{branch ->
     scope.launch {
@@ -1877,17 +1877,17 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  fun refresh() { if(refreshing)return;scope.launch { refreshing=true;try{val official=loadCashierSales(token);saveCashierSalesCache(context,user,official);sales=combineCashierSales(official,offlineCashierRows(context,user));message="Sales history updated. Provisional offline sales are listed separately."}catch(e:Exception){sales=combineCashierSales(readCashierSalesCache(context,user),offlineCashierRows(context,user));message=(e.message?: "Could not load server sales.")+" Showing cached confirmed sales and saved provisional offline sales."}finally{refreshing=false} } }
  fun export(period:String,dayMillis:Long?=null) { if(exporting)return;scope.launch { exporting=true;try { val official=try{loadCashierSales(token).also{saveCashierSalesCache(context,user,it)}}catch(_:Exception){readCashierSalesCache(context,user)};val fresh=combineCashierSales(official,offlineCashierRows(context,user));sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{exporting=false} } }
  LaunchedEffect(token) { refresh() }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
-  Text(if(view=="home")"MY SALES" else if(view=="transactions")"SALES TRANSACTIONS" else "CASHIER TRANSACTION PDFs",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-  Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(if(view=="home")"MY SALES" else if(view=="transactions")"SALES TRANSACTIONS" else "CASHIER TRANSACTION PDFs",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text(message,color=TextSecondary,fontSize=12.sp)
   if(view=="home") {
    Button(onClick=onNewSale,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text("＋ NEW SALE")}
-   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("SALES TRANSACTIONS",color=Color.White,fontWeight=FontWeight.Bold);Text("View your recorded sales",color=Color(0xFF9EABC2),fontSize=12.sp);Text(sales.size.toString(),color=Color(0xFFB8C8FF),fontSize=26.sp);Button(onClick={view="transactions"},modifier=Modifier.fillMaxWidth()){Text("OPEN SALES TRANSACTIONS")} } }
-   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("CASHIER TRANSACTION PDFs",color=Color.White,fontWeight=FontWeight.Bold);Text("Export all your transactions by reporting period",color=Color(0xFF9EABC2),fontSize=12.sp);Button(onClick={view="pdfs"},modifier=Modifier.fillMaxWidth()){Text("OPEN PDF REPORTS")} } }
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("SALES TRANSACTIONS",color=TextPrimary,fontWeight=FontWeight.Bold);Text("View your recorded sales",color=TextSecondary,fontSize=12.sp);Text(sales.size.toString(),color=TextSecondary,fontSize=26.sp);Button(onClick={view="transactions"},modifier=Modifier.fillMaxWidth()){Text("OPEN SALES TRANSACTIONS")} } }
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("CASHIER TRANSACTION PDFs",color=TextPrimary,fontWeight=FontWeight.Bold);Text("Export all your transactions by reporting period",color=TextSecondary,fontSize=12.sp);Button(onClick={view="pdfs"},modifier=Modifier.fillMaxWidth()){Text("OPEN PDF REPORTS")} } }
    OutlinedButton(onClick={refresh()},enabled=!refreshing,modifier=Modifier.fillMaxWidth()){Text(if(refreshing)"REFRESHING…" else "REFRESH")}
   } else if(view=="pdfs") {
-   Text(sales.size.toString()+" recorded transaction(s) available.",color=Color(0xFFCBD5E1),modifier=Modifier.padding(vertical=12.dp))
+   Text(sales.size.toString()+" recorded transaction(s) available.",color=TextSecondary,modifier=Modifier.padding(vertical=12.dp))
    val chosenDay=selectedDayMillis?.let{java.text.SimpleDateFormat("EEEE, dd MMM yyyy",java.util.Locale.getDefault()).format(java.util.Date(it))}
    OutlinedButton(onClick={
     val today=java.util.Calendar.getInstance()
@@ -1898,7 +1898,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    },modifier=Modifier.fillMaxWidth()){Text(if(chosenDay==null)"SELECT A DATE" else "DATE: "+chosenDay)}
    Button(onClick={selectedDayMillis?.let{export("selected",it)}},enabled=!exporting&&selectedDayMillis!=null,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text("SAVE SELECTED-DAY PDF")}
    listOf("daily" to "DAILY PDF","weekly" to "WEEKLY PDF","monthly" to "MONTHLY PDF","yearly" to "YEARLY PDF").forEach { (period,label) -> Button(onClick={export(period)},enabled=!exporting,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text(if(exporting)"PREPARING REPORT…" else label)} }
-   Text("Each report contains only your transactions in that period. Your original sales remain unchanged.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
+   Text("Each report contains only your transactions in that period. Your original sales remain unchanged.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
   } else {
    OutlinedButton(onClick={refresh()},enabled=!refreshing,modifier=Modifier.fillMaxWidth()){Text(if(refreshing)"REFRESHING…" else "REFRESH TRANSACTIONS")}
    fun chooseRangeDate(isFrom:Boolean) {
@@ -1926,31 +1926,31 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     val time=cashierSaleDateMillis(sale.date)
     time!=null&&time>=appliedFromMillis!!&&time<appliedToMillis!!+24L*60L*60L*1000L
    }
-   Text("VISIBLE TRANSACTIONS: "+visibleSales.size+" / "+sales.size,color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=10.dp))
-   if(visibleSales.isEmpty()) Text(if(sales.isEmpty())"No sales transactions found." else "No transactions match this date range.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-   visibleSales.forEach { sale -> Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) { Column(Modifier.padding(14.dp)) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(sale.id,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(sale.status,color=Color(0xFF9CB5FF),fontSize=10.sp) }
-    Text(sale.customer,color=Color(0xFFB8C2D4),fontSize=13.sp);if(sale.date.isNotBlank())Text(sale.date,color=Color(0xFF8491A8),fontSize=10.sp)
-    if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
-    Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
-    if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
+   Text("VISIBLE TRANSACTIONS: "+visibleSales.size+" / "+sales.size,color=TextSecondary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=10.dp))
+   if(visibleSales.isEmpty()) Text(if(sales.isEmpty())"No sales transactions found." else "No transactions match this date range.",color=TextSecondary,modifier=Modifier.padding(12.dp))
+   visibleSales.forEach { sale -> Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) { Column(Modifier.padding(14.dp)) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(sale.id,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(sale.status,color=TextSecondary,fontSize=10.sp) }
+    Text(sale.customer,color=TextSecondary,fontSize=13.sp);if(sale.date.isNotBlank())Text(sale.date,color=TextSecondary,fontSize=10.sp)
+    if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=TextSecondary,fontSize=12.sp)
+    Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=TextSecondary,fontSize=11.sp)
     OutlinedButton(onClick={if(loadingReceipt)return@OutlinedButton;scope.launch{loadingReceipt=true;try{val loaded=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);receipt=loaded;historyReceiptNumber=readReceiptNumberOverride(context,user.id,loaded.id).ifBlank{loaded.id};message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{loadingReceipt=false}}},enabled=!loadingReceipt&&(sale.status.startsWith("PROVISIONAL")||hasValidatedNetwork(context)),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(loadingReceipt)"LOADING RECEIPT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT · ONLINE ONLY")}
    } } }
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=TextSecondary,fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
      Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.width(112.dp).height(75.dp),contentScale=ContentScale.Fit)
-     Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+     Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold)
      OutlinedTextField(value=historyReceiptNumber,onValueChange={value->val cleaned=value.take(64);historyReceiptNumber=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
-     Text("Printed number only; original sale record and server transaction ID are unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
+     Text("Printed number only; original sale record and server transaction ID are unchanged.",color=Color(0xFF80520E),fontSize=9.sp)
     }
-    if(r.date.isNotBlank())Text(r.date,color=Color(0xFFCBD5E1),fontSize=11.sp);Text("Customer: "+r.customer,color=Color.White,fontSize=12.sp)
-    if(r.customerPhone.isNotBlank())Text("Phone: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp);if(r.customerAddress.isNotBlank())Text("Address: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
-    if(r.branch.isNotBlank())Text("Branch: "+r.branch,color=Color(0xFFCBD5E1),fontSize=11.sp);if(r.cashier.isNotBlank())Text("Cashier: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
-    Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp));r.lines.forEach{line->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(line.name,color=Color.White,fontSize=12.sp);Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)};Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=12.sp)}}
-    Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=8.dp));Text("Subtotal: "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp);r.payments.forEach{payment->Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=11.sp)}
-    Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
-    Text("STATUS: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
+    if(r.date.isNotBlank())Text(r.date,color=TextSecondary,fontSize=11.sp);Text("Customer: "+r.customer,color=TextPrimary,fontSize=12.sp)
+    if(r.customerPhone.isNotBlank())Text("Phone: "+r.customerPhone,color=TextSecondary,fontSize=10.sp);if(r.customerAddress.isNotBlank())Text("Address: "+r.customerAddress,color=TextSecondary,fontSize=10.sp)
+    if(r.branch.isNotBlank())Text("Branch: "+r.branch,color=TextSecondary,fontSize=11.sp);if(r.cashier.isNotBlank())Text("Cashier: "+r.cashier,color=TextSecondary,fontSize=10.sp)
+    Divider(color=Color(0xFFD7E0EC),modifier=Modifier.padding(vertical=8.dp));r.lines.forEach{line->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(line.name,color=TextPrimary,fontSize=12.sp);Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=TextSecondary,fontSize=10.sp)};Text(String.format(java.util.Locale.US,"%.2f",line.total),color=TextPrimary,fontSize=12.sp)}}
+    Divider(color=Color(0xFFD7E0EC),modifier=Modifier.padding(vertical=8.dp));Text("Subtotal: "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=TextSecondary,fontSize=11.sp);r.payments.forEach{payment->Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=TextSecondary,fontSize=11.sp)}
+    Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    Text("STATUS: "+r.status,color=TextSecondary,fontSize=10.sp)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      val outputReceipt=r.copy(id=historyReceiptNumber.trim().ifBlank{r.id})
      OutlinedButton(onClick={try{pendingHistoryReceiptPdf=createCashierReceiptPdf(context,outputReceipt);historyReceiptPdfLauncher.launch("Wimbrooke-Receipt-"+outputReceipt.id+".pdf")}catch(e:Exception){message=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
@@ -2120,15 +2120,15 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  var reason by remember { mutableStateOf("") }
  fun refresh() { scope.launch { busy=true;try { transfers=loadNativeTransfers(token,context,user);message=if(hasValidatedNetwork(context)) "Transfer history updated." else "Showing saved transfer history. Actions are disabled offline." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
  LaunchedEffect(token) { refresh() }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
 
   NativeBackButton("Workspace",onBack)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+   Text("BRANCH TRANSFERS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
    TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
   }
-  Text(user.branch.ifBlank{"All permitted branches"},color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text(user.branch.ifBlank{"All permitted branches"},color=TextSecondary,fontSize=12.sp)
+  Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   val canCreate=user.role=="admin"||user.role=="manager"||user.role=="worker"
   var fromBranch by remember(user.id,snapshot.branch) { mutableStateOf(if(user.role=="admin") snapshot.branch else user.branch) }
   var toBranch by remember(user.id,snapshot.branch) { mutableStateOf("") }
@@ -2143,10 +2143,10 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
    if(toBranch !in destinations) toBranch=destinations.firstOrNull().orEmpty()
   }
   if(canCreate) {
-   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(14.dp)) {
-     Text("NEW TRANSFER",color=Color.White,fontWeight=FontWeight.Bold)
-     Text("Send goods to another branch for receiving confirmation.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=3.dp,bottom=10.dp))
+     Text("NEW TRANSFER",color=TextPrimary,fontWeight=FontWeight.Bold)
+     Text("Send goods to another branch for receiving confirmation.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=3.dp,bottom=10.dp))
      Box {
       OutlinedTextField(value=fromBranch,onValueChange={},readOnly=true,label={Text("From branch")},modifier=Modifier.fillMaxWidth(),trailingIcon={TextButton(onClick={fromExpanded=true},enabled=user.role=="admin"){Text("CHANGE")}})
       DropdownMenu(expanded=fromExpanded,onDismissRequest={fromExpanded=false}) {
@@ -2178,7 +2178,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
      },enabled=selectedItem!=null&&snapshot.transferItems.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("ADD ITEM")}
      draft.forEachIndexed { index,row ->
       Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-       Text(row.first.name+" · "+row.first.type+" · "+row.second+" "+row.first.uom,color=Color.White,fontSize=11.sp,modifier=Modifier.weight(1f))
+       Text(row.first.name+" · "+row.first.type+" · "+row.second+" "+row.first.uom,color=TextPrimary,fontSize=11.sp,modifier=Modifier.weight(1f))
        TextButton(onClick={draft=draft.filterIndexed { i,_->i!=index }}){Text("REMOVE")}
       }
      }
@@ -2194,20 +2194,20 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
        draft=emptyList();transfers=loadNativeTransfers(token,context,user);onRefreshBranch(fromBranch);message="Transfer sent. It is awaiting receiving-branch confirmation."
       } catch(e:Exception){val saved=OfflineBranchTransferDraft("local-transfer-"+java.util.UUID.randomUUID(),fromBranch,toBranch,java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),draft.map{NativeTransferLine(it.first.name,it.first.type,it.second.toString(),it.first.uom)},"CHECK_REQUIRED");offlineDrafts=offlineDrafts+saved;writeOfflineTransferDrafts(context,user,offlineDrafts);message=(e.message ?: "Could not confirm transfer submission.")+" A CHECK REQUIRED local record was saved. Verify official transfer history before retrying."} finally{busy=false} }
      },enabled=!busy&&toBranch.isNotBlank()&&draft.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(!hasValidatedNetwork(context))"SAVE TRANSFER DRAFT OFFLINE" else if(busy)"PLEASE WAIT…" else "SEND FOR RECEIVING CONFIRMATION")}
-     Text("Offline drafts do not reserve stock or create official transfers. Only the server can confirm and reserve stock.",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
+     Text("Offline drafts do not reserve stock or create official transfers. Only the server can confirm and reserve stock.",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=7.dp))
     }
    }
   }
   if(offlineDrafts.isNotEmpty()) {
-   Text("SAVED TRANSFER DRAFTS — NOT SENT",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
-   Text("These drafts are stored only on this device. They have no official transfer number and have not moved stock.",color=Color(0xFFFFD180),fontSize=11.sp)
+   Text("SAVED TRANSFER DRAFTS — NOT SENT",color=Color(0xFF80520E),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
+   Text("These drafts are stored only on this device. They have no official transfer number and have not moved stock.",color=Color(0xFF80520E),fontSize=11.sp)
    offlineDrafts.forEach { saved ->
-    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
+    Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
      Column(Modifier.padding(12.dp)) {
-      Text(saved.fromBranch+"  →  "+saved.toBranch,color=Color.White,fontWeight=FontWeight.Bold)
+      Text(saved.fromBranch+"  →  "+saved.toBranch,color=TextPrimary,fontWeight=FontWeight.Bold)
       Text(saved.createdAt+" · "+saved.status.replace('_',' '),color=if(saved.status=="CHECK_REQUIRED")Color(0xFFFFD180) else Color(0xFF9EABC2),fontSize=10.sp)
-      if(saved.status=="CHECK_REQUIRED")Text("Check the official transfer history before retrying. Do not submit this draft again until you confirm the official list.",color=Color(0xFFFFD180),fontSize=10.sp)
-      saved.lines.forEach { line -> Text(line.name+" · "+line.quantity+" "+line.unit,color=Color(0xFFCBD5E1),fontSize=12.sp) }
+      if(saved.status=="CHECK_REQUIRED")Text("Check the official transfer history before retrying. Do not submit this draft again until you confirm the official list.",color=Color(0xFF80520E),fontSize=10.sp)
+      saved.lines.forEach { line -> Text(line.name+" · "+line.quantity+" "+line.unit,color=TextSecondary,fontSize=12.sp) }
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
        Button(onClick={
         if(!hasValidatedNetwork(context)){message="Connect to the internet before submitting this saved transfer.";return@Button}
@@ -2225,25 +2225,25 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
     }
    }
   }
-  if(transfers.isEmpty()&&!busy) Text("No transfers found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(16.dp))
+  if(transfers.isEmpty()&&!busy) Text("No transfers found.",color=TextSecondary,modifier=Modifier.padding(16.dp))
   transfers.forEach { transfer ->
    val status=transfer.status.uppercase()
    val canProcess=hasValidatedNetwork(context)&&status=="IN_TRANSIT"&&(user.role=="admin"||(user.role=="accountant"&&user.branch==transfer.toBranch))
-   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(14.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-      Text("TRANSFER "+transfer.id,color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp,modifier=Modifier.weight(1f))
+      Text("TRANSFER "+transfer.id,color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=13.sp,modifier=Modifier.weight(1f))
       Text(status.replace('_',' '),color=if(status=="IN_TRANSIT")Color(0xFFFFD166) else Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
-     Text(transfer.fromBranch+"  →  "+transfer.toBranch,color=Color(0xFFB8C8FF),fontSize=13.sp,modifier=Modifier.padding(top=5.dp))
+     Text(transfer.fromBranch+"  →  "+transfer.toBranch,color=TextSecondary,fontSize=13.sp,modifier=Modifier.padding(top=5.dp))
      transfer.lines.forEach { line ->
       Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-       Text(line.name+" · "+line.type,color=Color(0xFFCBD5E1),fontSize=12.sp,modifier=Modifier.weight(1f))
-       Text(line.quantity+" "+line.unit,color=Color.White,fontSize=12.sp)
+       Text(line.name+" · "+line.type,color=TextSecondary,fontSize=12.sp,modifier=Modifier.weight(1f))
+       Text(line.quantity+" "+line.unit,color=TextPrimary,fontSize=12.sp)
       }
      }
-     Text("Sent by "+transfer.createdBy+" · "+transfer.createdAt,color=Color(0xFF8491A8),fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
-     if(transfer.receivedBy.isNotBlank()) Text("Received by "+transfer.receivedBy,color=Color(0xFF86EFAC),fontSize=10.sp)
+     Text("Sent by "+transfer.createdBy+" · "+transfer.createdAt,color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=8.dp))
+     if(transfer.receivedBy.isNotBlank()) Text("Received by "+transfer.receivedBy,color=Color(0xFF176B45),fontSize=10.sp)
      if(hasValidatedNetwork(context)&&user.role=="admin"&&status!="IN_TRANSIT"&&transfer.archivedAt.isBlank()) {
       TextButton(onClick={scope.launch { busy=true;try { updateNativeTransfer(token,transfer.id,"archive");transfers=loadNativeTransfers(token,context,user);message="Transfer archived. Its production record and audit trail are retained." } catch(e:Exception){message=e.message ?: "Could not archive transfer."} finally{busy=false} }},enabled=!busy){Text("ARCHIVE COMPLETED TRANSFER")}
      }
@@ -2283,19 +2283,19 @@ private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Uni
   refresh()
   while(true){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)){try{val fresh=visibleNotifications(context,user,loadNativeNotifications(token));rows=fresh;saveNotificationCache(context,user,fresh)}catch(_:Exception){}}}
  }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Workspace",onBack)
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("NOTIFICATIONS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
-  Text(message,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("NOTIFICATIONS",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
+  Text(message,color=TextSecondary,fontSize=12.sp)
   if(rows.isNotEmpty()) { Spacer(Modifier.height(6.dp)); OutlinedButton(onClick={showClearConfirmation=true},enabled=!busy){Text("CLEAR NOTIFICATIONS ON THIS DEVICE")} }
   val unread=rows.count{!it.isRead}
   if(unread>0){Spacer(Modifier.height(8.dp));OutlinedButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark notifications as read.";return@launch};busy=true;try{markNativeNotificationRead(token,all=true);rows=visibleNotifications(context,user,loadNativeNotifications(token));saveNotificationCache(context,user,rows);message="All visible notifications marked as read on the server."}catch(e:Exception){message=e.message?:"Could not update read status."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK ALL READ ($unread)")}}
   Spacer(Modifier.height(12.dp))
-  if(rows.isEmpty())Text("No notifications in the saved account history.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(14.dp)){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(item.title.ifBlank{"Notification"},color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));if(!item.isRead)Text("NEW",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
-   if(item.message.isNotBlank())Text(item.message,color=Color(0xFFB8C2D4),fontSize=13.sp)
-   if(item.createdAt.isNotBlank())Text(item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
+  if(rows.isEmpty())Text("No notifications in the saved account history.",color=TextSecondary,modifier=Modifier.padding(12.dp))
+  rows.forEach{item->Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(14.dp)){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(item.title.ifBlank{"Notification"},color=TextPrimary,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));if(!item.isRead)Text("NEW",color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+   if(item.message.isNotBlank())Text(item.message,color=TextSecondary,fontSize=13.sp)
+   if(item.createdAt.isNotBlank())Text(item.createdAt,color=TextSecondary,fontSize=10.sp)
    if(!item.isRead&&item.id.isNotBlank())TextButton(onClick={scope.launch{if(!hasValidatedNetwork(context)){message="Connect to the internet to mark this notification as read.";return@launch};busy=true;try{markNativeNotificationRead(token,id=item.id);rows=visibleNotifications(context,user,loadNativeNotifications(token));saveNotificationCache(context,user,rows)}catch(e:Exception){message=e.message?:"Could not mark notification read."}finally{busy=false}}},enabled=!busy&&hasValidatedNetwork(context)){Text("MARK AS READ")}
   }}}
  }
@@ -2355,22 +2355,22 @@ private suspend fun createCashierStockRequest(token:String,itemName:String,quant
 @Composable
 private fun NativeLowStockScreen(snapshot:PosSnapshot,isOffline:Boolean,onBack:()->Unit,onRequest:(String)->Unit) {
  val lowItems=snapshot.items.filter { it.type.equals("STOCK",true) && it.stock<=it.minStock }.sortedBy { it.stock }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Workspace",onBack)
-  Text("LOW STOCK",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-  Text("Branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("Items at or below their minimum stock level (default minimum: 5).",color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=5.dp,bottom=14.dp))
+  Text("LOW STOCK",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+snapshot.branch,color=TextSecondary,fontSize=12.sp)
+  Text("Items at or below their minimum stock level (default minimum: 5).",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=5.dp,bottom=14.dp))
    Text(if(isOffline)"OFFLINE — using the last saved branch catalogue. Stock may have changed since it was saved." else "Using the branch catalogue loaded from the server.",color=if(isOffline)Color(0xFFFFD180)else Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(bottom=12.dp))
   if(lowItems.isEmpty()) {
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
-    Text("No low-stock items found in the loaded catalogue.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
+    Text("No low-stock items found in the loaded catalogue.",color=TextSecondary,modifier=Modifier.padding(16.dp))
    }
   }
   lowItems.forEach { item ->
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
     Column(Modifier.padding(14.dp)) {
-     Text(item.name,color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text("Available: "+item.stock+" "+item.uom+"  ·  Minimum: "+item.minStock+" "+item.uom,color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(item.name,color=TextPrimary,fontWeight=FontWeight.SemiBold)
+     Text("Available: "+item.stock+" "+item.uom+"  ·  Minimum: "+item.minStock+" "+item.uom,color=TextSecondary,fontSize=12.sp)
      Spacer(Modifier.height(8.dp))
      Button(onClick={onRequest(item.name)},modifier=Modifier.fillMaxWidth()){Text("REQUEST THIS ITEM")}
     }
@@ -2398,14 +2398,14 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
   scope.launch{busy=true;try{createCashierStockRequest(token,draft.itemName,draft.quantity,draft.unit,draft.priority,draft.reason);offlineDrafts=offlineDrafts.filterNot{it.localId==draft.localId};writeOfflineCashierStockRequests(context,user,offlineDrafts);rows=loadCashierStockRequests(token);message="Request submitted and confirmed by the server."}catch(e:Exception){offlineDrafts=offlineDrafts.map{if(it.localId==draft.localId)it.copy(status="CHECK_REQUIRED")else it};writeOfflineCashierStockRequests(context,user,offlineDrafts);message=(e.message?:"Submission outcome is uncertain.")+" The draft is now CHECK REQUIRED. Verify the official request list before retrying."}finally{busy=false}}
  }
  LaunchedEffect(token,user.id,user.branch){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-  Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=11.sp)
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+  NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=11.sp)
   Text(message,color=if(offline)Color(0xFFFFD180)else Color(0xFF9EABC2),fontSize=12.sp)
   OutlinedTextField(itemName,{itemName=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Item name")})
   Spacer(Modifier.height(8.dp));OutlinedTextField(quantity,{quantity=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
   Spacer(Modifier.height(8.dp));OutlinedTextField(unit,{unit=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Unit (e.g. each, box, kg)")})
-  Text("Priority",color=Color(0xFFB8C2D4),fontSize=12.sp);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("NORMAL","HIGH","URGENT").forEach{p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)})}}
+  Text("Priority",color=TextSecondary,fontSize=12.sp);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("NORMAL","HIGH","URGENT").forEach{p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)})}}
   OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Reason (optional)")},minLines=2)
   Button(onClick={
    val qty=quantity.toDoubleOrNull()
@@ -2415,19 +2415,19 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
   },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE REQUEST OFFLINE" else "SUBMIT STOCK REQUEST")}
   Spacer(Modifier.height(16.dp))
   if(offlineDrafts.isNotEmpty()){
-   Text("SAVED ON THIS DEVICE — NOT SUBMITTED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-   offlineDrafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(12.dp)){
-    Text(draft.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(draft.quantity.toString()+" "+draft.unit+" · "+draft.priority+" · "+draft.status.replace('_',' '),color=if(draft.status=="CHECK_REQUIRED")Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp)
-    if(draft.status=="CHECK_REQUIRED")Text("Check official request history before retrying. Delete this local note only after confirming whether the request exists.",color=Color(0xFFFFD180),fontSize=10.sp)
-    if(draft.reason.isNotBlank())Text(draft.reason,color=Color(0xFF9EABC2),fontSize=11.sp)
+   Text("SAVED ON THIS DEVICE — NOT SUBMITTED",color=Color(0xFF80520E),fontWeight=FontWeight.Bold)
+   offlineDrafts.forEach{draft->Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(12.dp)){
+    Text(draft.itemName,color=TextPrimary,fontWeight=FontWeight.SemiBold);Text(draft.quantity.toString()+" "+draft.unit+" · "+draft.priority+" · "+draft.status.replace('_',' '),color=if(draft.status=="CHECK_REQUIRED")Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp)
+    if(draft.status=="CHECK_REQUIRED")Text("Check official request history before retrying. Delete this local note only after confirming whether the request exists.",color=Color(0xFF80520E),fontSize=10.sp)
+    if(draft.reason.isNotBlank())Text(draft.reason,color=TextSecondary,fontSize=11.sp)
     Button(onClick={submitDraft(draft)},enabled=!busy&&hasValidatedNetwork(context)&&draft.status=="PENDING_LOCAL",modifier=Modifier.fillMaxWidth()){Text("SUBMIT THIS SAVED REQUEST")}
    }}}
   }
   Spacer(Modifier.height(14.dp))
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("MY OFFICIAL REQUESTS",color=Color.White,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
-  if(rows.isEmpty())Text(if(offline)"Official request history is unavailable offline unless previously loaded." else "No official requests found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  rows.forEach{requestRow->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
-   Text(requestRow.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(requestRow.quantity.toString()+" "+requestRow.unit+" · "+requestRow.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(requestRow.status.replace('_',' '),color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("MY OFFICIAL REQUESTS",color=TextPrimary,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
+  if(rows.isEmpty())Text(if(offline)"Official request history is unavailable offline unless previously loaded." else "No official requests found.",color=TextSecondary,modifier=Modifier.padding(12.dp))
+  rows.forEach{requestRow->Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
+   Text(requestRow.itemName,color=TextPrimary,fontWeight=FontWeight.SemiBold);Text(requestRow.quantity.toString()+" "+requestRow.unit+" · "+requestRow.priority,color=TextSecondary,fontSize=12.sp);Text(requestRow.status.replace('_',' '),color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
   }}}
  }
 }
@@ -2681,35 +2681,35 @@ private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  LaunchedEffect(token,user.branch){refresh()}
  LaunchedEffect(token,user.branch,pendingActions){while(pendingActions.isNotEmpty()){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)&&!busy)refresh()}}
  val subtotal=lines.sumOf{it.quantity*it.unitPrice};val discountValue=discount.toDoubleOrNull()?:0.0
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  NativeBackButton("Workspace",onBack);Text("QUOTATIONS & INVOICES",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+  NativeBackButton("Workspace",onBack);Text("QUOTATIONS & INVOICES",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=12.sp);Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(!showForm){
    Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
-   Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp));if(pendingActions.isNotEmpty())Text(pendingActions.size.toString()+" action(s) queued securely for automatic sync when internet returns.",color=Color(0xFFFFD180),fontSize=11.sp)
-   if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
-   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFFFFD180),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);OutlinedButton(onClick={exportDocumentPdf(doc)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(doc.type.equals("QUOTE",true)||doc.type.equals("QUOTATION",true))"DOWNLOAD QUOTATION PDF" else "DOWNLOAD INVOICE PDF")};if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
-   Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
-   if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
-   drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
-    Text(draft.type+" · "+draft.customer,color=Color.White,fontWeight=FontWeight.Bold);Text(draft.lines.joinToString(" · "){it.name+" × "+it.quantity}+" · "+draft.status,color=Color(0xFFB8C2D4),fontSize=11.sp);if(draft.lastError.isNotBlank())Text(draft.lastError,color=Color(0xFFFFB4AB),fontSize=11.sp)
+   Text("SERVER DOCUMENTS",color=TextSecondary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp));if(pendingActions.isNotEmpty())Text(pendingActions.size.toString()+" action(s) queued securely for automatic sync when internet returns.",color=Color(0xFF80520E),fontSize=11.sp)
+   if(documents.isEmpty())Text("No issued documents are currently loaded.",color=TextSecondary,modifier=Modifier.padding(10.dp))
+   documents.forEach{doc->Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=TextPrimary,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=TextSecondary,fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFF80520E),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=TextSecondary,fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=TextPrimary,fontWeight=FontWeight.Bold);OutlinedButton(onClick={exportDocumentPdf(doc)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(doc.type.equals("QUOTE",true)||doc.type.equals("QUOTATION",true))"DOWNLOAD QUOTATION PDF" else "DOWNLOAD INVOICE PDF")};if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
+   Text("SAVED ON THIS DEVICE",color=TextSecondary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
+   if(drafts.isEmpty())Text("No local document drafts.",color=TextSecondary,modifier=Modifier.padding(10.dp))
+   drafts.forEach{draft->Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
+    Text(draft.type+" · "+draft.customer,color=TextPrimary,fontWeight=FontWeight.Bold);Text(draft.lines.joinToString(" · "){it.name+" × "+it.quantity}+" · "+draft.status,color=TextSecondary,fontSize=11.sp);if(draft.lastError.isNotBlank())Text(draft.lastError,color=Color(0xFFB42318),fontSize=11.sp)
     if(draft.status=="LOCAL DRAFT") Button(onClick={if(!hasValidatedNetwork(context)){message="Saved safely on this device. Connect to the internet to issue it."}else scope.launch{busy=true;val changed=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError="Submission started. Check the server register if the response is lost.")else it};drafts=changed;writeDocumentDrafts(context,user,changed)
      try{val result=submitBusinessDocumentDraft(token,user.branch,draft);val remaining=drafts.filter{it.id!=draft.id};drafts=remaining;writeDocumentDrafts(context,user,remaining);documents=listOf(result)+documents;reconciliation=reconciliation-draft.id;message="Document "+result.number+" was confirmed by the server."}
      catch(e:Exception){val revised=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError=e.message?:"Check the register before retrying.")else it};drafts=revised;writeDocumentDrafts(context,user,revised);message=e.message?:"Submission needs review."}finally{busy=false}
     }},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(hasValidatedNetwork(context))"SUBMIT ONLINE" else "SAVED OFFLINE — WAITING FOR INTERNET")}
     else {
      OutlinedButton(onClick={scope.launch{busy=true;try{val latest=loadBusinessDocuments(token,user.branch);documents=latest;val expected= (draft.lines.sumOf{it.quantity*it.unitPrice}-draft.discount).coerceAtLeast(0.0);val matches=latest.filter{it.type.equals(draft.type,true)&&it.customer.trim().equals(draft.customer.trim(),true)&&it.issueDate==draft.issueDate&&it.currency.equals(draft.currency,true)&&kotlin.math.abs(it.total-expected)<0.011};reconciliation=reconciliation+(draft.id to matches);message=if(matches.isEmpty())"No exact register match found. The draft remains blocked from resubmission; check the register again or ask an administrator to verify."else "Possible matching server document(s) found below. Compare the official number before taking further action."}catch(e:Exception){message=e.message?:"Could not check the server register."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CHECK SERVER REGISTER — DO NOT RESEND")}
-     reconciliation[draft.id]?.let{matches->if(matches.isEmpty())Text("No exact match for type, customer, issue date, currency and total.",color=Color(0xFFFFD180),fontSize=11.sp)else matches.forEach{match->Text("POSSIBLE MATCH: "+match.number+" · "+match.type+" · "+match.status+" · "+match.currency+" "+String.format(java.util.Locale.US,"%.2f",match.total),color=Color(0xFFB8C8FF),fontSize=11.sp)}}
+     reconciliation[draft.id]?.let{matches->if(matches.isEmpty())Text("No exact match for type, customer, issue date, currency and total.",color=Color(0xFF80520E),fontSize=11.sp)else matches.forEach{match->Text("POSSIBLE MATCH: "+match.number+" · "+match.type+" · "+match.status+" · "+match.currency+" "+String.format(java.util.Locale.US,"%.2f",match.total),color=TextSecondary,fontSize=11.sp)}}
     }
    }}}
   }else{
-   TextButton(onClick={showForm=false}){Text("‹ BACK TO DOCUMENT REGISTER")};Text("NEW DOCUMENT",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
+   TextButton(onClick={showForm=false}){Text("‹ BACK TO DOCUMENT REGISTER")};Text("NEW DOCUMENT",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=17.sp)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=type=="QUOTE",onClick={type="QUOTE"},label={Text("QUOTATION")});FilterChip(selected=type=="INVOICE",onClick={type="INVOICE"},label={Text("INVOICE")})}
     OutlinedTextField(customer,{customer=it.take(160)},Modifier.fillMaxWidth(),label={Text("Customer name")},singleLine=true);OutlinedButton(onClick={val initial=runCatching{java.time.LocalDate.parse(issueDate)}.getOrElse{java.time.LocalDate.now()};android.app.DatePickerDialog(context,{_,year,month,day->issueDate=java.time.LocalDate.of(year,month+1,day).toString();if(runCatching{java.time.LocalDate.parse(dueDate)}.getOrNull()?.isBefore(java.time.LocalDate.parse(issueDate))==true)dueDate=issueDate},initial.year,initial.monthValue-1,initial.dayOfMonth).show()},modifier=Modifier.fillMaxWidth()){Text("ISSUE DATE · "+issueDate)};OutlinedButton(onClick={val initial=runCatching{java.time.LocalDate.parse(dueDate)}.getOrElse{runCatching{java.time.LocalDate.parse(issueDate)}.getOrElse{java.time.LocalDate.now()}};android.app.DatePickerDialog(context,{_,year,month,day->dueDate=java.time.LocalDate.of(year,month+1,day).toString()},initial.year,initial.monthValue-1,initial.dayOfMonth).show()},modifier=Modifier.fillMaxWidth()){Text("DUE DATE · "+dueDate)}
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=currency=="USD",onClick={currency="USD"},label={Text("USD")});FilterChip(selected=currency=="ZiG",onClick={currency="ZiG"},label={Text("ZiG")})}
-   lines.forEachIndexed{index,line->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(10.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE "+(index+1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);if(lines.size>1)TextButton(onClick={lines=lines.filterIndexed{j,_->j!=index}}){Text("REMOVE")}};OutlinedTextField(line.name,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(name=v.take(180))else x}},Modifier.fillMaxWidth(),label={Text("Item / service description")});OutlinedTextField(line.quantity.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(quantity=n)else x}},Modifier.fillMaxWidth(),label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));OutlinedTextField(line.unit,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(unit=v.take(30))else x}},Modifier.fillMaxWidth(),label={Text("Unit")});OutlinedTextField(line.unitPrice.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(unitPrice=n)else x}},Modifier.fillMaxWidth(),label={Text("Unit price")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}};OutlinedButton(onClick={if(lines.size<100)lines=lines+NativeDocumentLine("",1.0,"each",0.0)},enabled=lines.size<100,modifier=Modifier.fillMaxWidth()){Text("＋ ADD ANOTHER LINE (MAX 100)") };OutlinedTextField(discount,{discount=it},Modifier.fillMaxWidth(),label={Text("Discount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-   Text("Subtotal: "+String.format(java.util.Locale.US,"%.2f",subtotal)+" · Total: "+String.format(java.util.Locale.US,"%.2f",(subtotal-discountValue).coerceAtLeast(0.0)),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
+   lines.forEachIndexed{index,line->Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(10.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE "+(index+1),color=TextSecondary,fontWeight=FontWeight.Bold);if(lines.size>1)TextButton(onClick={lines=lines.filterIndexed{j,_->j!=index}}){Text("REMOVE")}};OutlinedTextField(line.name,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(name=v.take(180))else x}},Modifier.fillMaxWidth(),label={Text("Item / service description")});OutlinedTextField(line.quantity.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(quantity=n)else x}},Modifier.fillMaxWidth(),label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));OutlinedTextField(line.unit,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(unit=v.take(30))else x}},Modifier.fillMaxWidth(),label={Text("Unit")});OutlinedTextField(line.unitPrice.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(unitPrice=n)else x}},Modifier.fillMaxWidth(),label={Text("Unit price")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}};OutlinedButton(onClick={if(lines.size<100)lines=lines+NativeDocumentLine("",1.0,"each",0.0)},enabled=lines.size<100,modifier=Modifier.fillMaxWidth()){Text("＋ ADD ANOTHER LINE (MAX 100)") };OutlinedTextField(discount,{discount=it},Modifier.fillMaxWidth(),label={Text("Discount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+   Text("Subtotal: "+String.format(java.util.Locale.US,"%.2f",subtotal)+" · Total: "+String.format(java.util.Locale.US,"%.2f",(subtotal-discountValue).coerceAtLeast(0.0)),color=TextSecondary,fontWeight=FontWeight.Bold)
    Button(onClick={val parsedIssueDate=runCatching{java.time.LocalDate.parse(issueDate)}.getOrNull();val parsedDueDate=runCatching{java.time.LocalDate.parse(dueDate)}.getOrNull();if(customer.trim().isEmpty()||parsedIssueDate==null||parsedDueDate==null||parsedDueDate.isBefore(parsedIssueDate)||lines.isEmpty()||lines.size>100||lines.any{it.name.trim().isEmpty()||it.quantity<=0.0||!it.quantity.isFinite()||it.unitPrice<0.0||!it.unitPrice.isFinite()}||discountValue<0.0||!discountValue.isFinite())message="Check the customer, valid dates (due date cannot be before issue date), every line, quantity, price and discount."else{val draft=NativeDocumentDraft("local-document-"+java.util.UUID.randomUUID(),type,customer.trim(),issueDate,dueDate,currency,lines.map{it.copy(unit=it.unit.ifBlank{"each"})},discountValue.coerceAtMost(subtotal),"LOCAL DRAFT");drafts=drafts+draft;writeDocumentDrafts(context,user,drafts);showForm=false;message="Saved securely on this device. No official document number has been assigned."}},modifier=Modifier.fillMaxWidth()){Text("SAVE LOCAL DRAFT")}
-   Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
+   Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=TextSecondary,fontSize=11.sp)
   }
  }
  if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text(if(hasValidatedNetwork(context))"This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone." else "This queues the removal securely. The server document remains until the removal is confirmed after internet returns.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{if(hasValidatedNetwork(context)){removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};cacheDocumentRegister(context,user,documents);message="Document "+target.number+" was removed by the server."}else{val next=pendingActions+NativeDocumentPendingAction("DELETE",target.id,target.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="REMOVAL QUEUED — PENDING SYNC. The document remains on the server until confirmed online."}}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text(if(hasValidatedNetwork(context))"REMOVE" else "QUEUE REMOVAL")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
@@ -2802,22 +2802,22 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
   }catch(e:Exception){message=e.message?:"Could not update request."}finally{busy=false}}
  }
  LaunchedEffect(token,user.branch){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+  NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=12.sp)
   Text(message,color=if(offline||pending.isNotEmpty())Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  if(pending.isNotEmpty())Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=Color.White,fontSize=11.sp)}}
+  if(pending.isNotEmpty())Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFF80520E),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=TextPrimary,fontSize=11.sp)}}
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"REFRESH SAVED REQUESTS" else "REFRESH / SYNC REQUESTS")}
-  if(rows.isEmpty())Text("No stock requests found for this branch.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){Column(Modifier.padding(13.dp)){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(item.itemName,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(item.status.replace('_',' '),color=Color(0xFFB8C8FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
-   Text("Requested: "+item.quantity+" "+item.unit+" · "+item.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text("By: "+item.requestedBy+" · "+item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
-   if(item.reason.isNotBlank())Text("Reason: "+item.reason,color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
+  if(rows.isEmpty())Text("No stock requests found for this branch.",color=TextSecondary,modifier=Modifier.padding(12.dp))
+  rows.forEach{item->Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){Column(Modifier.padding(13.dp)){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(item.itemName,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(item.status.replace('_',' '),color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+   Text("Requested: "+item.quantity+" "+item.unit+" · "+item.priority,color=TextSecondary,fontSize=12.sp);Text("By: "+item.requestedBy+" · "+item.createdAt,color=TextSecondary,fontSize=10.sp)
+   if(item.reason.isNotBlank())Text("Reason: "+item.reason,color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
    OutlinedTextField(quantities[item.id]?:item.quantity.toString(),{v->quantities=quantities+(item.id to v)},Modifier.fillMaxWidth(),label={Text("Approved quantity")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"))
    OutlinedTextField(notes[item.id]?:item.managementNote,{v->notes=notes+(item.id to v.take(500))},Modifier.fillMaxWidth(),label={Text("Management note")},minLines=2,enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED","REJECTED"))
    Button(onClick={saveUpdate(item,null)},enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"),modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE QUANTITY & NOTE OFFLINE" else "SAVE QUANTITY & NOTE")}
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->Button(onClick={saveUpdate(item,status)},enabled=!busy&&item.status.uppercase()!="SUPPLIED",modifier=Modifier.weight(1f)){Text(status.take(4),fontSize=9.sp)}}}
   }}}
-  Text("Approving a request records its management status only. It does not receive stock or make a payment.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+  Text("Approving a request records its management status only. It does not receive stock or make a payment.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
 }
 
@@ -3206,97 +3206,97 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val customerBalances=filtered.filter{it.balanceDue>0.005}.groupBy{it.customer.ifBlank{"Walk-in Customer"}}
  val inventorySnapshot=readCachedPosSnapshot(context,user.branch)?.items.orEmpty()
  val lowStockItems=inventorySnapshot.filter{it.type.equals("STOCK",true)&&it.stock<=it.minStock}.sortedBy{it.stock}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Workspace",onBack)
-  Text("REPORTS & ANALYTICS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text(if(user.role=="admin")"Branch: All branches" else "Branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("REPORTS & ANALYTICS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text(if(user.role=="admin")"Branch: All branches" else "Branch: "+user.branch,color=TextSecondary,fontSize=12.sp)
   Spacer(Modifier.height(12.dp))
-  Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
+  Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
    Column(Modifier.padding(14.dp)) {
     Text(if(offline) "SAVED REPORT SNAPSHOT" else "SERVER REPORT DATA",color=if(offline) Color(0xFFFFC66D) else Color(0xFF8BD5A5),fontSize=11.sp,fontWeight=FontWeight.Bold)
-    if(savedAt>0L) Text("Last saved: "+java.text.SimpleDateFormat("dd MMM yyyy, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFF9EABC2),fontSize=11.sp)
+    if(savedAt>0L) Text("Last saved: "+java.text.SimpleDateFormat("dd MMM yyyy, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=TextSecondary,fontSize=11.sp)
     if(loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
-    if(error.isNotBlank()) Text(error,color=Color(0xFFFFC66D),fontSize=12.sp)
+    if(error.isNotBlank()) Text(error,color=Color(0xFF80520E),fontSize=12.sp)
     TextButton(enabled=!loading,onClick={reloadKey++}){Text("↻ REFRESH REPORT")}
    }
   }
   Spacer(Modifier.height(12.dp))
-  Text("Filter completed sales by date",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+  Text("Filter completed sales by date",color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
    OutlinedButton(onClick={chooseDate(from){from=it}},modifier=Modifier.weight(1f)){Text(if(from.isBlank())"FROM DATE" else from)}
    OutlinedButton(onClick={chooseDate(to){to=it}},modifier=Modifier.weight(1f)){Text(if(to.isBlank())"TO DATE" else to)}
   }
   Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
    TextButton(onClick={from="";to=""}){Text("CLEAR DATES")}
-   if(invalidRange) Text("End date is before start date",color=Color(0xFFFF8A80),fontSize=11.sp)
+   if(invalidRange) Text("End date is before start date",color=Color(0xFFB42318),fontSize=11.sp)
   }
   Spacer(Modifier.height(10.dp))
-  Text("Completed sales",color=Color.White,fontWeight=FontWeight.SemiBold)
+  Text("Completed sales",color=TextPrimary,fontWeight=FontWeight.SemiBold)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
-   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("\$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
-   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
+   Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=TextSecondary,fontSize=10.sp);Text("\$"+"%.2f".format(usd),color=TextPrimary,fontWeight=FontWeight.Bold)} }
+   Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=TextSecondary,fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=TextPrimary,fontWeight=FontWeight.Bold)} }
   }
-  Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
-  Text("PROFIT & LOSS — POSTED ACCOUNTING",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
-  if(user.role!="admin") Text("Administrator access is required for the full financial statement.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Transactions: "+filtered.size,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Text("PROFIT & LOSS — POSTED ACCOUNTING",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
+  if(user.role!="admin") Text("Administrator access is required for the full financial statement.",color=TextSecondary,fontSize=12.sp)
   else if(financialLoading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
-  else if(financialReport==null) Text(financialError.ifBlank{"Financial statement unavailable."},color=Color(0xFFFFC66D),fontSize=12.sp)
+  else if(financialReport==null) Text(financialError.ifBlank{"Financial statement unavailable."},color=Color(0xFF80520E),fontSize=12.sp)
   else {
    val currencies=financialReport?.optJSONArray("currencies") ?: org.json.JSONArray()
-   if(currencies.length()==0) Text("No posted accounting entries in this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
+   if(currencies.length()==0) Text("No posted accounting entries in this period.",color=TextSecondary,fontSize=12.sp)
    for(ci in 0 until currencies.length()) {
     val currency=currencies.optJSONObject(ci) ?: continue
     val code=currency.optString("currency","USD")
     val income=currency.optDouble("income",0.0)
     val expenses=currency.optDouble("expenses",0.0)
     val profit=currency.optDouble("netProfit",income-expenses)
-    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
      Column(Modifier.padding(12.dp)) {
-      Text(code+" · "+(financialReport?.optString("branch") ?: "ALL BRANCHES"),color=Color.White,fontWeight=FontWeight.Bold)
-      Text("Income: "+String.format(java.util.Locale.US,"%,.2f",income),color=Color(0xFF8BD5A5),fontSize=13.sp)
-      Text("Expenses: "+String.format(java.util.Locale.US,"%,.2f",expenses),color=Color(0xFFFFC66D),fontSize=13.sp)
-      Text((if(profit>=0)"Net profit: " else "Net loss: ")+String.format(java.util.Locale.US,"%,.2f",kotlin.math.abs(profit)),color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp)
+      Text(code+" · "+(financialReport?.optString("branch") ?: "ALL BRANCHES"),color=TextPrimary,fontWeight=FontWeight.Bold)
+      Text("Income: "+String.format(java.util.Locale.US,"%,.2f",income),color=Color(0xFF176B45),fontSize=13.sp)
+      Text("Expenses: "+String.format(java.util.Locale.US,"%,.2f",expenses),color=Color(0xFF80520E),fontSize=13.sp)
+      Text((if(profit>=0)"Net profit: " else "Net loss: ")+String.format(java.util.Locale.US,"%,.2f",kotlin.math.abs(profit)),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp)
       val lines=currency.optJSONArray("lines") ?: org.json.JSONArray()
       for(li in 0 until lines.length()) {
        val line=lines.optJSONObject(li) ?: continue
        if(line.optString("type")=="EXPENSE" || line.optString("type")=="INCOME") {
-        Text(line.optString("code")+" · "+line.optString("name")+" · "+String.format(java.util.Locale.US,"%,.2f",line.optDouble("periodBalance",0.0)),color=Color(0xFFB8C2D4),fontSize=11.sp)
+        Text(line.optString("code")+" · "+line.optString("name")+" · "+String.format(java.util.Locale.US,"%,.2f",line.optDouble("periodBalance",0.0)),color=TextSecondary,fontSize=11.sp)
        }
       }
      }
     }
    }
-   Text("Figures use posted journal entries from the accounting ledger. Draft journals are excluded.",color=Color(0xFF9EABC2),fontSize=10.sp)
+   Text("Figures use posted journal entries from the accounting ledger. Draft journals are excluded.",color=TextSecondary,fontSize=10.sp)
   }
-  Text("STOCK MOVEMENT HISTORY",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
+  Text("STOCK MOVEMENT HISTORY",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
   if(stockMovementLoading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
-  if(stockMovementError.isNotBlank()) Text(stockMovementError,color=Color(0xFFFFC66D),fontSize=12.sp)
-  if(!stockMovementLoading&&stockMovements.isEmpty()&&stockMovementError.isBlank()) Text("No recorded stock movements for this date range yet.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(stockMovementError.isNotBlank()) Text(stockMovementError,color=Color(0xFF80520E),fontSize=12.sp)
+  if(!stockMovementLoading&&stockMovements.isEmpty()&&stockMovementError.isBlank()) Text("No recorded stock movements for this date range yet.",color=TextSecondary,fontSize=12.sp)
   stockMovements.forEach{movement->
    val delta=movement.optDouble("quantity_change",0.0)
-   Surface(color=Card,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) { Column(Modifier.padding(10.dp)) {
-    Text(movement.optString("item_name","Item")+" · "+movement.optString("movement_type"),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
-    Text(movement.optString("created_at")+" · "+movement.optString("branch"),color=Color(0xFF9EABC2),fontSize=10.sp)
+   Surface(color=LightCard,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) { Column(Modifier.padding(10.dp)) {
+    Text(movement.optString("item_name","Item")+" · "+movement.optString("movement_type"),color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+    Text(movement.optString("created_at")+" · "+movement.optString("branch"),color=TextSecondary,fontSize=10.sp)
     Text((if(delta>=0)"+" else "")+String.format(java.util.Locale.US,"%.2f",delta)+" "+movement.optString("unit")+" · "+String.format(java.util.Locale.US,"%.2f",movement.optDouble("quantity_before"))+" → "+String.format(java.util.Locale.US,"%.2f",movement.optDouble("quantity_after")),color=if(delta>=0)Color(0xFF8BD5A5) else Color(0xFFFFC66D),fontSize=11.sp)
-    Text(movement.optString("reference")+" · "+movement.optString("performed_by_name"),color=Color(0xFF9EABC2),fontSize=10.sp)
+    Text(movement.optString("reference")+" · "+movement.optString("performed_by_name"),color=TextSecondary,fontSize=10.sp)
    }}
   }
-  Text("BRANCH PERFORMANCE",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=10.dp,bottom=6.dp))
-  if(branchPerformance.isEmpty()) Text("No branch sales in this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  branchPerformance.forEach{(branch,sales)->Text(branch+" · "+sales.size+" receipts · "+sales.sumOf{it.total}.let{String.format(java.util.Locale.US,"%,.2f",it)},color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
-  Text("CASHIER PERFORMANCE",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-  if(cashierPerformance.isEmpty()) Text("Cashier names are not available in the loaded sales records.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  cashierPerformance.forEach{(cashier,sales)->Text(cashier+" · "+sales.size+" receipts · "+String.format(java.util.Locale.US,"%,.2f",sales.sumOf{it.total}),color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
-  Text("PAYMENT METHOD BREAKDOWN",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-  if(paymentPerformance.isEmpty()) Text("No payment details recorded for this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  paymentPerformance.forEach{(mode,payments)->Text(mode+" · "+payments.size+" entries · "+String.format(java.util.Locale.US,"%,.2f",payments.sumOf{it.amount}),color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
-  Text("CUSTOMER CREDIT BALANCES",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-  if(customerBalances.isEmpty()) Text("No outstanding balances are recorded in the filtered sales.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  customerBalances.forEach{(customer,sales)->Text(customer+" · Outstanding: "+String.format(java.util.Locale.US,"%,.2f",sales.sumOf{it.balanceDue})+" "+sales.first().currency,color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
-  Text("LOW STOCK — "+user.branch,color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-  Text("Based on the last saved catalogue snapshot.",color=Color(0xFF9EABC2),fontSize=10.sp)
-  if(lowStockItems.isEmpty()) Text("No low-stock items in the saved snapshot, or no catalogue snapshot is available.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  lowStockItems.forEach{item->Text(item.name+" · "+item.stock+" "+item.uom+" remaining (minimum "+item.minStock+")",color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("BRANCH PERFORMANCE",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=10.dp,bottom=6.dp))
+  if(branchPerformance.isEmpty()) Text("No branch sales in this period.",color=TextSecondary,fontSize=12.sp)
+  branchPerformance.forEach{(branch,sales)->Text(branch+" · "+sales.size+" receipts · "+sales.sumOf{it.total}.let{String.format(java.util.Locale.US,"%,.2f",it)},color=TextPrimary,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("CASHIER PERFORMANCE",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  if(cashierPerformance.isEmpty()) Text("Cashier names are not available in the loaded sales records.",color=TextSecondary,fontSize=12.sp)
+  cashierPerformance.forEach{(cashier,sales)->Text(cashier+" · "+sales.size+" receipts · "+String.format(java.util.Locale.US,"%,.2f",sales.sumOf{it.total}),color=TextPrimary,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("PAYMENT METHOD BREAKDOWN",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  if(paymentPerformance.isEmpty()) Text("No payment details recorded for this period.",color=TextSecondary,fontSize=12.sp)
+  paymentPerformance.forEach{(mode,payments)->Text(mode+" · "+payments.size+" entries · "+String.format(java.util.Locale.US,"%,.2f",payments.sumOf{it.amount}),color=TextPrimary,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("CUSTOMER CREDIT BALANCES",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  if(customerBalances.isEmpty()) Text("No outstanding balances are recorded in the filtered sales.",color=TextSecondary,fontSize=12.sp)
+  customerBalances.forEach{(customer,sales)->Text(customer+" · Outstanding: "+String.format(java.util.Locale.US,"%,.2f",sales.sumOf{it.balanceDue})+" "+sales.first().currency,color=TextPrimary,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("LOW STOCK — "+user.branch,color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  Text("Based on the last saved catalogue snapshot.",color=TextSecondary,fontSize=10.sp)
+  if(lowStockItems.isEmpty()) Text("No low-stock items in the saved snapshot, or no catalogue snapshot is available.",color=TextSecondary,fontSize=12.sp)
+  lowStockItems.forEach{item->Text(item.name+" · "+item.stock+" "+item.uom+" remaining (minimum "+item.minStock+")",color=TextPrimary,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
 
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedButton(enabled=(filtered.isNotEmpty()||stockMovements.isNotEmpty()||financialReport!=null)&&!loading&&!invalidRange,onClick={
@@ -3350,21 +3350,21 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
    },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
   }
-  Text("Excel includes Filtered Sales, Daily Summary, Customer Sales and Inventory Report. Inventory figures come from the last saved catalogue for this branch and may be outdated while offline.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
-  if(exportMessage.isNotBlank()) Text(exportMessage,color=Color(0xFF8BD5A5),fontSize=11.sp)
+  Text("Excel includes Filtered Sales, Daily Summary, Customer Sales and Inventory Report. Inventory figures come from the last saved catalogue for this branch and may be outdated while offline.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
+  if(exportMessage.isNotBlank()) Text(exportMessage,color=Color(0xFF176B45),fontSize=11.sp)
   filtered.sortedByDescending{it.date}.forEach { sale ->
-   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
     Column(Modifier.padding(12.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-      Text(sale.customer,color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "\$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
+      Text(sale.customer,color=TextPrimary,fontWeight=FontWeight.SemiBold)
+      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "\$"+"%.2f".format(sale.total),color=TextPrimary,fontWeight=FontWeight.Bold)
      }
-     Text(sale.date+"  •  "+sale.status,color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(sale.date+"  •  "+sale.status,color=TextSecondary,fontSize=11.sp)
     }
    }
   }
-  if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+  if(filtered.isEmpty()) Text("No completed sales match these dates.",color=TextSecondary,fontSize=12.sp)
+  Text("This screen is read-only. Administrator-only financial statements are not included here.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
  }
 }
 
@@ -3548,11 +3548,11 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
   }
  }
  LaunchedEffect(branch){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text(if(user.role=="admin")"‹ BACK TO ADMINISTRATOR DASHBOARD" else "‹ BACK TO MANAGER WORKSPACE")}
-  Text("ORDERS & VOUCHERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text(if(user.role=="admin")"Administrator · Review and process server records" else "Manager · Receive paid purchase orders for your assigned branch",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("ORDERS & VOUCHERS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text(if(user.role=="admin")"Administrator · Review and process server records" else "Manager · Receive paid purchase orders for your assigned branch",color=TextSecondary,fontSize=12.sp)
+  Text("BRANCH",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
    branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
   }
@@ -3564,7 +3564,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    }
    OutlinedButton(onClick={refresh()},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
   }
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(tab=="ORDERS"){
    if(user.role=="admin"){
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)){
@@ -3576,10 +3576,10 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
     val status=o.optString("status").uppercase()
     val remaining=(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0)
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
-     Text(o.optString("item","Purchase order"),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(o.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
-     Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Remaining: "+remaining+" · Unit cost: "+o.optDouble("unitCost"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text("Supplier: "+o.optString("supplier")+" · "+o.optString("created_at"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(o.optString("item","Purchase order"),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+     Text(o.optString("id")+" · "+status,color=TextSecondary,fontSize=11.sp)
+     Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Remaining: "+remaining+" · Unit cost: "+o.optDouble("unitCost"),color=TextSecondary,fontSize=12.sp)
+     Text("Supplier: "+o.optString("supplier")+" · "+o.optString("created_at"),color=TextSecondary,fontSize=11.sp)
      if(user.role=="admin"){
       Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
        OutlinedButton(onClick={invoiceTarget=o;invoiceReference=o.optString("invoiceRef")},enabled=!busy&&hasValidatedNetwork(context)){Text("INVOICE REF")}
@@ -3603,11 +3603,11 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
    visibleVouchers.forEach{v->
     val status=v.optString("status").uppercase()
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
-     Text(v.optString("payee","Payment voucher"),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(v.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
-     Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(v.optString("payee","Payment voucher"),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+     Text(v.optString("id")+" · "+status,color=TextSecondary,fontSize=11.sp)
+     Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=TextSecondary,fontSize=12.sp)
+     Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=TextSecondary,fontSize=11.sp)
+     if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=TextSecondary,fontSize=11.sp)
      if(user.role=="admin"){
       Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
        OutlinedButton(onClick={exportVoucherPdf(v)},enabled=!busy){Text("DOWNLOAD VOUCHER PDF")}
@@ -3637,14 +3637,14 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
  if(showNewOrder){
   AlertDialog(onDismissRequest={if(!busy)showNewOrder=false},title={Text("Create Purchase Order")},text={
    Column(Modifier.verticalScroll(rememberScrollState())){
-    Text("Branch: "+branch+" · New orders await administrator approval.",fontSize=11.sp,color=Color(0xFF9EABC2))
+    Text("Branch: "+branch+" · New orders await administrator approval.",fontSize=11.sp,color=TextSecondary)
     OutlinedTextField(value=newSupplier,onValueChange={newSupplier=it},label={Text("Supplier name *")},enabled=!busy)
     OutlinedTextField(value=newItem,onValueChange={newItem=it},label={Text("Item / product name *")},enabled=!busy)
     OutlinedTextField(value=newInvoiceRef,onValueChange={newInvoiceRef=it},label={Text("Supplier invoice / reference")},enabled=!busy)
     OutlinedTextField(value=newQuantity,onValueChange={newQuantity=it},label={Text("Quantity *")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
     OutlinedTextField(value=newUnitCost,onValueChange={newUnitCost=it},label={Text("Unit cost (USD) *")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
     val q=newQuantity.toDoubleOrNull()?:0.0;val c=newUnitCost.toDoubleOrNull()?:0.0
-    Text("Order total: USD "+String.format(java.util.Locale.US,"%.2f",q*c),fontWeight=FontWeight.Bold,color=Color.White)
+    Text("Order total: USD "+String.format(java.util.Locale.US,"%.2f",q*c),fontWeight=FontWeight.Bold,color=TextPrimary)
    }
   },confirmButton={TextButton(enabled=!busy&&newSupplier.isNotBlank()&&newItem.isNotBlank()&&(newQuantity.toDoubleOrNull()?:0.0)>0&&(newUnitCost.toDoubleOrNull()?:0.0)>0&&hasValidatedNetwork(context),onClick={createPurchaseOrder()}){Text("RAISE PURCHASE ORDER")}},dismissButton={TextButton(onClick={showNewOrder=false},enabled=!busy){Text("CANCEL")}})
  }
@@ -3788,26 +3788,26 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
   }
  }
  LaunchedEffect(Unit){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Administrator dashboard",onBack)
-  Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator-only staff register and audit history.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  if(showingOfflineCache) Text("OFFLINE · SAVED DEVICE COPY",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+  Text("STAFF & ACTIVITY",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only staff register and audit history.",color=TextSecondary,fontSize=12.sp)
+  if(showingOfflineCache) Text("OFFLINE · SAVED DEVICE COPY",color=Color(0xFF80520E),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
    OutlinedButton(onClick={tab="STAFF"}){Text("STAFF ("+staff.size+")")}
    OutlinedButton(onClick={tab="ACTIVITY"}){Text("ACTIVITY ("+activities.size+")")}
    OutlinedButton(onClick={refresh()},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
   }
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   if(tab=="STAFF"){
-   Text("CREATE STAFF ACCOUNT",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
-   Text("The server creates the account ID and securely stores the password. Account creation requires internet.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+   Text("CREATE STAFF ACCOUNT",color=TextPrimary,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+   Text("The server creates the account ID and securely stores the password. Account creation requires internet.",color=TextSecondary,fontSize=11.sp)
    OutlinedTextField(value=newUsername,onValueChange={newUsername=it.lowercase().filter{c->c.isLetterOrDigit()||c=='.'||c=='_'||c=='-'}.take(32)},label={Text("Username")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
    OutlinedTextField(value=newFullName,onValueChange={newFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
    OutlinedTextField(value=newEmail,onValueChange={newEmail=it.take(160)},label={Text("Email (optional)")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
    OutlinedTextField(value=newPassword,onValueChange={newPassword=it.take(4096)},label={Text("Temporary password")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
    OutlinedTextField(value=newBranch,onValueChange={newBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
-   Text("ROLE",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+   Text("ROLE",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
     listOf("worker","manager","accountant","admin").forEach{r->OutlinedButton(onClick={newRole=r},enabled=!creatingStaff){Text(if(newRole==r)"✓ "+r.uppercase() else r.uppercase())}}
    }
@@ -3838,17 +3838,17 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
     val uid=u.optString("id")
     val isActive=u.opt("active")?.toString() in listOf("true","1")
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
-     Text(u.optString("full_name",u.optString("username")),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text("@"+u.optString("username")+" · "+u.optString("role").uppercase()+" · "+u.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(u.optString("full_name",u.optString("username")),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+     Text("@"+u.optString("username")+" · "+u.optString("role").uppercase()+" · "+u.optString("branch"),color=TextSecondary,fontSize=12.sp)
      Text((if(isActive)"ACTIVE" else "INACTIVE")+" · "+u.optString("email"),color=if(isActive)Color(0xFF77D6A0) else Color(0xFFFF9A9A),fontSize=11.sp)
      Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
       TextButton(onClick={editingStaffId=uid;editFullName=u.optString("full_name");editBranch=u.optString("branch");editRole=u.optString("role").ifBlank{"worker"};editPassword=""},enabled=!showingOfflineCache&&!staffActionBusy){Text("EDIT")}
       TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction=if(isActive)"DEACTIVATE" else "ACTIVATE"},enabled=!showingOfflineCache&&!staffActionBusy){Text(if(isActive)"DEACTIVATE" else "ACTIVATE")}
-      TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction="DELETE"},enabled=!showingOfflineCache&&!staffActionBusy){Text("PERMANENT DELETE",color=Color(0xFFFF9A9A))}
+      TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction="DELETE"},enabled=!showingOfflineCache&&!staffActionBusy){Text("PERMANENT DELETE",color=Color(0xFFB42318))}
      }
      if(editingStaffId==uid){
       Divider(color=Color(0xFF334155))
-      Text("EDIT STAFF ACCOUNT",color=Color.White,fontWeight=FontWeight.Bold)
+      Text("EDIT STAFF ACCOUNT",color=TextPrimary,fontWeight=FontWeight.Bold)
       OutlinedTextField(value=editFullName,onValueChange={editFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
       OutlinedTextField(value=editBranch,onValueChange={editBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
       Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
@@ -3883,11 +3883,11 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
   } else {
    activities.forEach{a->
     Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
-     Text(a.optString("action").replace('_',' ').uppercase(),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(a.optString("full_name",a.optString("username"))+" · "+a.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text(a.optString("record_type")+" · "+a.optString("record_id"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     Text(a.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
-     if(a.optString("details").isNotBlank())Text(a.optString("details"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text(a.optString("action").replace('_',' ').uppercase(),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+     Text(a.optString("full_name",a.optString("username"))+" · "+a.optString("branch"),color=TextSecondary,fontSize=12.sp)
+     Text(a.optString("record_type")+" · "+a.optString("record_id"),color=TextSecondary,fontSize=11.sp)
+     Text(a.optString("created_at"),color=TextSecondary,fontSize=10.sp)
+     if(a.optString("details").isNotBlank())Text(a.optString("details"),color=TextSecondary,fontSize=11.sp)
     }
     Divider(color=Color(0xFF334155))
    }
@@ -3993,14 +3993,14 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   }
  }
  LaunchedEffect(Unit){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   if(!showTrialScreen){
   NativeBackButton("Administrator dashboard",onBack)
-  Text("LEDGERS & ACCOUNTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Read-only accounting overview · Administrator",color=Color(0xFF9EABC2),fontSize=12.sp)
-  if(showingCachedAccounting) Text("OFFLINE · SAVED DEVICE COPY · NOT LIVE SERVER FIGURES",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+  Text("LEDGERS & ACCOUNTS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Read-only accounting overview · Administrator",color=TextSecondary,fontSize=12.sp)
+  if(showingCachedAccounting) Text("OFFLINE · SAVED DEVICE COPY · NOT LIVE SERVER FIGURES",color=Color(0xFF80520E),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
   Spacer(Modifier.height(12.dp))
-  Text("BRANCH SCOPE",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Text("BRANCH SCOPE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
    (listOf("ALL")+branches).distinct().forEach { name ->
     OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}
@@ -4008,16 +4008,16 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    listOf("Accounts" to accountCount,"Posted" to postedCount,"Drafts" to draftCount).forEach{(label,count)->
-    Surface(color=Color(0xFF18243A),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=Color(0xFF9EABC2),fontSize=11.sp);Text(count.toString(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
+    Surface(color=Color(0xFF18243A),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=TextSecondary,fontSize=11.sp);Text(count.toString(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
    }
   }
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"REFRESHING…" else "REFRESH ACCOUNTING DATA")}
-  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  Text("CHART OF ACCOUNTS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
-  Text("ADD ACCOUNT",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  if(message.isNotBlank()) Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("CHART OF ACCOUNTS",color=TextPrimary,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("ADD ACCOUNT",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
   OutlinedTextField(value=newAccountCode,onValueChange={newAccountCode=it.uppercase().take(20)},label={Text("Account code")},singleLine=true,enabled=!savingAccount,modifier=Modifier.fillMaxWidth())
   OutlinedTextField(value=newAccountName,onValueChange={newAccountName=it.take(100)},label={Text("Account name")},singleLine=true,enabled=!savingAccount,modifier=Modifier.fillMaxWidth())
-  Text("ACCOUNT TYPE",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+  Text("ACCOUNT TYPE",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
    listOf("ASSET","LIABILITY","EQUITY","INCOME","EXPENSE").forEach{kind->
     OutlinedButton(onClick={newAccountType=kind},enabled=!savingAccount){Text(if(newAccountType==kind)"✓ $kind" else kind)}
@@ -4040,10 +4040,10 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
    }
   },enabled=!savingAccount&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(savingAccount)"SAVING ACCOUNT…" else "CREATE ACCOUNT")}
 
-  Text("CREATE JOURNAL DRAFT",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
-  Text("A balanced journal is saved as a draft. It does not post or change official balances.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+  Text("CREATE JOURNAL DRAFT",color=TextPrimary,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  Text("A balanced journal is saved as a draft. It does not post or change official balances.",color=TextSecondary,fontSize=11.sp)
   OutlinedTextField(value=journalDate,onValueChange={journalDate=it.take(10)},label={Text("Entry date (YYYY-MM-DD)")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
-  Text("BRANCH",color=Color(0xFF9EABC2),fontSize=10.sp)
+  Text("BRANCH",color=TextSecondary,fontSize=10.sp)
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
    branches.distinct().forEach{b->OutlinedButton(onClick={journalBranch=b},enabled=!savingJournal){Text(if(journalBranch==b)"✓ $b" else b)}}
   }
@@ -4054,13 +4054,13 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   OutlinedTextField(value=journalDescription,onValueChange={journalDescription=it.take(300)},label={Text("Journal description")},enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
   journalLines.forEachIndexed{idx,line->
    Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(Color(0xFF18243A),RoundedCornerShape(8.dp)).padding(9.dp)){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=Color.White,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
-    Text("ACCOUNT",color=Color(0xFF9EABC2),fontSize=10.sp)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=TextPrimary,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
+    Text("ACCOUNT",color=TextSecondary,fontSize=10.sp)
     Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())){
      accounts.filter{it.opt("is_active")?.toString() in listOf("true","1")}.forEach{a->
       val id=a.optString("id")
       TextButton(onClick={journalLines=journalLines.mapIndexed{n,v->if(n==idx)JSONObject(v.toString()).put("accountId",id) else v}},enabled=!savingJournal){
-       Text((if(line.optString("accountId")==id)"✓ " else "")+a.optString("code")+" · "+a.optString("name"),color=Color.White)
+       Text((if(line.optString("accountId")==id)"✓ " else "")+a.optString("code")+" · "+a.optString("name"),color=TextPrimary)
       }
      }
     }
@@ -4105,40 +4105,40 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
    }
   },enabled=!savingJournal&&accounts.any{it.opt("is_active")?.toString() in listOf("true","1")},modifier=Modifier.fillMaxWidth()){Text(if(savingJournal)"SAVING JOURNAL DRAFT…" else "SAVE JOURNAL DRAFT")}
 
-  if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
-  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
+  if(accounts.isEmpty()) Text("No account rows loaded.",color=TextSecondary,fontSize=12.sp)
+  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=TextPrimary,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=TextSecondary,fontSize=11.sp)};Divider(color=Color(0xFF334155))}
   OutlinedButton(onClick={showTrialScreen=true},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=18.dp)){Text("OPEN TRIAL BALANCE")}
   Spacer(Modifier.height(24.dp))
-  Text("RECENT JOURNALS",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
+  Text("RECENT JOURNALS",color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold)
   journals.forEach{j->
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
     Column(Modifier.fillMaxWidth().padding(12.dp)){
-     Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold)
-     Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
-     Text("Debit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_credit")),color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=5.dp))
+     Text(j.optString("entry_no")+" · "+j.optString("description"),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+     Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
+     Text("Debit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_credit")),color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=5.dp))
     }
    }
   }
   } else {
    OutlinedButton(onClick={showTrialScreen=false;selectedTrialKeys=emptySet()},modifier=Modifier.fillMaxWidth()){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
-   Text("TRIAL BALANCE",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
-   Text("Posted journal balances · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
+   Text("TRIAL BALANCE",color=TextPrimary,fontSize=22.sp,fontWeight=FontWeight.Bold)
+   Text("Posted journal balances · "+branch,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
     OutlinedButton(onClick={selectedTrialKeys=trial.map{it.optString("code")+"|"+it.optString("currency")}.toSet()},enabled=!busy&&!showingCachedAccounting,modifier=Modifier.weight(1f)){Text("SELECT ALL")}
     OutlinedButton(onClick={selectedTrialKeys=emptySet()},enabled=selectedTrialKeys.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR SELECTION")}
    }
    OutlinedButton(onClick={deleteSelectedConfirm=true},enabled=selectedTrialKeys.isNotEmpty()&&!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("DELETE SELECTED ("+selectedTrialKeys.size+")")}
    OutlinedButton(onClick={clearTrialConfirm=true},enabled=trial.isNotEmpty()&&!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED JOURNALS")}
-   if(trial.isEmpty())Text("No posted trial-balance rows for this branch scope.",color=Color(0xFF9EABC2),modifier=Modifier.padding(top=16.dp))
+   if(trial.isEmpty())Text("No posted trial-balance rows for this branch scope.",color=TextSecondary,modifier=Modifier.padding(top=16.dp))
    trial.forEach{t->
     val rowKey=t.optString("code")+"|"+t.optString("currency")
     val chosen=rowKey in selectedTrialKeys
-    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
      Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
       FilterChip(selected=chosen,onClick={selectedTrialKeys=if(chosen)selectedTrialKeys-rowKey else selectedTrialKeys+rowKey},enabled=!busy&&!showingCachedAccounting,label={Text(if(chosen)"SELECTED" else "SELECT")})
       Column(Modifier.weight(1f)){
-       Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White,fontWeight=FontWeight.SemiBold)
-       Text("Debit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("credit")),color=Color(0xFFB8C2D4),fontSize=12.sp)
+       Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=TextPrimary,fontWeight=FontWeight.SemiBold)
+       Text("Debit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("credit")),color=TextSecondary,fontSize=12.sp)
       }
      }
     }
@@ -4260,20 +4260,20 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
   val haystack=listOf("name","id","phone","email","contact","address").joinToString(" "){r.optString(it)}
   haystack.contains(search.trim(),ignoreCase=true)
  }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Administrator dashboard",onBack)
-  Text(section.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text(if(section=="Customer Database") "Branch: "+branch+" · Customer records are branch-specific" else "Shared supplier records · Branch view: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
-  if(offline) Text(if(savedAt>0L) "OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Text(section.uppercase(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text(if(section=="Customer Database") "Branch: "+branch+" · Customer records are branch-specific" else "Shared supplier records · Branch view: "+branch,color=TextSecondary,fontSize=12.sp)
+  if(offline) Text(if(savedAt>0L) "OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · NOT LIVE",color=Color(0xFF80520E),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
   Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
    OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search by name, ID, phone or email")},singleLine=true,modifier=Modifier.weight(1f))
    Button(onClick={profileId="";profileName="";profilePhone="";profileEmail="";profileAddress="";profileContact="";profileCatalogue="";profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("+ ADD")}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Text(filtered.size.toString()+" records",color=Color.White,fontWeight=FontWeight.SemiBold)
+   Text(filtered.size.toString()+" records",color=TextPrimary,fontWeight=FontWeight.SemiBold)
    TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
   }
-  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  if(message.isNotBlank()) Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
   if(section=="Customer Database"){
    val openCredits=sales.mapNotNull{sale->
     val payments=sale.optJSONArray("payments")?:org.json.JSONArray()
@@ -4284,14 +4284,14 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
     val due=kotlin.math.round((principal-paid)*100.0)/100.0
     if(principal>0.0&&due>0.005)JSONObject(sale.toString()).put("_nativeCreditDue",due) else null
    }
-   Text("OPEN CREDIT RECEIPTS · "+openCredits.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+   Text("OPEN CREDIT RECEIPTS · "+openCredits.size,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
    openCredits.forEach{sale->
     val due=sale.optDouble("_nativeCreditDue")
-    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+    Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
      Column(Modifier.padding(10.dp)){
-      Text(sale.optString("id")+" · "+sale.optString("customer","Customer"),color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text(sale.optString("branch")+" · "+sale.optString("date")+" · "+sale.optString("currency","USD"),color=Color(0xFF9EABC2),fontSize=10.sp)
-      Text("Outstanding: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due),color=Color(0xFFFFC66D),fontWeight=FontWeight.Bold)
+      Text(sale.optString("id")+" · "+sale.optString("customer","Customer"),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+      Text(sale.optString("branch")+" · "+sale.optString("date")+" · "+sale.optString("currency","USD"),color=TextSecondary,fontSize=10.sp)
+      Text("Outstanding: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due),color=Color(0xFF80520E),fontWeight=FontWeight.Bold)
       Button(onClick={creditTarget=sale;creditAmount=due.toString();creditMode="CASH";creditMessage=""},enabled=!offline&&!loading&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("RECEIVE CREDIT PAYMENT")}
      }
     }
@@ -4305,13 +4305,13 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
     !voided && (sale.optString("customerId")==id || sale.optString("customer").equals(name,true) || sale.optString("customerName").equals(name,true))
    } else emptyList()
    val total=linked.sumOf{it.optDouble("total",0.0)}
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
     Column(Modifier.padding(14.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-      Text(name,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(name,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
       Text(if(r.optBoolean("active",true)) "ACTIVE" else "INACTIVE",color=if(r.optBoolean("active",true)) Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
-     Text("ID: "+id,color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("ID: "+id,color=TextSecondary,fontSize=11.sp)
      Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
       TextButton(onClick={profileId=id;profileName=r.optString("name");profilePhone=r.optString("phone");profileEmail=r.optString("email");profileAddress=r.optString("address");profileContact=r.optString("contact");profileCatalogue=r.optString("catalogue");profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("EDIT")}
       TextButton(onClick={
@@ -4324,20 +4324,20 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
         scope.launch{try{val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}};currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision);message="Profile status updated.";refresh()}catch(e:Exception){message=e.message?:"Could not update profile status."}finally{profileBusy=false}}
        }
       },enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text(if(r.optBoolean("active",true))"DEACTIVATE" else "ACTIVATE")}
-      TextButton(onClick={profileDeleteTarget=r},enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+      TextButton(onClick={profileDeleteTarget=r},enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFB42318))}
      }
      if(section=="Customer Database") {
-      listOf("phone" to "Phone","email" to "Email","address" to "Address").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
-      Text("Balance: "+r.optString("balance","0")+" · Non-voided sales: "+linked.size+" · Sales total: "+String.format(java.util.Locale.US,"%.2f",total),color=Color(0xFFCFD7E5),fontSize=12.sp)
+      listOf("phone" to "Phone","email" to "Email","address" to "Address").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=TextSecondary,fontSize=12.sp)}
+      Text("Balance: "+r.optString("balance","0")+" · Non-voided sales: "+linked.size+" · Sales total: "+String.format(java.util.Locale.US,"%.2f",total),color=TextSecondary,fontSize=12.sp)
      } else {
-      listOf("contact" to "Contact","phone" to "Phone","email" to "Email","address" to "Address","catalogue" to "Catalogue").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
-      Text("Balance: "+r.optString("balance","0"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+      listOf("contact" to "Contact","phone" to "Phone","email" to "Email","address" to "Address","catalogue" to "Catalogue").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=TextSecondary,fontSize=12.sp)}
+      Text("Balance: "+r.optString("balance","0"),color=TextSecondary,fontSize=12.sp)
      }
     }
    }
   }
-  if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  Text(if(section=="Customer Database")"Credit settlements are posted by the production server and create a draft accounting journal." else "Supplier profile changes remain separate from this read-only supplier register.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+  if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=TextSecondary,modifier=Modifier.padding(12.dp))
+  Text(if(section=="Customer Database")"Credit settlements are posted by the production server and create a draft accounting journal." else "Supplier profile changes remain separate from this read-only supplier register.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
  if(profileDialog){
   AlertDialog(onDismissRequest={if(!profileBusy)profileDialog=false},title={Text((if(profileId.isBlank())"Add " else "Edit ")+if(section=="Customer Database")"Customer" else "Supplier")},text={
@@ -4407,10 +4407,10 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
     Text("Receipt "+sale.optString("id")+" · Outstanding "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due))
     OutlinedTextField(value=creditAmount,onValueChange={creditAmount=it},label={Text("Amount received")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
     if(creditMessage.isNotBlank())Text(creditMessage,color=if(creditMessage.startsWith("Payment recorded"))Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.fillMaxWidth().padding(top=8.dp))
-    if(creditBusy)Text("Submitting payment securely… please wait.",color=Color(0xFFFFC66D),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
+    if(creditBusy)Text("Submitting payment securely… please wait.",color=Color(0xFF80520E),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
     Text("PAYMENT METHOD",fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
     listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT").forEach{mode->FilterChip(selected=creditMode==mode,onClick={creditMode=mode},enabled=!creditBusy,label={Text(mode,fontSize=10.sp)})}
-    Text("The server checks the debtor balance, updates the receipt and wallet, and creates a draft double-entry journal.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
+    Text("The server checks the debtor balance, updates the receipt and wallet, and creates a draft double-entry journal.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
    }
   },confirmButton={TextButton(enabled=!creditBusy,onClick={
    val amount=creditAmount.trim().replace(",","").toDoubleOrNull()
@@ -4526,18 +4526,18 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
  }
  LaunchedEffect(branch){refresh()}
  val visible=rows.filter{filter=="ALL"||it.optString("status","PENDING").uppercase()==filter}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Administrator dashboard",onBack)
-  Text("STOCK REQUESTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Branch: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
-  if(offline)Text("OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Text("STOCK REQUESTS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+branch,color=TextSecondary,fontSize=12.sp)
+  if(offline)Text("OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE",color=Color(0xFF80520E),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)) {
    listOf("ALL","PENDING","APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->
     FilterChip(selected=filter==status,onClick={filter=status},label={Text(status,fontSize=10.sp)})
    }
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Text(visible.size.toString()+" requests",color=Color.White,fontWeight=FontWeight.SemiBold)
+   Text(visible.size.toString()+" requests",color=TextPrimary,fontWeight=FontWeight.SemiBold)
    TextButton(onClick={refresh()},enabled=!loading&&busyRequest.isBlank()){Text(if(loading)"LOADING…" else "REFRESH")}
   }
   val rejectedIds=rows.filter{it.optString("status","PENDING").equals("REJECTED",true)}.map{it.optString("id")}.filter{it.isNotBlank()}.toSet()
@@ -4549,25 +4549,25 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
    Button(onClick={confirmDeleteSelected=true},enabled=!offline&&busyRequest.isBlank()&&selectedIds.isNotEmpty(),modifier=Modifier.weight(1f)){Text(if(busyRequest=="DELETE")"DELETING…" else "DELETE SELECTED ("+selectedIds.size+")",fontSize=9.sp)}
    OutlinedButton(onClick={confirmClearCompleted=true},enabled=!offline&&busyRequest.isBlank(),modifier=Modifier.weight(1f)){Text(if(busyRequest=="CLEAR")"CLEARING…" else "CLEAR COMPLETED",fontSize=9.sp)}
   }
-  Text("Only rejected requests can be deleted. Clear Completed removes approved requests for this branch; other statuses are retained.",color=Color(0xFF9EABC2),fontSize=10.sp)
+  Text("Only rejected requests can be deleted. Clear Completed removes approved requests for this branch; other statuses are retained.",color=TextSecondary,fontSize=10.sp)
   if(confirmDeleteSelected)AlertDialog(onDismissRequest={confirmDeleteSelected=false},title={Text("Delete selected rejected requests?")},text={Text("Permanently delete "+selectedIds.size+" rejected request(s) from this branch? Other request statuses will be kept.")},confirmButton={TextButton(onClick={confirmDeleteSelected=false;deleteSelected()}){Text("DELETE")}},dismissButton={TextButton(onClick={confirmDeleteSelected=false}){Text("CANCEL")}})
   if(confirmClearCompleted)AlertDialog(onDismissRequest={confirmClearCompleted=false},title={Text("Clear completed requests?")},text={Text("Remove all approved stock requests for "+branch+"? Pending, rejected, ordered and supplied requests will remain.")},confirmButton={TextButton(onClick={confirmClearCompleted=false;clearCompleted()}){Text("CLEAR")}},dismissButton={TextButton(onClick={confirmClearCompleted=false}){Text("CANCEL")}})
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
   visible.forEach{r->
    val status=r.optString("status","PENDING").uppercase()
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
     Column(Modifier.padding(14.dp)){
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-      Text(r.optString("item_name","Stock item"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(r.optString("item_name","Stock item"),color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
       if(status=="REJECTED")Checkbox(checked=selectedIds.contains(r.optString("id")),onCheckedChange={checked->val id=r.optString("id");selectedIds=if(checked)selectedIds+id else selectedIds-id},enabled=!offline&&busyRequest.isBlank())
       Text(status,color=when(status){"APPROVED","SUPPLIED"->Color(0xFF8ED6A5);"REJECTED"->Color(0xFFFF8A80);else->Color(0xFFFFC66D)},fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
-     Text("Request: "+r.optString("id")+" · "+r.optString("branch"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     Text("Requested by: "+r.optString("requested_by_name","Staff"),color=Color(0xFFCFD7E5),fontSize=12.sp)
-     Text("Quantity: "+r.optString("quantity")+" "+r.optString("unit","each")+" · Priority: "+r.optString("priority","NORMAL"),color=Color(0xFFCFD7E5),fontSize=12.sp)
-     if(r.optString("reason").isNotBlank())Text("Reason: "+r.optString("reason"),color=Color(0xFFCFD7E5),fontSize=12.sp)
-     if(r.optString("management_note").isNotBlank())Text("Management note: "+r.optString("management_note"),color=Color(0xFFCFD7E5),fontSize=12.sp)
-     Text("Created: "+r.optString("created_at"),color=Color(0xFF8491A8),fontSize=10.sp)
+     Text("Request: "+r.optString("id")+" · "+r.optString("branch"),color=TextSecondary,fontSize=11.sp)
+     Text("Requested by: "+r.optString("requested_by_name","Staff"),color=TextSecondary,fontSize=12.sp)
+     Text("Quantity: "+r.optString("quantity")+" "+r.optString("unit","each")+" · Priority: "+r.optString("priority","NORMAL"),color=TextSecondary,fontSize=12.sp)
+     if(r.optString("reason").isNotBlank())Text("Reason: "+r.optString("reason"),color=TextSecondary,fontSize=12.sp)
+     if(r.optString("management_note").isNotBlank())Text("Management note: "+r.optString("management_note"),color=TextSecondary,fontSize=12.sp)
+     Text("Created: "+r.optString("created_at"),color=TextSecondary,fontSize=10.sp)
      if(!offline){
       var qty by remember(r.optString("id"),r.optString("quantity")){mutableStateOf(r.optString("quantity"))}
       var note by remember(r.optString("id"),r.optString("management_note")){mutableStateOf(r.optString("management_note"))}
@@ -4587,8 +4587,8 @@ private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()-
     }
    }
   }
-  if(visible.isEmpty()&&!loading)Text("No requests in this filter.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
-  Text("Status changes and deletions are server-checked and recorded. Only rejected requests may be deleted; approved requests can be cleared as completed.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+  if(visible.isEmpty()&&!loading)Text("No requests in this filter.",color=TextSecondary,modifier=Modifier.padding(12.dp))
+  Text("Status changes and deletions are server-checked and recorded. Only rejected requests may be deleted; approved requests can be cleared as completed.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
  }
 }
 
@@ -4803,12 +4803,12 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
  }
  LaunchedEffect(branch){load();loadFinalReports()}
  val currencies=report.optJSONArray("currencies")?:org.json.JSONArray()
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Administrator dashboard",onBack)
-  Text("ACCOUNTING & FINANCE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Profit & loss, balance sheet and financial activity",color=Color(0xFF9EABC2),fontSize=12.sp)
-  if(offline)Text("OFFLINE · SAVED REPORT · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
-  Text("REPORTING BRANCH",color=Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("ACCOUNTING & FINANCE",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Profit & loss, balance sheet and financial activity",color=TextSecondary,fontSize=12.sp)
+  if(offline)Text("OFFLINE · SAVED REPORT · NOT LIVE",color=Color(0xFF80520E),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Text("REPORTING BRANCH",color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   var branchExpanded by remember{mutableStateOf(false)}
   Box{
    OutlinedButton(onClick={branchExpanded=true},modifier=Modifier.fillMaxWidth()){Text(if(branch=="ALL")"All branches — consolidated" else branch)}
@@ -4823,45 +4823,45 @@ private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<Stri
   Button(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"LOADING…" else "APPLY DATE RANGE / REFRESH")}
   Button(onClick={finaliseConfirm=true},enabled=!busy&&!offline&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("FINALISE & SAVE LOCKED REPORT")}
   OutlinedButton(onClick={loadFinalReports()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("REFRESH SAVED FINAL REPORTS")}
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  if(offline&&savedAt>0)Text("Saved: "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFFFFC66D),fontSize=11.sp)
-  if(currencies.length()==0)Text("No financial summary is available for this saved report.",color=Color(0xFF9EABC2),modifier=Modifier.padding(top=12.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(offline&&savedAt>0)Text("Saved: "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFF80520E),fontSize=11.sp)
+  if(currencies.length()==0)Text("No financial summary is available for this saved report.",color=TextSecondary,modifier=Modifier.padding(top=12.dp))
   for(i in 0 until currencies.length()){
    val g=currencies.optJSONObject(i)?:continue;val currency=g.optString("currency","USD")
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
     Column(Modifier.padding(14.dp)){
-     Text(currency+" FINANCIAL SUMMARY",color=Color.White,fontWeight=FontWeight.Bold)
+     Text(currency+" FINANCIAL SUMMARY",color=TextPrimary,fontWeight=FontWeight.Bold)
      val labels=listOf("Income" to "income","Expenses" to "expenses","Net Profit / Loss" to "netProfit","Cash & Bank Movement" to "cashMovement","Assets" to "assets","Liabilities" to "liabilities","Equity incl. Current Profit" to "equityIncludingCurrentProfit")
-     labels.forEach{(label,key)->Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(label,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(currency+" "+String.format(java.util.Locale.US,"%,.2f",g.optDouble(key)),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold)}}
+     labels.forEach{(label,key)->Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(label,color=TextSecondary,fontSize=12.sp);Text(currency+" "+String.format(java.util.Locale.US,"%,.2f",g.optDouble(key)),color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.SemiBold)}}
      val lines=g.optJSONArray("lines")?:org.json.JSONArray()
-     if(lines.length()>0){Divider(color=Color(0xFF344054),modifier=Modifier.padding(vertical=8.dp));Text("ACCOUNT BALANCES",color=Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold)}
-     for(j in 0 until lines.length()){val line=lines.optJSONObject(j)?:continue;Row(Modifier.fillMaxWidth().padding(vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(line.optString("code")+" · "+line.optString("name"),color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.weight(1f));Text(String.format(java.util.Locale.US,"%,.2f",line.optDouble("balance")),color=Color.White,fontSize=11.sp)}}
+     if(lines.length()>0){Divider(color=Color(0xFF344054),modifier=Modifier.padding(vertical=8.dp));Text("ACCOUNT BALANCES",color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+     for(j in 0 until lines.length()){val line=lines.optJSONObject(j)?:continue;Row(Modifier.fillMaxWidth().padding(vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(line.optString("code")+" · "+line.optString("name"),color=TextSecondary,fontSize=11.sp,modifier=Modifier.weight(1f));Text(String.format(java.util.Locale.US,"%,.2f",line.optDouble("balance")),color=TextPrimary,fontSize=11.sp)}}
     }
    }
   }
-  Text("DETAILED FINANCIAL ACTIVITY · "+details.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  Text("DETAILED FINANCIAL ACTIVITY · "+details.size,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
   details.take(200).forEach{d->
-   Surface(color=Card,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)){
     Column(Modifier.padding(10.dp)){
-     Text(d.optString("date")+" · "+d.optString("entryNo"),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
-     Text(d.optString("description"),color=Color(0xFFB8C2D4),fontSize=11.sp)
-     Text(d.optString("branch")+" · "+d.optString("currency")+" · "+d.optString("accountCode")+" "+d.optString("accountName"),color=Color(0xFF9EABC2),fontSize=10.sp)
-     Text(d.optString("type")+" · "+d.optString("memo")+" · "+d.optString("amount"),color=Color(0xFFB8C2D4),fontSize=10.sp)
+     Text(d.optString("date")+" · "+d.optString("entryNo"),color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+     Text(d.optString("description"),color=TextSecondary,fontSize=11.sp)
+     Text(d.optString("branch")+" · "+d.optString("currency")+" · "+d.optString("accountCode")+" "+d.optString("accountName"),color=TextSecondary,fontSize=10.sp)
+     Text(d.optString("type")+" · "+d.optString("memo")+" · "+d.optString("amount"),color=TextSecondary,fontSize=10.sp)
     }
    }
   }
-  if(details.size>200)Text("Showing first 200 detail rows.",color=Color(0xFF9EABC2),fontSize=10.sp)
-  Text("SAVED FINAL FINANCIAL REPORTS · "+finalReports.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=20.dp))
-  Text("Finalising creates a locked server snapshot. Deleting a saved snapshot does not delete accounting journals.",color=Color(0xFF9EABC2),fontSize=11.sp)
+  if(details.size>200)Text("Showing first 200 detail rows.",color=TextSecondary,fontSize=10.sp)
+  Text("SAVED FINAL FINANCIAL REPORTS · "+finalReports.size,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=20.dp))
+  Text("Finalising creates a locked server snapshot. Deleting a saved snapshot does not delete accounting journals.",color=TextSecondary,fontSize=11.sp)
   finalReports.forEach{saved->
-   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
     Column(Modifier.padding(10.dp)){
-     Text(saved.optString("report_ref"),color=Color.White,fontWeight=FontWeight.Bold)
-     Text((if(saved.optString("branch")=="ALL")"All branches — consolidated" else saved.optString("branch"))+" · "+saved.optString("date_from")+" to "+saved.optString("date_to"),color=Color(0xFFB8C2D4),fontSize=11.sp)
-     Text("Finalised by "+saved.optString("created_by_name")+" · "+saved.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     Text(saved.optString("report_ref"),color=TextPrimary,fontWeight=FontWeight.Bold)
+     Text((if(saved.optString("branch")=="ALL")"All branches — consolidated" else saved.optString("branch"))+" · "+saved.optString("date_from")+" to "+saved.optString("date_to"),color=TextSecondary,fontSize=11.sp)
+     Text("Finalised by "+saved.optString("created_by_name")+" · "+saved.optString("created_at"),color=TextSecondary,fontSize=10.sp)
      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
       OutlinedButton(onClick={exportFinalReport(saved.optString("id"),saved.optString("report_ref"))},enabled=!busy&&hasValidatedNetwork(context)){Text(if(busy)"PLEASE WAIT…" else "DOWNLOAD PDF")}
-      TextButton(onClick={deleteFinalTarget=saved.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+      TextButton(onClick={deleteFinalTarget=saved.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFB42318))}
      }
     }
    }
@@ -4974,22 +4974,22 @@ private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()
   }
  }
  LaunchedEffect(Unit){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("POS & Catalogue",onBack)
-  Text("CATALOGUE MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator only · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("CATALOGUE MANAGEMENT",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · "+branch,color=TextSecondary,fontSize=12.sp)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=10.dp)){
    Button(onClick={openAdd()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("+ STOCK / SERVICE")}
    OutlinedButton(onClick={refresh()},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
   }
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(bottom=8.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(bottom=8.dp))
   items.forEach{item->
    val id=item.optString("id");val inactive=item.optBoolean("active",true).not();val internal=item.optBoolean("internalUse")||!item.optBoolean("saleable",true)
    val used=sales.any{sale->val lines=sale.optJSONArray("lines")?:sale.optJSONArray("items")?:org.json.JSONArray();(0 until lines.length()).any{idx->val line=lines.optJSONObject(idx);line!=null&&(line.optString("itemId")==id||line.optString("id")==id||line.optString("name").equals(item.optString("name"),true))}}||orders.any{it.optString("itemId")==id}
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
     Column(Modifier.padding(12.dp)){
-     Text(item.optString("name"),color=Color.White,fontWeight=FontWeight.Bold)
-     Text(item.optString("type")+" · "+item.optString("uom")+" · USD "+String.format(java.util.Locale.US,"%.2f",item.optDouble("price"))+" · "+if(internal)"Internal use" else "Saleable",color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(item.optString("name"),color=TextPrimary,fontWeight=FontWeight.Bold)
+     Text(item.optString("type")+" · "+item.optString("uom")+" · USD "+String.format(java.util.Locale.US,"%.2f",item.optDouble("price"))+" · "+if(internal)"Internal use" else "Saleable",color=TextSecondary,fontSize=11.sp)
      Text((if(inactive)"INACTIVE" else "ACTIVE")+" · Stock "+item.optDouble("stock")+" · Minimum "+item.optDouble("minStock",5.0)+" · Maximum "+item.optDouble("maxStock")+" · Reorder "+item.optDouble("reorderQty",5.0),color=if(inactive)Color(0xFFFF9B9B) else Color(0xFFB8C2D4),fontSize=11.sp)
      Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
       OutlinedButton(onClick={openEdit(item)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("EDIT")}
@@ -4997,9 +4997,9 @@ private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()
        val arr=live.optJSONArray("items")?:org.json.JSONArray()
        for(i in 0 until arr.length()){val row=arr.optJSONObject(i);if(row?.optString("id")==id)row.put("active",inactive)}
       }},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text(if(inactive)"ACTIVATE" else "DEACTIVATE")}
-      TextButton(onClick={deleteTarget=item},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+      TextButton(onClick={deleteTarget=item},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFB42318))}
      }
-     if(used||item.optDouble("stock")>0)Text("Historical sales / orders or current stock exist. Deletion removes only the catalogue profile; historical records and stock balances remain in their original records.",color=Color(0xFFFFD180),fontSize=10.sp)
+     if(used||item.optDouble("stock")>0)Text("Historical sales / orders or current stock exist. Deletion removes only the catalogue profile; historical records and stock balances remain in their original records.",color=Color(0xFF80520E),fontSize=10.sp)
     }
    }
   }
@@ -5009,11 +5009,11 @@ private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()
    Column(Modifier.verticalScroll(rememberScrollState())){
     OutlinedTextField(value=name,onValueChange={name=it},label={Text("Item name")},enabled=!busy)
     OutlinedTextField(value=description,onValueChange={description=it},label={Text("Description")},enabled=!busy)
-    Text("TYPE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Text("TYPE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=TextSecondary)
     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("STOCK","SERVICE").forEach{v->FilterChip(selected=type==v,onClick={type=v},enabled=!busy,label={Text(v)})}}
-    Text("UNIT OF MEASURE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Text("UNIT OF MEASURE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=TextSecondary)
     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("each","kgs","pair","service").forEach{v->FilterChip(selected=uom==v,onClick={uom=v},enabled=!busy,label={Text(v,fontSize=10.sp)})}}
-    Text("CLASSIFICATION",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Text("CLASSIFICATION",fontSize=10.sp,fontWeight=FontWeight.Bold,color=TextSecondary)
     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("SALEABLE","INTERNAL").forEach{v->FilterChip(selected=itemClass==v,onClick={itemClass=v},enabled=!busy,label={Text(v)})}}
     OutlinedTextField(value=price,onValueChange={price=it},label={Text("Selling price (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
     OutlinedTextField(value=stock,onValueChange={stock=it},label={Text("Opening / current quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
@@ -5100,10 +5100,10 @@ private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBa
   }
  }
  LaunchedEffect(Unit){load()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Administrator dashboard",onBack)
-  Text("BRANCH MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator only · Existing branch history is protected.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("BRANCH MANAGEMENT",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · Existing branch history is protected.",color=TextSecondary,fontSize=12.sp)
   OutlinedTextField(value=name,onValueChange={name=it},label={Text("New branch name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
   Button(onClick={
    val clean=name.trim().replace(Regex("\\s+")," ")
@@ -5122,13 +5122,13 @@ private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBa
    }
   },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"SAVING…" else "ADD BRANCH")}
   OutlinedButton(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH BRANCH REGISTER")}
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  Text("EXISTING BRANCHES · "+currentBranches.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("EXISTING BRANCHES · "+currentBranches.size,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
   currentBranches.forEach{b->
    val used=hasLinkedRecords(b)
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
     Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-     Column(Modifier.weight(1f)){Text(b,color=Color.White,fontWeight=FontWeight.SemiBold);Text(if(used)"Has linked records — protected" else "No linked sales, orders, vouchers or assets",color=Color(0xFF9EABC2),fontSize=10.sp)}
+     Column(Modifier.weight(1f)){Text(b,color=TextPrimary,fontWeight=FontWeight.SemiBold);Text(if(used)"Has linked records — protected" else "No linked sales, orders, vouchers or assets",color=TextSecondary,fontSize=10.sp)}
      OutlinedButton(onClick={deleteTarget=b},enabled=!busy&&!used&&currentBranches.size>1&&hasValidatedNetwork(context)){Text("DELETE")}
     }
    }
@@ -5195,11 +5195,11 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
   catch(e:Exception){message=e.message?:"Could not save the asset. Refresh to check its status."}finally{busy=false}}
  }
  LaunchedEffect(Unit){refresh()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Administrator dashboard",onBack)
-  Text("FIXED ASSETS & DEPRECIATION",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Company asset register · Straight-line and reducing-balance depreciation",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text(if(editingAssetId==null)"ADD FIXED ASSET" else "EDIT FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("FIXED ASSETS & DEPRECIATION",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Company asset register · Straight-line and reducing-balance depreciation",color=TextSecondary,fontSize=12.sp)
+  Text(if(editingAssetId==null)"ADD FIXED ASSET" else "EDIT FIXED ASSET",color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   OutlinedTextField(value=name,onValueChange={name=it},label={Text("Asset name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
   OutlinedTextField(value=cost,onValueChange={cost=it},label={Text("Cost (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){
@@ -5224,23 +5224,23 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
    },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(editingAssetId==null)"SAVE ASSET" else "SAVE CHANGES")}
    if(editingAssetId!=null)TextButton(onClick={editingAssetId=null;name="";cost="";method="STRAIGHT_LINE"},enabled=!busy){Text("CANCEL EDIT")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-   Text("REGISTER · "+assets.size,color=Color.White,fontWeight=FontWeight.Bold)
+   Text("REGISTER · "+assets.size,color=TextPrimary,fontWeight=FontWeight.Bold)
    TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
   }
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   assets.forEach{a->
    val assetCost=a.optDouble("cost");val residual=a.optDouble("residual");val rate=a.optDouble("rate",20.0)/100.0
    val years=(java.time.LocalDate.now().year-a.optInt("acquiredYear",java.time.LocalDate.now().year)).coerceAtLeast(0)
    val depreciation=if(a.optString("method")=="STRAIGHT_LINE")minOf(assetCost-residual,(assetCost-residual)*rate*years) else minOf(assetCost-residual,assetCost*(1.0-Math.pow(1.0-rate,years.toDouble())))
    val nbv=maxOf(residual,assetCost-depreciation)
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
     Column(Modifier.padding(12.dp)){
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(a.optString("name"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("NBV $"+String.format(java.util.Locale.US,"%.2f",nbv),color=Accent,fontWeight=FontWeight.Bold)}
-     Text(a.optString("method")+" · "+a.optDouble("rate",20.0)+"% · Cost $"+String.format(java.util.Locale.US,"%.2f",assetCost),color=Color(0xFFB8C2D4),fontSize=11.sp)
-     Text("Accumulated depreciation: $"+String.format(java.util.Locale.US,"%.2f",depreciation)+" · Residual: $"+String.format(java.util.Locale.US,"%.2f",residual),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(a.optString("name"),color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("NBV $"+String.format(java.util.Locale.US,"%.2f",nbv),color=Accent,fontWeight=FontWeight.Bold)}
+     Text(a.optString("method")+" · "+a.optDouble("rate",20.0)+"% · Cost $"+String.format(java.util.Locale.US,"%.2f",assetCost),color=TextSecondary,fontSize=11.sp)
+     Text("Accumulated depreciation: $"+String.format(java.util.Locale.US,"%.2f",depreciation)+" · Residual: $"+String.format(java.util.Locale.US,"%.2f",residual),color=TextSecondary,fontSize=11.sp)
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        TextButton(onClick={editingAssetId=a.optString("id");name=a.optString("name");cost=a.optDouble("cost").toString();method=a.optString("method","STRAIGHT_LINE");message="Editing "+a.optString("name")},enabled=!busy&&hasValidatedNetwork(context)){Text("EDIT ASSET")}
-       TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE ASSET",color=Color(0xFFFF8A80))}
+       TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE ASSET",color=Color(0xFFB42318))}
       }
     }
    }
@@ -5268,20 +5268,20 @@ private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf(if(!hasValidatedNetwork(context)) "OFFLINE: rate changes require a live server connection." else "")}
  val scope=rememberCoroutineScope()
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
   NativeBackButton("Administrator dashboard",onBack)
-  Text("CURRENCY & EXCHANGE RATE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Active branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=13.sp)
+  Text("CURRENCY & EXCHANGE RATE",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Active branch: "+snapshot.branch,color=TextSecondary,fontSize=13.sp)
   if(!hasValidatedNetwork(context)) {
    val savedAt=readPosSnapshotSavedAt(context,snapshot.branch)
-   Text(if(savedAt>0L) "OFFLINE · SAVED RATE FROM "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · RATE NOT VERIFIED",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+   Text(if(savedAt>0L) "OFFLINE · SAVED RATE FROM "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · RATE NOT VERIFIED",color=Color(0xFF80520E),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
   }
   Spacer(Modifier.height(18.dp))
-  Text("Current ZiG per USD rate",color=Color(0xFFB8C2D4),fontSize=13.sp)
-  Text(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "Not available",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+  Text("Current ZiG per USD rate",color=TextSecondary,fontSize=13.sp)
+  Text(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "Not available",color=TextPrimary,fontSize=25.sp,fontWeight=FontWeight.Bold)
   Spacer(Modifier.height(16.dp))
   OutlinedTextField(value=value,onValueChange={value=it;message=""},label={Text("New rate (ZiG for 1 USD)")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
-  Text("Allowed range: 0.01 to 100,000,000. Changes are saved by the production server and apply to POS currency calculations.",color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
+  Text("Allowed range: 0.01 to 100,000,000. Changes are saved by the production server and apply to POS currency calculations.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
   Button(onClick={
    val rate=value.trim().toDoubleOrNull()
    if(rate==null || !rate.isFinite() || rate !in 0.01..100000000.0){message="Enter a valid rate between 0.01 and 100,000,000."}
@@ -5294,7 +5294,7 @@ private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()
     finally{busy=false}
    }
   },enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=18.dp)){Text(if(busy)"SAVING…" else "SAVE EXCHANGE RATE")}
-  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
+  if(message.isNotBlank()) Text(message,color=TextSecondary,fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
  }
 }
 
@@ -5314,20 +5314,20 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
  var busy by remember{mutableStateOf(false)}
  var calibration by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Workspace",onBack)
-  Text("RECEIPT & PRINTER SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("These settings apply to receipts for "+snapshot.branch+".",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("RECEIPT & PRINTER SETTINGS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("These settings apply to receipts for "+snapshot.branch+".",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
    Column(Modifier.weight(1f)) {
-    Text("AUTO-PRINT RECEIPTS",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
-    Text("Automatically send each new receipt to the connected Bluetooth/USB printer.",color=Color(0xFF9EABC2),fontSize=11.sp)
+    Text("AUTO-PRINT RECEIPTS",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=12.sp)
+    Text("Automatically send each new receipt to the connected Bluetooth/USB printer.",color=TextSecondary,fontSize=11.sp)
    }
    Switch(checked=autoPrint,onCheckedChange={enabled->autoPrint=enabled;saveAutoPrintEnabled(context,user.id,enabled)})
   }
   if(user.role=="admin") {
-   Text("RECEIPT BUSINESS INFORMATION",color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
-   Text("This information is printed at the top or bottom of receipts for "+snapshot.branch+".",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(bottom=8.dp))
+   Text("RECEIPT BUSINESS INFORMATION",color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
+   Text("This information is printed at the top or bottom of receipts for "+snapshot.branch+".",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(bottom=8.dp))
    OutlinedTextField(value=businessName,onValueChange={businessName=it},label={Text("Business / receipt name")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
    OutlinedTextField(value=businessAddress,onValueChange={businessAddress=it},label={Text("Business address")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
    OutlinedTextField(value=businessPhone,onValueChange={businessPhone=it},label={Text("Telephone")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
@@ -5357,7 +5357,7 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
      finally{busy=false}
     }
    },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"SAVING…" else "SAVE RECEIPT INFORMATION")}
-   Text("RECEIPT PAPER WIDTH · "+(if(paperWidth=="A4")"A4" else paperWidth+"mm"),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   Text("RECEIPT PAPER WIDTH · "+(if(paperWidth=="A4")"A4" else paperWidth+"mm"),color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
     listOf("58","80","110","A4").forEach { width ->
      FilterChip(selected=paperWidth==width,onClick={
@@ -5385,9 +5385,9 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
     }
    }
    OutlinedButton(onClick={calibration=true},enabled=!busy&&NativePrinterSession.connectedName()!=null,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text("PRINT CALIBRATION RECEIPT")}
-   Text("Prints a sample receipt using the selected paper width. It does not create a sale or change any balance.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
+   Text("Prints a sample receipt using the selected paper width. It does not create a sale or change any balance.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
   }
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C8FF),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
  }
  if(calibration) AlertDialog(onDismissRequest={calibration=false},title={Text("Printer calibration test")},text={Text("Print one sample receipt using "+(if(paperWidth=="A4")"A4" else paperWidth+"mm")+" paper? No sale or financial record will be created.")},confirmButton={TextButton(onClick={
   calibration=false
@@ -5524,7 +5524,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
 
 @Composable
 private fun StatusScreen(message:String) {
- Box(Modifier.fillMaxSize().background(Ink)) {
+ Box(Modifier.fillMaxSize().background(LightPage)) {
   Image(
    painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),
    contentDescription="Wimbrooke Investments logo",
@@ -5538,7 +5538,7 @@ private fun StatusScreen(message:String) {
   ) {
    CircularProgressIndicator(color=Accent,modifier=Modifier.size(18.dp),strokeWidth=2.dp)
    Spacer(Modifier.width(10.dp))
-   Text(message,color=Color(0xFF9EABC2))
+   Text(message,color=TextSecondary)
   }
  }
 }
@@ -5839,25 +5839,25 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
   else try { java.time.YearMonth.parse(period).let{ym->e.optString("period").equals(ym.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+ym.year,true)} } catch(_:Exception){false}
  }
  val totalNet=visible.sumOf{e->e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   NativeBackButton("Administrator dashboard",onBack)
-  Text("PAYROLL",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator-only · Edit and save official branch payroll",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+  Text("PAYROLL",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only · Edit and save official branch payroll",color=TextSecondary,fontSize=12.sp)
+  Text("BRANCH",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}}
   OutlinedTextField(value=period,onValueChange={period=it},label={Text("Pay period (YYYY-MM)")},singleLine=true,modifier=Modifier.fillMaxWidth())
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "REFRESH PAYROLL")}
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Text(if(hasValidatedNetwork(context))"ONLINE MODE" else "OFFLINE MODE · LOCAL SAVED DATA",color=if(hasValidatedNetwork(context))Color(0xFF8BE0B2) else Color(0xFFFFC978),fontWeight=FontWeight.Bold)
-  Text("Pending sync: "+pendingCount+" · Changes are not official until server confirmation.",color=Color(0xFFFFC978),fontSize=12.sp)
+  Text("Pending sync: "+pendingCount+" · Changes are not official until server confirmation.",color=Color(0xFF80520E),fontSize=12.sp)
   if(pendingCount>0) OutlinedButton(onClick={syncPending()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CHECK & SYNC PENDING PAYROLL")}
-  Text("MONTHLY OVERVIEW",color=Color.White,fontWeight=FontWeight.Bold)
-  Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=Color(0xFFB8C2D4),fontSize=12.sp)
+  Text("MONTHLY OVERVIEW",color=TextPrimary,fontWeight=FontWeight.Bold)
+  Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=TextSecondary,fontSize=12.sp)
 
   val pendingRows=readPayrollPending(context,branch)
   if(pendingRows.length()>0){
-   Text("OFFLINE EDITS · REVIEW",color=Color(0xFFFFC978),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
-   Text("These records are still on this device. A conflict means the server record changed after the offline edit was made. Nothing here is treated as official payroll.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+   Text("OFFLINE EDITS · REVIEW",color=Color(0xFF80520E),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   Text("These records are still on this device. A conflict means the server record changed after the offline edit was made. Nothing here is treated as official payroll.",color=TextSecondary,fontSize=11.sp)
    for(pendingIndex in 0 until pendingRows.length()){
     val draft=pendingRows.optJSONObject(pendingIndex)?:continue
     val proposed=draft.optJSONObject("proposed")?:JSONObject()
@@ -5866,21 +5866,21 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
     val stateLabel=draft.optString("status","PENDING_SYNC")
     Column(Modifier.fillMaxWidth().padding(vertical=7.dp)){
      Text(displayName+" · "+stateLabel.replace("_"," "),color=if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Color(0xFFFFC978) else Color.White,fontWeight=FontWeight.SemiBold)
-     Text("Employee no. "+proposed.optString("empNo")+" · Period "+proposed.optString("payPeriod"),color=Color(0xFFB8C2D4),fontSize=11.sp)
-     Text("Basic: "+proposed.optString("basicSalary")+" · PAYE: "+proposed.optString("paye")+" · NSSA: "+proposed.optString("nssa"),color=Color(0xFFB8C2D4),fontSize=11.sp)
-     if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Text(draft.optString("conflictReason",draft.optString("lastError","Needs administrator review.")),color=Color(0xFFFFC978),fontSize=11.sp)
-     Text("Saved locally; not server-confirmed.",color=Color(0xFF9EABC2),fontSize=10.sp)
+     Text("Employee no. "+proposed.optString("empNo")+" · Period "+proposed.optString("payPeriod"),color=TextSecondary,fontSize=11.sp)
+     Text("Basic: "+proposed.optString("basicSalary")+" · PAYE: "+proposed.optString("paye")+" · NSSA: "+proposed.optString("nssa"),color=TextSecondary,fontSize=11.sp)
+     if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Text(draft.optString("conflictReason",draft.optString("lastError","Needs administrator review.")),color=Color(0xFF80520E),fontSize=11.sp)
+     Text("Saved locally; not server-confirmed.",color=TextSecondary,fontSize=10.sp)
     }
     Divider(color=Color(0xFF334155))
    }
   }
-  Text("EMPLOYEES",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("EMPLOYEES",color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   visible.forEach{e->
    val net=e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")
    Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){
-    Text(e.optString("fullName",e.optString("name","Employee")),color=Color.White,fontWeight=FontWeight.SemiBold)
-    Text(e.optString("empNo")+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
-    Text("Net "+String.format(java.util.Locale.US,"%.2f",net)+" · Leave remaining "+(e.optDouble("leaveAccrued")-e.optDouble("leaveTaken"))+" days",color=Color(0xFFB8C2D4),fontSize=12.sp)
+    Text(e.optString("fullName",e.optString("name","Employee")),color=TextPrimary,fontWeight=FontWeight.SemiBold)
+    Text(e.optString("empNo")+" · "+e.optString("position")+" · "+e.optString("period"),color=TextSecondary,fontSize=11.sp)
+    Text("Net "+String.format(java.util.Locale.US,"%.2f",net)+" · Leave remaining "+(e.optDouble("leaveAccrued")-e.optDouble("leaveTaken"))+" days",color=TextSecondary,fontSize=12.sp)
     OutlinedButton(onClick={loadEditor(e)},enabled=!busy){Text(if(selectedId==e.optString("id"))"EDITING" else "EDIT PAYROLL")}
     OutlinedButton(onClick={payslipEmployee=JSONObject(e.toString());payslipLauncher.launch("Payslip_"+e.optString("empNo","employee")+"_"+period+".pdf")},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SAVE PAYSLIP PDF")}
    }
@@ -5888,7 +5888,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
   }
   val editing=employees.firstOrNull{it.optString("id")==selectedId}
   if(editing!=null){
-   Text("EDIT EMPLOYEE & PAYROLL",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   Text("EDIT EMPLOYEE & PAYROLL",color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
    PayrollEditField("Employee number",empNo){empNo=it};PayrollEditField("Position",position){position=it};PayrollEditField("Phone",phone){phone=it};PayrollEditField("Email",email){email=it}
    PayrollEditField("Basic salary",basic){basic=it};PayrollEditField("Overtime 1.5x hours",ot15){ot15=it};PayrollEditField("Overtime 2x hours",ot20){ot20=it}
    PayrollEditField("Bonus",bonus){bonus=it};PayrollEditField("Allowance / cash-in",allowance){allowance=it}
@@ -5897,7 +5897,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
    Button(onClick={save()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(hasValidatedNetwork(context))"SAVE PAYROLL CHANGES" else "SAVE OFFLINE DRAFT")}
    TextButton(onClick={selectedId=null}){Text("CANCEL")}
   }
-  Text("Saving requires internet. The server checks the latest branch revision to prevent overwriting another device's changes. Calculated pay is not payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
+  Text("Saving requires internet. The server checks the latest branch revision to prevent overwriting another device's changes. Calculated pay is not payment confirmation.",color=Color(0xFF80520E),fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
  }
 }
 
@@ -5968,26 +5968,26 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
   refresh()
   if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user)
  }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
   NativeBackButton("Back",onBack)
-  Text("PAYMENT VERIFICATION",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-  Text(if(user.role=="manager") "Assigned branch: "+user.branch else "All branches · Administrator review",color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("Check the payment proof and enter its transaction reference before confirming. Only the selected payment leg is verified.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(top=8.dp,bottom=12.dp))
+  Text("PAYMENT VERIFICATION",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text(if(user.role=="manager") "Assigned branch: "+user.branch else "All branches · Administrator review",color=TextSecondary,fontSize=12.sp)
+  Text("Check the payment proof and enter its transaction reference before confirming. Only the selected payment leg is verified.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=8.dp,bottom=12.dp))
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Text(rows.size.toString()+" pending receipt(s)",color=Color.White,fontWeight=FontWeight.SemiBold)
+   Text(rows.size.toString()+" pending receipt(s)",color=TextPrimary,fontWeight=FontWeight.SemiBold)
    TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
   }
   if(message.isNotBlank()) Text(message,color=if(message.contains("successfully"))Color(0xFF8ED6A5) else Color(0xFFFFC66D),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   rows.forEach { sale ->
    val id=sale.optString("id")
-   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(14.dp)) {
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-      Text(id,color=Color.White,fontWeight=FontWeight.Bold)
-      Text("PENDING",color=Color(0xFFFFC66D),fontSize=10.sp,fontWeight=FontWeight.Bold)
+      Text(id,color=TextPrimary,fontWeight=FontWeight.Bold)
+      Text("PENDING",color=Color(0xFF80520E),fontSize=10.sp,fontWeight=FontWeight.Bold)
      }
-     Text(sale.optString("branch")+" · "+sale.optString("customer","Walk-in Customer"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-     Text("Cashier: "+sale.optString("cashierName")+" · "+sale.optString("date"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(sale.optString("branch")+" · "+sale.optString("customer","Walk-in Customer"),color=TextSecondary,fontSize=12.sp)
+     Text("Cashier: "+sale.optString("cashierName")+" · "+sale.optString("date"),color=TextSecondary,fontSize=11.sp)
      val payments=sale.optJSONArray("payments")?:org.json.JSONArray()
      (0 until payments.length()).forEach { n ->
       val leg=payments.optJSONObject(n)?:return@forEach
@@ -5995,9 +5995,9 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
       val mode=leg.optString("mode")
       val amount=leg.optDouble("amount",0.0)
       Column(Modifier.fillMaxWidth().padding(top=10.dp)) {
-       Text(mode+" · "+sale.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",amount),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+       Text(mode+" · "+sale.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",amount),color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
        val queuedItem=queued.firstOrNull{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}
-       if(queuedItem!=null)Text("QUEUED OFFLINE · NOT VERIFIED",color=Color(0xFFFFC66D),fontSize=10.sp,fontWeight=FontWeight.Bold)
+       if(queuedItem!=null)Text("QUEUED OFFLINE · NOT VERIFIED",color=Color(0xFF80520E),fontSize=10.sp,fontWeight=FontWeight.Bold)
        OutlinedTextField(value=references[key(id,index)].orEmpty().ifBlank{queuedItem?.optString("reference").orEmpty()},onValueChange={v->references=references+(key(id,index) to v)},label={Text("Transaction reference")},singleLine=true,modifier=Modifier.fillMaxWidth())
        Button(onClick={confirming=id to index},enabled=busyKey.isBlank()&&(references[key(id,index)].orEmpty().ifBlank{queuedItem?.optString("reference").orEmpty()}).trim().length>=3,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
         Text(if(busyKey==key(id,index))"VERIFYING…" else if(queuedItem!=null)"UPDATE / SUBMIT QUEUED REFERENCE" else "VERIFY THIS PAYMENT")
@@ -6007,7 +6007,7 @@ private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:(
     }
    }
   }
-  if(rows.isEmpty()&&!loading) Text("No pending electronic payments.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  if(rows.isEmpty()&&!loading) Text("No pending electronic payments.",color=TextSecondary,modifier=Modifier.padding(12.dp))
  }
  val pending=confirming
  if(pending!=null) {
@@ -6077,17 +6077,17 @@ private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBa
   }catch(e:Exception){message=e.message?:"Could not save document settings."}finally{busy=false}}
  }
  LaunchedEffect(branch){load()}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Administrator dashboard",onBack)
-  Text("BRANCH DOCUMENT SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Administrator only · These details appear on official business documents.",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  Text("SELECT BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Text("BRANCH DOCUMENT SETTINGS",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · These details appear on official business documents.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("SELECT BRANCH",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
   branches.forEach{b->FilterChip(selected=branch==b,onClick={branch=b},label={Text(b)},modifier=Modifier.padding(end=5.dp))}
   fields.forEach{(key,label)->
    val value=if(key in fields.take(3).map{it.first}) settings[key].orEmpty() else bank[key].orEmpty()
    OutlinedTextField(value=value,onValueChange={v->if(key in fields.take(3).map{it.first})settings=settings+(key to v) else bank=bank+(key to v)},label={Text(label)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=if(key=="address")2 else 1)
   }
-  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(message.isNotBlank())Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
   Button(onClick={save()},enabled=!busy&&branch.isNotBlank()&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
   OutlinedButton(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("RELOAD FROM SERVER")}
  }
@@ -6154,29 +6154,29 @@ private fun NativeSupplierPaymentRequestScreen(user:StaffUser,token:String,onBac
   if(draft.optString("status")=="CHECK_REQUIRED"){message="Check the official payment-authorisation queue first. This request may already have reached the server.";return}
   sendRequest(draft,draft.optString("localId"))
  }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Cashier workspace",onBack)
-  Text("SUPPLIER PAYMENT REQUEST",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
-  Text("Submit a request for management approval. Cashiers cannot authorise or pay their own requests.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Text("SUPPLIER PAYMENT REQUEST",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=12.sp)
+  Text("Submit a request for management approval. Cashiers cannot authorise or pay their own requests.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
   OutlinedTextField(value=payee,onValueChange={payee=it},label={Text("Supplier / payee")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
   OutlinedTextField(value=reference,onValueChange={reference=it},label={Text("Purchase order / reference (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy)
   OutlinedTextField(value=amount,onValueChange={amount=it},label={Text("Amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){listOf("USD","ZWG").forEach{FilterChip(selected=currency==it,onClick={currency=it},enabled=!busy,label={Text(it)})}}
-  Text("PAYMENT METHOD",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
+  Text("PAYMENT METHOD",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("CASH","BANK / SWIPE","ECOCASH").forEach{FilterChip(selected=mode==it,onClick={mode=it},enabled=!busy,label={Text(it,fontSize=10.sp)})}}
   OutlinedTextField(value=note,onValueChange={note=it},label={Text("Reason / note (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=2,enabled=!busy)
-  Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Text(message,color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
   Button(onClick={submit()},enabled=!busy&&payee.isNotBlank()&&amount.toDoubleOrNull()?.let{it.isFinite()&&it>0}==true,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else if(!hasValidatedNetwork(context))"SAVE REQUEST OFFLINE" else "SUBMIT FOR AUTHORISATION")}
   if(drafts.isNotEmpty()){
-   Text("SAVED REQUEST DRAFTS · "+drafts.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
-   Text("Local drafts are not official vouchers. Requests marked CHECK REQUIRED must be checked in the official queue before any retry.",color=Color(0xFFFFD180),fontSize=11.sp,modifier=Modifier.padding(vertical=6.dp))
+   Text("SAVED REQUEST DRAFTS · "+drafts.size,color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+   Text("Local drafts are not official vouchers. Requests marked CHECK REQUIRED must be checked in the official queue before any retry.",color=Color(0xFF80520E),fontSize=11.sp,modifier=Modifier.padding(vertical=6.dp))
    drafts.forEach{draft->
-    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+    Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
      Column(Modifier.padding(12.dp)){
-      Text(draft.optString("payee"),color=Color.White,fontWeight=FontWeight.Bold)
-      Text(draft.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",draft.optDouble("amount"))+" · "+draft.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-      Text(draft.optString("branch")+" · "+draft.optString("createdAt")+" · "+draft.optString("status"),color=Color(0xFFFFD180),fontSize=10.sp)
+      Text(draft.optString("payee"),color=TextPrimary,fontWeight=FontWeight.Bold)
+      Text(draft.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",draft.optDouble("amount"))+" · "+draft.optString("mode"),color=TextSecondary,fontSize=12.sp)
+      Text(draft.optString("branch")+" · "+draft.optString("createdAt")+" · "+draft.optString("status"),color=Color(0xFF80520E),fontSize=10.sp)
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        Button(onClick={submitSaved(draft)},enabled=!busy&&hasValidatedNetwork(context)&&draft.optString("status")!="CHECK_REQUIRED",modifier=Modifier.weight(1f)){Text("SUBMIT SAVED REQUEST")}
        TextButton(onClick={drafts=drafts.filterNot{it.optString("localId")==draft.optString("localId")};saveDrafts(drafts);message="Local draft removed. No server record was changed."},enabled=!busy){Text("DELETE")}
