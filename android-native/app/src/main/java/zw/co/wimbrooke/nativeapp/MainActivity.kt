@@ -5442,69 +5442,103 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
- Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=20.dp)) {
-  BoxWithConstraints(Modifier.fillMaxWidth()) {
-   if(maxWidth < 420.dp) {
-    Column(Modifier.fillMaxWidth()) {
-     Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-     Text(role,color=TextSecondary,fontSize=12.sp)
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
-      FilledTonalButton(onClick={onOpen("Notifications")},contentPadding=PaddingValues(horizontal=12.dp,vertical=7.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢  Notifications",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
-      OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=12.dp,vertical=7.dp),shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=16.dp)) {
+  Surface(color=LightCard,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+     Column(Modifier.weight(1f)) {
+      Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.ExtraBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text(role,color=TextSecondary,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+     }
+     Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+      FilledTonalButton(onClick={onOpen("Notifications")},contentPadding=PaddingValues(horizontal=11.dp,vertical=7.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFEEF4FD),contentColor=Accent),shape=RoundedCornerShape(12.dp)) {
+       Text("♢  Alerts",fontSize=11.sp,fontWeight=FontWeight.Bold)
+      }
+      OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=11.dp,vertical=7.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=TextPrimary)) {
+       Text("Sign out",fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+      }
      }
     }
-   } else {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-     Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=TextSecondary,fontSize=13.sp)}
-     FilledTonalButton(onClick={onOpen("Notifications")},colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢  Notifications",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-     OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+     Box(Modifier.size(36.dp).background(Color(0xFFEEF4FD),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+      Text("♙",color=Accent,fontSize=18.sp,fontWeight=FontWeight.Bold)
+     }
+     Column(Modifier.weight(1f)) {
+      Text(user.fullName.ifBlank{user.username},color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      if(user.branch.isNotBlank()) Text(if(user.role=="admin") "Active branch · "+user.branch else "Assigned branch · "+user.branch,color=TextSecondary,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+     }
+     if(user.role=="admin" && user.branch.isNotBlank()) {
+      Surface(color=Color(0xFFECFDF5),shape=RoundedCornerShape(50),border=BorderStroke(1.dp,Color(0xFFD1FAE5))) {
+       Text("Selected",color=Color(0xFF116341),fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=9.dp,vertical=5.dp))
+      }
+     }
     }
    }
   }
   Spacer(Modifier.height(18.dp))
-  Text(user.fullName.ifBlank{user.username},color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-  if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=12.sp)
-  Spacer(Modifier.height(20.dp))
   if(activeModule==null) {
-   if(user.role=="manager") {
-    Text("MANAGER DASHBOARD",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
-    Text("Branch Operations",color=TextPrimary,fontSize=22.sp,fontWeight=FontWeight.Bold)
-    Text("Manage activity for your assigned branch.",color=TextSecondary,fontSize=13.sp)
-    Spacer(Modifier.height(12.dp))
-    listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").chunked(2).forEach { rowModules ->
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-      rowModules.forEach { module ->
-       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=LightCard,shape=RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-         Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
-          Text(workspaceGlyph(module),color=Accent,fontWeight=FontWeight.Bold,fontSize=19.sp)
-         }
-         Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         
-        }
-       }
+   Text(when(user.role){"admin"->"ADMINISTRATOR DASHBOARD";"manager"->"MANAGER DASHBOARD";"accountant"->"ACCOUNTANT WORKSPACE";else->"WORKSPACE"},color=Accent,fontSize=10.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=1.1.sp)
+   Text(when(user.role){"admin"->"Company operations";"manager"->"Branch operations";"accountant"->"Financial overview";else->"Your workspace"},color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.ExtraBold,modifier=Modifier.padding(top=3.dp))
+   Text(when(user.role){"admin"->"Manage company operations and administration."; "manager"->"Manage activity for your assigned branch."; "accountant"->"Access your authorised accounting tools.";else->"Choose a section to continue."},color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=3.dp,bottom=13.dp))
+   if(user.role=="admin" && user.branch.isNotBlank()) {
+    Surface(color=LightCard,shape=RoundedCornerShape(15.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
+     Row(Modifier.fillMaxWidth().padding(13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)) {
+      Box(Modifier.size(38.dp).background(Color(0xFFECFDF5),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) { Text("⌖",color=Color(0xFF157A50),fontSize=19.sp,fontWeight=FontWeight.Bold) }
+      Column(Modifier.weight(1f)) {
+       Text("ACTIVE BRANCH",color=TextSecondary,fontSize=9.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=1.sp)
+       Text(user.branch,color=TextPrimary,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
       }
-      if(rowModules.size==1) Spacer(Modifier.weight(1f))
+      Text("From sign-in",color=TextSecondary,fontSize=10.sp,fontWeight=FontWeight.Medium)
      }
     }
-   } else {
-    Text(if(user.role=="admin") "ADMINISTRATOR DASHBOARD" else "WORKSPACE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
-    if(user.role=="admin") Text("Manage company operations and administration.",color=TextSecondary,fontSize=13.sp)
-    modules.chunked(2).forEach { rowModules ->
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-      rowModules.forEach { module ->
-       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=LightCard,shape=RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-         Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+   }
+   val cardRows=modules.chunked(2)
+   cardRows.forEach { rowModules ->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+     rowModules.forEach { module ->
+      Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(bottom=10.dp),color=LightCard,shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),shadowElevation=1.dp) {
+       Column(Modifier.fillMaxWidth().heightIn(min=122.dp).padding(13.dp),verticalArrangement=Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.SpaceBetween) {
+         Box(Modifier.size(38.dp).background(Color(0xFFEEF4FD),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
           Text(workspaceGlyph(module),color=Accent,fontWeight=FontWeight.Bold,fontSize=19.sp)
          }
-         Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         
+         if(module=="Payment Verification") {
+          Surface(color=Color(0xFFFFF7E6),shape=RoundedCornerShape(50)) { Text("Review",color=Color(0xFF946200),fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=7.dp,vertical=4.dp)) }
+         }
+        }
+        Column(Modifier.padding(top=13.dp)) {
+         Text(module,color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=12.sp,lineHeight=16.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+         Text(when(module) {
+          "POS & Catalogue","POS & Sales"->"Sales and checkout"
+          "Catalogue Management"->"Products, stock and pricing"
+          "Ledgers & Accounts"->"Journals and balances"
+          "Fixed Assets & Depreciation"->"Asset register and depreciation"
+          "Branch Management"->"Branch administration"
+          "Currency & Exchange Rate"->"USD and ZiG rates"
+          "Quotations & Invoices"->"Quotes and customer billing"
+          "Accounting & Finance","Accountant Dashboard"->"Financial records and reports"
+          "Payment Verification"->"Review payment submissions"
+          "Document Settings","Receipt & Printer Settings"->"Receipts and document setup"
+          "Orders & Vouchers"->"Purchases and vouchers"
+          "Payroll"->"Staff payroll records"
+          "Staff & Activity"->"Users and activity history"
+          "Stock Requests"->"Branch stock requests"
+          "Branch Transfers"->"Transfer requests and history"
+          "Reports & Analytics","Reports"->"Business performance reports"
+          "Customer Database"->"Customer records"
+          "Supplier Database"->"Supplier records"
+          "Bluetooth Devices"->"Printer connections"
+          "Notifications"->"System alerts and updates"
+          "My Sales & History"->"Your sales and receipts"
+          "Supplier Payment Request"->"Supplier payment submissions"
+          "Low Stock"->"Stock alerts"
+          else->"Open section"
+         },color=TextSecondary,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=3.dp))
         }
        }
       }
-      if(rowModules.size==1) Spacer(Modifier.weight(1f))
      }
+     if(rowModules.size==1) Spacer(Modifier.weight(1f))
     }
    }
   } else {
