@@ -1828,7 +1828,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  var sales by remember { mutableStateOf<List<CashierSaleRow>>(emptyList()) }
  var receipt by remember { mutableStateOf<NativeReceipt?>(null) }
  var historyReceiptNumber by remember { mutableStateOf("") }
- var busy by remember { mutableStateOf(false) };var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
+ var refreshing by remember { mutableStateOf(false) };var exporting by remember { mutableStateOf(false) };var loadingReceipt by remember { mutableStateOf(false) };var savingPdf by remember { mutableStateOf(false) };var message by remember { mutableStateOf("Only your own cashier transactions are shown here.") }
  var pendingHistoryReceiptPdf by remember { mutableStateOf<ByteArray?>(null)}
  val historyReceiptPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingHistoryReceiptPdf;pendingHistoryReceiptPdf=null
@@ -1839,10 +1839,10 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
  var appliedFromMillis by remember { mutableStateOf<Long?>(null) };var appliedToMillis by remember { mutableStateOf<Long?>(null) }
  val pdfLauncher= rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
   val bytes=pendingPdf;pendingPdf=null
-  if(uri!=null&&bytes!=null) scope.launch { busy=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{busy=false} }
+  if(uri!=null&&bytes!=null) scope.launch { savingPdf=true;try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="PDF saved successfully." } catch(e:Exception){message=e.message?: "PDF could not be saved."} finally{savingPdf=false} }
  }
- fun refresh() { scope.launch { busy=true;try{val official=loadCashierSales(token);saveCashierSalesCache(context,user,official);sales=combineCashierSales(official,offlineCashierRows(context,user));message="Sales history updated. Provisional offline sales are listed separately."}catch(e:Exception){sales=combineCashierSales(readCashierSalesCache(context,user),offlineCashierRows(context,user));message=(e.message?: "Could not load server sales.")+" Showing cached confirmed sales and saved provisional offline sales."}finally{busy=false} } }
- fun export(period:String,dayMillis:Long?=null) { scope.launch { busy=true;try { val official=try{loadCashierSales(token).also{saveCashierSalesCache(context,user,it)}}catch(_:Exception){readCashierSalesCache(context,user)};val fresh=combineCashierSales(official,offlineCashierRows(context,user));sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
+ fun refresh() { if(refreshing)return;scope.launch { refreshing=true;try{val official=loadCashierSales(token);saveCashierSalesCache(context,user,official);sales=combineCashierSales(official,offlineCashierRows(context,user));message="Sales history updated. Provisional offline sales are listed separately."}catch(e:Exception){sales=combineCashierSales(readCashierSalesCache(context,user),offlineCashierRows(context,user));message=(e.message?: "Could not load server sales.")+" Showing cached confirmed sales and saved provisional offline sales."}finally{refreshing=false} } }
+ fun export(period:String,dayMillis:Long?=null) { if(exporting)return;scope.launch { exporting=true;try { val official=try{loadCashierSales(token).also{saveCashierSalesCache(context,user,it)}}catch(_:Exception){readCashierSalesCache(context,user)};val fresh=combineCashierSales(official,offlineCashierRows(context,user));sales=fresh;val who=user.fullName.ifBlank{user.username};val bytes=withContext(Dispatchers.IO){createCashierTransactionsPdf(fresh,period,who,user.branch,dayMillis)};pendingPdf=bytes;val stamp=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date(dayMillis?:System.currentTimeMillis()));pdfLauncher.launch("Wimbrooke-Cashier-"+period+"-"+stamp+".pdf");message=(if(period=="selected")"Selected-day" else period.replaceFirstChar{it.uppercase()})+" report ready. Choose where to save it." } catch(e:Exception){message=e.message?:"PDF export failed."}finally{busy=false} } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick={if(view=="home")onBack() else {view="home";receipt=null}}){Text(if(view=="home")"‹ BACK TO WORKSPACE" else "‹ BACK TO MY SALES")}
@@ -1852,7 +1852,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    Button(onClick=onNewSale,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Text("＋ NEW SALE")}
    Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("SALES TRANSACTIONS",color=Color.White,fontWeight=FontWeight.Bold);Text("View your recorded sales",color=Color(0xFF9EABC2),fontSize=12.sp);Text(sales.size.toString(),color=Color(0xFFB8C8FF),fontSize=26.sp);Button(onClick={view="transactions"},modifier=Modifier.fillMaxWidth()){Text("OPEN SALES TRANSACTIONS")} } }
    Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) { Column(Modifier.padding(16.dp)) { Text("CASHIER TRANSACTION PDFs",color=Color.White,fontWeight=FontWeight.Bold);Text("Export all your transactions by reporting period",color=Color(0xFF9EABC2),fontSize=12.sp);Button(onClick={view="pdfs"},modifier=Modifier.fillMaxWidth()){Text("OPEN PDF REPORTS")} } }
-   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH")}
+   OutlinedButton(onClick={refresh()},enabled=!refreshing,modifier=Modifier.fillMaxWidth()){Text(if(refreshing)"REFRESHING…" else "REFRESH")}
   } else if(view=="pdfs") {
    Text(sales.size.toString()+" recorded transaction(s) available.",color=Color(0xFFCBD5E1),modifier=Modifier.padding(vertical=12.dp))
    val chosenDay=selectedDayMillis?.let{java.text.SimpleDateFormat("EEEE, dd MMM yyyy",java.util.Locale.getDefault()).format(java.util.Date(it))}
@@ -1862,12 +1862,12 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
      val picked=java.util.Calendar.getInstance().apply{set(java.util.Calendar.DAY_OF_MONTH,1);set(java.util.Calendar.YEAR,year);set(java.util.Calendar.MONTH,month);set(java.util.Calendar.DAY_OF_MONTH,day);set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}
      selectedDayMillis=picked.timeInMillis
     },today.get(java.util.Calendar.YEAR),today.get(java.util.Calendar.MONTH),today.get(java.util.Calendar.DAY_OF_MONTH)).apply{datePicker.maxDate=System.currentTimeMillis()}.show()
-   },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(chosenDay==null)"SELECT A DATE" else "DATE: "+chosenDay)}
-   Button(onClick={selectedDayMillis?.let{export("selected",it)}},enabled=!busy&&selectedDayMillis!=null,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text("SAVE SELECTED-DAY PDF")}
-   listOf("daily" to "DAILY PDF","weekly" to "WEEKLY PDF","monthly" to "MONTHLY PDF","yearly" to "YEARLY PDF").forEach { (period,label) -> Button(onClick={export(period)},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text(label)} }
+   },modifier=Modifier.fillMaxWidth()){Text(if(chosenDay==null)"SELECT A DATE" else "DATE: "+chosenDay)}
+   Button(onClick={selectedDayMillis?.let{export("selected",it)}},enabled=!exporting&&selectedDayMillis!=null,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text("SAVE SELECTED-DAY PDF")}
+   listOf("daily" to "DAILY PDF","weekly" to "WEEKLY PDF","monthly" to "MONTHLY PDF","yearly" to "YEARLY PDF").forEach { (period,label) -> Button(onClick={export(period)},enabled=!exporting,modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Text(if(exporting)"PREPARING REPORT…" else label)} }
    Text("Each report contains only your transactions in that period. Your original sales remain unchanged.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
   } else {
-   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH TRANSACTIONS")}
+   OutlinedButton(onClick={refresh()},enabled=!refreshing,modifier=Modifier.fillMaxWidth()){Text(if(refreshing)"REFRESHING…" else "REFRESH TRANSACTIONS")}
    fun chooseRangeDate(isFrom:Boolean) {
     val current=if(isFrom)fromDateMillis else toDateMillis
     val calendar=java.util.Calendar.getInstance().apply{timeInMillis=current?:System.currentTimeMillis()}
@@ -1878,16 +1878,16 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    }
    fun rangeLabel(value:Long?):String = value?.let{java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault()).format(java.util.Date(it))} ?: "SELECT DATE"
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-    OutlinedButton(onClick={chooseRangeDate(true)},enabled=!busy,modifier=Modifier.weight(1f)){Text("FROM: "+rangeLabel(fromDateMillis),fontSize=11.sp)}
-    OutlinedButton(onClick={chooseRangeDate(false)},enabled=!busy,modifier=Modifier.weight(1f)){Text("TO: "+rangeLabel(toDateMillis),fontSize=11.sp)}
+    OutlinedButton(onClick={chooseRangeDate(true)},modifier=Modifier.weight(1f)){Text("FROM: "+rangeLabel(fromDateMillis),fontSize=11.sp)}
+    OutlinedButton(onClick={chooseRangeDate(false)},modifier=Modifier.weight(1f)){Text("TO: "+rangeLabel(toDateMillis),fontSize=11.sp)}
    }
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     Button(onClick={
      if(fromDateMillis==null||toDateMillis==null)message="Select both From and To dates."
      else if(fromDateMillis!!>toDateMillis!!)message="The From date must not be after the To date."
      else {appliedFromMillis=fromDateMillis;appliedToMillis=toDateMillis;message="Showing transactions from "+rangeLabel(fromDateMillis)+" to "+rangeLabel(toDateMillis)+"."}
-    },enabled=!busy,modifier=Modifier.weight(1f)){Text("APPLY FILTER")}
-    OutlinedButton(onClick={fromDateMillis=null;toDateMillis=null;appliedFromMillis=null;appliedToMillis=null;message="Date filter cleared. Showing all your transactions."},enabled=!busy,modifier=Modifier.weight(1f)){Text("CLEAR")}
+    },modifier=Modifier.weight(1f)){Text("APPLY FILTER")}
+    OutlinedButton(onClick={fromDateMillis=null;toDateMillis=null;appliedFromMillis=null;appliedToMillis=null;message="Date filter cleared. Showing all your transactions."},modifier=Modifier.weight(1f)){Text("CLEAR")}
    }
    val visibleSales=if(appliedFromMillis==null||appliedToMillis==null)sales else sales.filter{sale->
     val time=cashierSaleDateMillis(sale.date)
@@ -1901,7 +1901,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     if(sale.lineSummary.isNotBlank())Text(sale.lineSummary,color=Color(0xFFB8C2D4),fontSize=12.sp)
     Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
     if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=Color(0xFF9EABC2),fontSize=11.sp)
-    OutlinedButton(onClick={scope.launch{busy=true;try{val loaded=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);receipt=loaded;historyReceiptNumber=readReceiptNumberOverride(context,user.id,loaded.id).ifBlank{loaded.id};message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{busy=false}}},enabled=!busy&&(sale.status.startsWith("PROVISIONAL")||hasValidatedNetwork(context)),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"PLEASE WAIT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT · ONLINE ONLY")}
+    OutlinedButton(onClick={if(loadingReceipt)return@OutlinedButton;scope.launch{loadingReceipt=true;try{val loaded=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);receipt=loaded;historyReceiptNumber=readReceiptNumberOverride(context,user.id,loaded.id).ifBlank{loaded.id};message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{loadingReceipt=false}}},enabled=!loadingReceipt&&(sale.status.startsWith("PROVISIONAL")||hasValidatedNetwork(context)),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(loadingReceipt)"LOADING RECEIPT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT · ONLINE ONLY")}
    } } }
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
