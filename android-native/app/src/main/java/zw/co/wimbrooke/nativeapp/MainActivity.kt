@@ -508,7 +508,6 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val companyName=receiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"}
  val paperMm=receiptPaperWidthMm(receiptSettings)
  val width=if(paperMm==210)595 else (paperMm*72f/25.4f).toInt().toInt()
- val height=if(paperMm==210)842 else (140f*72f/25.4f).toInt()
  val margin=if(paperMm==210)42f else maxOf(6f,width*0.045f)
  val contentWidth=width-2*margin
  val qtyX=margin+contentWidth*0.57f
@@ -516,6 +515,19 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val totalX=width-margin
  val nameLimit=when(paperMm){58->14;80->24;110->36;else->42}
  val bodySize=when(paperMm){58->6.2f;80->7.4f;110->8.2f;else->9f}
+ // Thermal receipts use a custom-height PDF page sized to the actual receipt.
+ // This prevents Android Print and PDF exports from inheriting a fixed 140 mm blank tail.
+ val companyLineCount=listOf(receiptSettings.address, listOf(receiptSettings.phone,receiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "), if(receiptSettings.tin.isNotBlank())"TIN: "+receiptSettings.tin else "").count{it.isNotBlank()}
+ val headerLineCount=5+(if(receipt.customerPhone.isNotBlank())1 else 0)+(if(receipt.customerAddress.isNotBlank())1 else 0)
+ val logoWidth=(contentWidth*0.58f).toInt().coerceAtLeast(42)
+ val logoHeight=(logoWidth*160f/240f).toInt()
+ val pendingAmountForLayout=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)||receipt.status.contains("PAYMENT VERIFICATION PENDING",true)
+ val provisionalForLayout=receipt.status.startsWith("PROVISIONAL")
+ val creditRows=if(receipt.creditPrincipal>0.005)2 else 0
+ val pendingRows=if(pendingAmountForLayout&&receipt.payments.filter{it.mode.uppercase() !in listOf("CASH","CREDIT")}.sumOf{it.amount}>0.005)1 else 0
+ val provisionalRows=if(provisionalForLayout)1 else 0
+ val thermalContentHeight=16f+logoHeight+5f+(bodySize+7f)+companyLineCount*(bodySize+4f)+(bodySize+9f)+headerLineCount*(bodySize+5f)+2f*(bodySize+5f)+receipt.lines.size*(bodySize+6f)+3f+(bodySize+6f)+receipt.payments.size*(bodySize+6f)+3f+(bodySize+8f)+(bodySize+6f)+pendingRows*(bodySize+6f)+creditRows*(bodySize+6f)+provisionalRows*(bodySize+6f)+(bodySize+6f)+bodySize+24f
+ val height=if(paperMm==210)842 else kotlin.math.ceil(thermalContentHeight.toDouble()).toInt()
  val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  val left=margin;val right=width-margin
  val provisional=receipt.status.startsWith("PROVISIONAL")
