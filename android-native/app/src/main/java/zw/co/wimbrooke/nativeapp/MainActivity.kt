@@ -954,12 +954,28 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  if(user.role=="worker" && pendingSaleJson!=null) {
+  if(user.role=="worker" && (pendingSaleJson!=null || offlineQueue.isNotEmpty())) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("PENDING SALE — NOT YET CONFIRMED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text("A saved sale request is waiting for a connection or confirmation. It has not been marked paid.",color=Color.White,fontSize=12.sp)
-     Button(onClick={scope.launch{if(!hasValidatedNetwork(context)){statusMessage="Connect to the internet before checking this pending sale."}else{submitting=true;try{val saved=JSONObject(pendingSaleJson!!);val savedId=saved.optString("clientRequestId");acceptedReceipt=submitNativeCashierSale(token,pendingSaleJson!!,savedId);clearPendingCashierSale(context,user);pendingSaleJson=null;statusMessage="Sale confirmed by production. Receipt "+(acceptedReceipt?.id ?: "")+".";onSaleAccepted()}catch(e:Exception){statusMessage=e.message ?: "The sale is still awaiting confirmation. Reuse this saved request; do not create a new sale."}finally{submitting=false}}}},enabled=!submitting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CHECK / RESUME PENDING SALE")}
+     Text("SAVED SALES — AWAITING SERVER CONFIRMATION",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
+     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=Color.White,fontSize=12.sp)
+     Button(onClick={
+      val latestPending=readPendingCashierSale(context,user)
+      val latestQueue=readOfflineCashierQueue(context,user)
+      pendingSaleJson=latestPending
+      offlineQueue=latestQueue
+      if(latestPending.isNullOrBlank()&&latestQueue.isEmpty()) {
+       statusMessage="No saved sales are waiting to sync."
+      } else if(!hasValidatedNetwork(context)) {
+       statusMessage="No verified internet connection. Your saved sales are safe on this device; reconnect and tap SYNC SAVED SALES."
+      } else {
+       statusMessage="Sync started. Checking saved sale requests with the server…"
+       enqueueOfflineCashierSync(context,user)
+      }
+     },enabled=!submitting,modifier=Modifier.fillMaxWidth()) {
+      Text(if(submitting)"PLEASE WAIT…" else "SYNC / RESUME SAVED SALES")
+     }
+     statusMessage?.let { Text(it,color=Color(0xFFFFDDAA),fontSize=12.sp,modifier=Modifier.padding(top=6.dp)) }
     }
    }
   }
