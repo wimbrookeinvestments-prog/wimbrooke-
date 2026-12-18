@@ -105,8 +105,10 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
         val data = message.data
         // Device tokens are registered to one authenticated account. Reject
         // any push whose supplied recipient metadata conflicts with this device.
+        val key = try {
+            MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        } catch (_: Exception) { return }
         val session = try {
-            val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
             EncryptedSharedPreferences.create(
                 this, "wimbrooke_session", key,
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
