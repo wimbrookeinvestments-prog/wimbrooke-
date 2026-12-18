@@ -4055,6 +4055,7 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
  var creditAmount by remember{mutableStateOf("")}
  var creditMode by remember{mutableStateOf("CASH")}
  var creditBusy by remember{mutableStateOf(false)}
+ var creditMessage by remember{mutableStateOf("")}
  val cacheKey=if(section=="Customer Database") "admin-customer-database:"+branch.trim().lowercase() else "admin-supplier-database"
  fun restoreCache():Boolean {
   return try {
@@ -4129,7 +4130,7 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
       Text(sale.optString("id")+" · "+sale.optString("customer","Customer"),color=Color.White,fontWeight=FontWeight.SemiBold)
       Text(sale.optString("branch")+" · "+sale.optString("date")+" · "+sale.optString("currency","USD"),color=Color(0xFF9EABC2),fontSize=10.sp)
       Text("Outstanding: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due),color=Color(0xFFFFC66D),fontWeight=FontWeight.Bold)
-      Button(onClick={creditTarget=sale;creditAmount=due.toString();creditMode="CASH"},enabled=!offline&&!loading&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("RECEIVE CREDIT PAYMENT")}
+      Button(onClick={creditTarget=sale;creditAmount=due.toString();creditMode="CASH";creditMessage=""},enabled=!offline&&!loading&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("RECEIVE CREDIT PAYMENT")}
      }
     }
    }
@@ -4243,22 +4244,26 @@ private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,sect
    Column{
     Text("Receipt "+sale.optString("id")+" · Outstanding "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due))
     OutlinedTextField(value=creditAmount,onValueChange={creditAmount=it},label={Text("Amount received")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+    if(creditMessage.isNotBlank())Text(creditMessage,color=if(creditMessage.startsWith("Payment recorded"))Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.fillMaxWidth().padding(top=8.dp))
+    if(creditBusy)Text("Submitting payment securely… please wait.",color=Color(0xFFFFC66D),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
     Text("PAYMENT METHOD",fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
     listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT").forEach{mode->FilterChip(selected=creditMode==mode,onClick={creditMode=mode},enabled=!creditBusy,label={Text(mode,fontSize=10.sp)})}
     Text("The server checks the debtor balance, updates the receipt and wallet, and creates a draft double-entry journal.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
    }
-  },confirmButton={TextButton(enabled=!creditBusy&&hasValidatedNetwork(context),onClick={
-   val amount=creditAmount.toDoubleOrNull()
-   if(amount==null||!amount.isFinite()||amount<=0||amount>due+0.001)message="Enter an amount up to the outstanding credit balance."
+  },confirmButton={TextButton(enabled=!creditBusy,onClick={
+   val amount=creditAmount.trim().replace(",","").toDoubleOrNull()
+   if(!hasValidatedNetwork(context))creditMessage="No internet connection. Reconnect and try again."
+   else if(amount==null||!amount.isFinite()||amount<=0||amount>due+0.001)creditMessage="Enter an amount up to the outstanding credit balance."
    else{
-    creditBusy=true
+    creditBusy=true;creditMessage="Submitting payment…"
     val payload=JSONObject().put("amount",amount).put("mode",creditMode).put("requestId","native-credit-"+java.util.UUID.randomUUID().toString())
     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/credit-receipts/"+java.net.URLEncoder.encode(sale.optString("id"),"UTF-8")+"/payment").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
     scope.launch{try{
      val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
      message="Payment recorded. Remaining balance: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",result.optDouble("balanceDue"))+". Accounting journal saved as DRAFT."
+     creditMessage="Payment recorded successfully. Remaining balance: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",result.optDouble("balanceDue"))+". Journal saved as DRAFT."
      creditTarget=null;refresh()
-    }catch(e:Exception){message=e.message?:"Payment was not confirmed. Refresh the receipt before retrying."}
+    }catch(e:Exception){creditMessage=e.message?:"Payment was not confirmed. Refresh the receipt before retrying."}
     finally{creditBusy=false}}
    }
   }){Text(if(creditBusy)"PROCESSING…" else "RECORD PAYMENT")}},dismissButton={TextButton(onClick={creditTarget=null},enabled=!creditBusy){Text("CANCEL")}})
