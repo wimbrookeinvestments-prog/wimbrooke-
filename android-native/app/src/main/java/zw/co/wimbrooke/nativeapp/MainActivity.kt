@@ -949,9 +949,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
       Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
       Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=TextSecondary,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-       TextButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("MENU",fontSize=11.sp)}
-       TextButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("🔔",fontSize=14.sp)}
-       TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("SIGN OUT",fontSize=10.sp)}
+       FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
+       FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
+       OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
       }
      }
     } else {
@@ -960,9 +960,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
        Text("Wimbrooke Investments",color=TextPrimary,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
        Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=TextSecondary,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
       }
-      TextButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=8.dp)){Text("MENU")}
-      TextButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=8.dp)){Text("🔔")}
-      TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp)){Text("SIGN OUT")}
+      FilledTonalButton(onClick=onWorkspace,colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
+      FilledTonalButton(onClick=onNotifications,colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
+      OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
      }
     }
    }
@@ -1293,7 +1293,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
 }
 @Composable
 private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boolean,onSelect:(String)->Unit,onSignOut:()->Unit) {
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().padding(22.dp),verticalArrangement=Arrangement.Center) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.Center) {
   Text("Wimbrooke Investments",color=TextPrimary,fontSize=22.sp,fontWeight=FontWeight.Bold)
   Spacer(Modifier.height(8.dp))
   Text("Administrator · Select Branch",color=TextSecondary,fontSize=14.sp)
@@ -1314,17 +1314,17 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
 @Composable
 private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:String,onPassword:(String)->Unit,message:String,busy:Boolean,onSignIn:()->Unit) {
  var showPassword by remember { mutableStateOf(false) }
- Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF14265A),Ink,Color(0xFF05070C)))).statusBarsPadding().navigationBarsPadding().padding(24.dp),contentAlignment=Alignment.Center) {
-  Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+  Column(Modifier.fillMaxWidth().widthIn(max=460.dp).background(LightCard,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
    Box(Modifier.size(88.dp).background(Color.White,RoundedCornerShape(50)).padding(5.dp),contentAlignment=Alignment.Center) {
     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke Investments logo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
    }
    Spacer(Modifier.height(20.dp))
-   Text("Wimbrooke Investments",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
+   Text("Wimbrooke Investments",color=TextPrimary,fontSize=23.sp,fontWeight=FontWeight.Bold)
    Spacer(Modifier.height(5.dp))
-   Text("PRIVATE LIMITED · POS & ERP",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+   Text("PRIVATE LIMITED · POS & ERP",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
    Spacer(Modifier.height(24.dp))
-   Text(message,color=Color(0xFFB8C2D4),fontSize=13.sp)
+   Text(message,color=TextSecondary,fontSize=13.sp)
    Spacer(Modifier.height(20.dp))
    OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")})
    Spacer(Modifier.height(12.dp))
@@ -1334,7 +1334,7 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
     if(busy) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp) else Text("SIGN IN",fontWeight=FontWeight.Bold,letterSpacing=1.sp)
    }
    Spacer(Modifier.height(22.dp))
-   Text("Secure staff access",color=Color(0xFF8491A8),fontSize=11.sp)
+   Text("Secure staff access",color=TextSecondary,fontSize=11.sp)
   }
  }
 }
