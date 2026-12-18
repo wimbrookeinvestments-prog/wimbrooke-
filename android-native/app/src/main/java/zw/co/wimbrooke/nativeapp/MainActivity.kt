@@ -580,7 +580,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val headerHeight=16f+logoHeight+5f+companyLines.size*(bodySize+4f)+addressLines.size*lineGap+contactLines.size*lineGap+8f
  val detailsHeight=detailRows.sumOf{it.second.size.toDouble()}.toFloat()*lineGap+10f
  val itemHeight=itemRows.sumOf{it.second.size.toDouble()}.toFloat()*lineGap+itemRows.size*(bodySize+5f)+12f
- val totalsRows=2+receipt.payments.size+(if(pending&&pendingAmount>0.005)1 else 0)+(if(receipt.creditPrincipal>0.005)2 else 0)+(if(provisional)1 else 0)
+ val totalsRows=2+(if(pending&&pendingAmount>0.005)1 else 0)+(if(receipt.creditPrincipal>0.005)2 else 0)+(if(provisional)1 else 0)
  val footerHeight=(footerLines.size+branchFooter.size)*lineGap+20f
  val contentHeight=headerHeight+detailsHeight+itemHeight+totalsRows*lineGap+footerHeight+70f
  val height=if(paperMm==210)842 else kotlin.math.ceil(contentHeight.toDouble()).toInt().coerceAtLeast(240)
@@ -662,13 +662,6 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   }
   amountRow("SUBTOTAL",receipt.subtotal,true)
   amountRow("TOTAL",receipt.total,true,bodySize+2f)
-  receipt.payments.forEach{pay->
-   setStyle(smallSize,false,ink)
-   canvas.drawText(pay.mode,left,y,paint)
-   setStyle(smallSize,false,ink,Paint.Align.RIGHT)
-   canvas.drawText(money(pay.amount),right,y,paint)
-   y+=lineGap
-  }
   if(pending&&pendingAmount>0.005)amountRow("VERIFY PENDING",pendingAmount,true)
   if(receipt.creditPrincipal>0.005){
    val creditStatus=if(receipt.balanceDue<=0.005)"PAID" else if(receipt.creditPaid>0.005)"PARTIALLY PAID" else "UNPAID"
