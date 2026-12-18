@@ -66,9 +66,11 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-private val Ink = Color(0xFFF4F7FC)
-private val Card = Color(0xFFFFFFFF)
+private val Ink = Color(0xFF090D16)
+private val Card = Color(0xFF101827)
 private val Accent = Color(0xFF175CD3)
+private val LightPage = Color(0xFFF4F7FC)
+private val LightCard = Color(0xFFFFFFFF)
 private val TextPrimary = Color(0xFF172B4D)
 private val TextSecondary = Color(0xFF66758A)
 private val PageGutter = 16.dp
@@ -939,7 +941,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
- Column(Modifier.fillMaxSize().background(Color(0xFFF4F7FC)).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
   Column(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter)) {
    BoxWithConstraints(Modifier.fillMaxWidth()) {
     if(maxWidth < 420.dp) {
@@ -969,7 +971,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
-  if(user.role=="admin") Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+  if(user.role=="admin") Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
    Column(Modifier.padding(12.dp)){
     Text("VIRTUAL PAYMENT BALANCES"+if(onlineAvailable)" · LIVE" else " · LAST SAVED",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
     val walletModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT")
@@ -1062,7 +1064,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
-       Surface(color=Card,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f).padding(vertical=4.dp).heightIn(min=StandardTouchTarget),onClick={
+       Surface(color=LightCard,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f).padding(vertical=4.dp).heightIn(min=StandardTouchTarget),onClick={
         if(user.role=="worker") cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
        }) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -1129,7 +1131,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    if(splitMode!="NONE") {
     OutlinedTextField(splitAmount,{splitAmount=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Split amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
    }
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("Primary amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",primaryAmount),color=TextPrimary,fontWeight=FontWeight.Bold)
      if(splitMode!="NONE") Text("Split amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",split),color=TextSecondary)
@@ -1239,7 +1241,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
   acceptedReceipt?.let { r ->
    val previewReceiptSettings=remember(r.branch){readCachedReceiptSettings(context,r.branch)}
-   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
+   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("PROFESSIONAL RECEIPT PREVIEW",color=Accent,fontWeight=FontWeight.Bold)
      Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(68.dp),contentScale=ContentScale.Fit)
@@ -2807,7 +2809,7 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
 
 @Composable
 private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,onReports:()->Unit) {
- Column(Modifier.fillMaxSize().background(Color(0xFFF4F7FC)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
     Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -2821,7 +2823,7 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
   Spacer(Modifier.height(6.dp))
   Text(user.branch.ifBlank{"Assigned branch"},color=TextSecondary,fontSize=13.sp)
   Spacer(Modifier.height(20.dp))
-  Surface(onClick=onTransfers,modifier=Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp)) {
+  Surface(onClick=onTransfers,modifier=Modifier.fillMaxWidth(),color=LightCard,shape=RoundedCornerShape(14.dp)) {
    Column(Modifier.padding(18.dp)) {
     Text("Branch Transfers",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=16.sp)
     Spacer(Modifier.height(6.dp))
@@ -2831,7 +2833,7 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
    }
   }
   Spacer(Modifier.height(10.dp))
-  Surface(onClick=onReports,modifier=Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp)) {
+  Surface(onClick=onReports,modifier=Modifier.fillMaxWidth(),color=LightCard,shape=RoundedCornerShape(14.dp)) {
    Column(Modifier.padding(18.dp)) {
     Text("Reports & Analytics",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=16.sp)
     Spacer(Modifier.height(6.dp))
@@ -5390,7 +5392,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
- Column(Modifier.fillMaxSize().background(Color(0xFFF4F7FC)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=20.dp)) {
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=20.dp)) {
   BoxWithConstraints(Modifier.fillMaxWidth()) {
    if(maxWidth < 420.dp) {
     Column(Modifier.fillMaxWidth()) {
@@ -5422,7 +5424,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").chunked(2).forEach { rowModules ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
       rowModules.forEach { module ->
-       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(16.dp)) {
+       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=LightCard,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
          Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
           Text(module.take(1),color=Accent,fontWeight=FontWeight.Bold,fontSize=16.sp)
@@ -5441,7 +5443,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     modules.chunked(2).forEach { rowModules ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
       rowModules.forEach { module ->
-       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(16.dp)) {
+       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=LightCard,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
          Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
           Text(module.take(1),color=Accent,fontWeight=FontWeight.Bold,fontSize=16.sp)
@@ -5459,7 +5461,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
    TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
    Text(activeModule.uppercase(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
    Spacer(Modifier.height(12.dp))
-   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp)) {
      Text("Section not yet mapped",color=TextPrimary,fontWeight=FontWeight.SemiBold)
      Spacer(Modifier.height(6.dp))
