@@ -504,92 +504,185 @@ private fun saveReceiptNumberOverride(context:android.content.Context,userId:Str
 private fun receiptPaperWidthMm(settings:NativeReceiptSettings):Int = when(settings.paperWidth) { "58"->58;"110"->110;"A4"->210;else->80 }
 
 private fun createCashierReceiptPdf(context:android.content.Context,receipt:NativeReceipt):ByteArray {
- val receiptSettings=readCachedReceiptSettings(context,receipt.branch)
- val companyName=receiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"}
- val paperMm=receiptPaperWidthMm(receiptSettings)
- val width=if(paperMm==210)595 else (paperMm*72f/25.4f).toInt().toInt()
+ val settings=readCachedReceiptSettings(context,receipt.branch)
+ val paperMm=receiptPaperWidthMm(settings)
+ val width=if(paperMm==210)595 else (paperMm*72f/25.4f).toInt()
  val margin=if(paperMm==210)42f else maxOf(6f,width*0.045f)
- val contentWidth=width-2*margin
- val qtyX=margin+contentWidth*0.57f
- val unitX=margin+contentWidth*0.75f
- val totalX=width-margin
- val nameLimit=when(paperMm){58->14;80->24;110->36;else->42}
+ val left=margin
+ val right=width-margin
+ val contentWidth=right-left
  val bodySize=when(paperMm){58->6.2f;80->7.4f;110->8.2f;else->9f}
- // Thermal receipts use a custom-height PDF page sized to the actual receipt.
- // This prevents Android Print and PDF exports from inheriting a fixed 140 mm blank tail.
- val companyLineCount=listOf(receiptSettings.address, listOf(receiptSettings.phone,receiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "), if(receiptSettings.tin.isNotBlank())"TIN: "+receiptSettings.tin else "").count{it.isNotBlank()}
- val headerLineCount=5+(if(receipt.customerPhone.isNotBlank())1 else 0)+(if(receipt.customerAddress.isNotBlank())1 else 0)
+ val smallSize=bodySize
+ val ink=android.graphics.Color.rgb(25,30,40)
+ val muted=android.graphics.Color.rgb(70,70,70)
+ val warning=android.graphics.Color.rgb(170,75,20)
+ val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ fun setStyle(size:Float,bold:Boolean=false,color:Int=ink,align:Paint.Align=Paint.Align.LEFT) {
+  paint.textSize=size
+  paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+  paint.color=color
+  paint.textAlign=align
+  paint.pathEffect=null
+ }
+ fun wrap(value:String,maxWidth:Float,size:Float,bold:Boolean=false):List<String> {
+  if(value.isBlank()) return emptyList()
+  setStyle(size,bold)
+  val result=mutableListOf<String>()
+  var line=""
+  value.trim().split(Regex("\\s+")).forEach { word ->
+   val candidate=if(line.isEmpty())word else "$line $word"
+   if(line.isNotEmpty()&&paint.measureText(candidate)>maxWidth){result.add(line);line=word}
+   else line=candidate
+   while(paint.measureText(line)>maxWidth&&line.length>1){
+    var cut=line.length
+    while(cut>1&&paint.measureText(line.substring(0,cut))>maxWidth)cut--
+    result.add(line.substring(0,cut))
+    line=line.substring(cut)
+   }
+  }
+  if(line.isNotBlank())result.add(line)
+  return result
+ }
+ val company=settings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"}
+ val companyLines=if(company.equals("WIMBROOKE INVESTMENTS (PVT) LTD",true)) listOf("WIMBROOKE INVESTMENTS","(PVT) LTD") else wrap(company,contentWidth,bodySize+2f,true)
+ val addressLines=wrap(settings.address,contentWidth,smallSize)
+ val contactLines=listOf(settings.phone.takeIf{it.isNotBlank()}?.let{"Tel: $it"},settings.cell.takeIf{it.isNotBlank()}?.let{"Cell: $it"},settings.tin.takeIf{it.isNotBlank()}?.let{"TIN: $it"}).filterNotNull().flatMap{wrap(it,contentWidth,smallSize)}
+ val details=mutableListOf(
+  "RECEIPT #" to receipt.id,
+  "DATE" to receipt.date,
+  "CASHIER" to receipt.cashier,
+  "CLIENT" to receipt.customer,
+  "PAYMENT" to receipt.payments.joinToString(" + "){it.mode+" ("+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount)+")"}.ifBlank{"CASH"},
+  "AMOUNT PAID" to (receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.amountPaid)),
+  "STATUS" to receipt.status
+ )
+ if(receipt.customerPhone.isNotBlank())details.add(4,"PHONE" to receipt.customerPhone)
+ if(receipt.customerAddress.isNotBlank())details.add(5,"ADDRESS" to receipt.customerAddress)
+ val detailRows=details.map{(label,value)->
+  val valueWidth=contentWidth-paint.measureText(label+": ")-4f
+  val wrapped=wrap(value,valueWidth.coerceAtLeast(contentWidth*0.45f),smallSize)
+  label to wrapped
+ }
+ val itemRows=receipt.lines.map{item->
+  item to wrap(item.name,contentWidth,smallSize)
+ }
+ val footer= settings.footer.ifBlank{"Thank you for your business."}
+ val footerLines=wrap(footer,contentWidth,smallSize)
+ val branchFooter=wrap("WIMBROOKE INVESTMENTS · "+receipt.branch,contentWidth,smallSize)
+ val provisional=receipt.status.startsWith("PROVISIONAL",true)
+ val pending=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)||receipt.status.contains("PAYMENT VERIFICATION PENDING",true)
+ val pendingAmount=if(pending)receipt.payments.filter{it.mode.uppercase() !in listOf("CASH","CREDIT")}.sumOf{it.amount}else 0.0
  val logoWidth=(contentWidth*0.58f).toInt().coerceAtLeast(42)
  val logoHeight=(logoWidth*160f/240f).toInt()
- val pendingAmountForLayout=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)||receipt.status.contains("PAYMENT VERIFICATION PENDING",true)
- val provisionalForLayout=receipt.status.startsWith("PROVISIONAL")
- val creditRows=if(receipt.creditPrincipal>0.005)2 else 0
- val pendingRows=if(pendingAmountForLayout&&receipt.payments.filter{it.mode.uppercase() !in listOf("CASH","CREDIT")}.sumOf{it.amount}>0.005)1 else 0
- val provisionalRows=if(provisionalForLayout)1 else 0
- val thermalContentHeight=16f+logoHeight+5f+(bodySize+7f)+companyLineCount*(bodySize+4f)+(bodySize+9f)+headerLineCount*(bodySize+5f)+2f*(bodySize+5f)+receipt.lines.size*(bodySize+6f)+3f+(bodySize+6f)+receipt.payments.size*(bodySize+6f)+3f+(bodySize+8f)+(bodySize+6f)+pendingRows*(bodySize+6f)+creditRows*(bodySize+6f)+provisionalRows*(bodySize+6f)+(bodySize+6f)+bodySize+24f
- val height=if(paperMm==210)842 else kotlin.math.ceil(thermalContentHeight.toDouble()).toInt()
- val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
- val left=margin;val right=width-margin
- val provisional=receipt.status.startsWith("PROVISIONAL")
- val paymentVerificationPending=receipt.status.contains("PENDING PAYMENT VERIFICATION",true)||receipt.status.contains("PAYMENT VERIFICATION PENDING",true)
- val receiptTitle=when{provisional->"PROVISIONAL RECEIPT";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->"CASH RECEIPT"}
- val receiptStatusLabel=when{provisional&&paymentVerificationPending->"PROVISIONAL · VERIFY PAYMENT";provisional->"PROVISIONAL · NOT VERIFIED";paymentVerificationPending->"PAYMENT VERIFY PENDING";else->receipt.status}
- val warningStatus=provisional||paymentVerificationPending
- val pendingVerificationAmount=if(paymentVerificationPending)receipt.payments.filter{it.mode.uppercase() !in listOf("CASH","CREDIT")}.sumOf{it.amount} else 0.0
- var pageNumber=0
- lateinit var page:PdfDocument.Page
- lateinit var c:android.graphics.Canvas
- var y=0f
- fun style(size:Float,bold:Boolean=false,color:Int=android.graphics.Color.rgb(25,30,40),align:Paint.Align=Paint.Align.LEFT) {
-  paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=align
+ val lineGap=bodySize+3f
+ val headerHeight=16f+logoHeight+5f+companyLines.size*(bodySize+4f)+addressLines.size*lineGap+contactLines.size*lineGap+8f
+ val detailsHeight=detailRows.sumOf{it.second.size.toDouble()}.toFloat()*lineGap+10f
+ val itemHeight=itemRows.sumOf{it.second.size.toDouble()}.toFloat()*lineGap+itemRows.size*(bodySize+5f)+12f
+ val totalsRows=2+receipt.payments.size+(if(pending&&pendingAmount>0.005)1 else 0)+(if(receipt.creditPrincipal>0.005)2 else 0)+(if(provisional)1 else 0)
+ val footerHeight=(footerLines.size+branchFooter.size)*lineGap+20f
+ val contentHeight=headerHeight+detailsHeight+itemHeight+totalsRows*lineGap+footerHeight+70f
+ val height=if(paperMm==210)842 else kotlin.math.ceil(contentHeight.toDouble()).toInt().coerceAtLeast(240)
+ val doc=PdfDocument()
+ val page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,1).create())
+ val canvas=page.canvas
+ var y=if(paperMm==210)48f else 14f
+ fun centeredLine(text:String,size:Float,bold:Boolean=false,color:Int=ink,spacing:Float=bodySize+3f){
+  setStyle(size,bold,color,Paint.Align.CENTER)
+  canvas.drawText(text,width/2f,y,paint)
+  y+=spacing
  }
- fun beginPage(continued:Boolean) {
-  pageNumber++
-  page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNumber).create());c=page.canvas;y=if(paperMm==210)48f else 16f
-  if(!continued) {
-   try { val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){val w=if(paperMm==210)96 else (contentWidth*0.58f).toInt().coerceAtLeast(42);val h=(w*160f/240f).toInt();val x=(width-w)/2;logo.setBounds(x,y.toInt(),x+w,y.toInt()+h);logo.draw(c);y+=h+5f} } catch(_:Exception) {}
-   style(if(paperMm==210)17f else bodySize+3f,true,android.graphics.Color.rgb(9,13,22));c.drawText(companyName.take(if(paperMm==58)22 else 42),left,y,paint);y+=if(paperMm==210)24f else bodySize+7f
-   fun companyLine(value:String){if(value.isNotBlank()){style(bodySize,false,android.graphics.Color.DKGRAY);c.drawText(value.take(nameLimit+18),left,y,paint);y+=bodySize+4f}}
-   companyLine(receiptSettings.address)
-   companyLine(listOf(receiptSettings.phone,receiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / "))
-   companyLine(if(receiptSettings.tin.isNotBlank())"TIN: "+receiptSettings.tin else "")
-   style(bodySize+1f,true,android.graphics.Color.rgb(0,34,120));c.drawText(receiptTitle,left,y,paint);y+=bodySize+8f
-   fun headerLine(label:String,value:String){style(bodySize,true);c.drawText(label,left,y,paint);style(bodySize);c.drawText(value.take(nameLimit+12),left+if(paperMm==58)38f else 54f,y,paint);y+=bodySize+5f}
-   headerLine("RECEIPT:",receipt.id);headerLine("DATE:",receipt.date);headerLine("BRANCH:",receipt.branch);headerLine("CASHIER:",receipt.cashier)
-   headerLine("CLIENT:",receipt.customer)
-   if(receipt.customerPhone.isNotBlank())headerLine("PHONE:",receipt.customerPhone)
-   if(receipt.customerAddress.isNotBlank())headerLine("ADDRESS:",receipt.customerAddress)
-  } else {
-   style(bodySize+1f,true,android.graphics.Color.rgb(0,34,120));c.drawText(receiptTitle+" — CONTINUED",left,y,paint);y+=bodySize+8f
-   style(bodySize);c.drawText("RECEIPT #: "+receipt.id,left,y,paint);y+=bodySize+7f
+ fun dashedDivider(){
+  paint.color=ink
+  paint.strokeWidth=0.8f
+  paint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(2.5f,2f),0f)
+  canvas.drawLine(left,y,right,y,paint)
+  paint.pathEffect=null
+  y+=bodySize+6f
+ }
+ fun detail(label:String,lines:List<String>){
+  if(lines.isEmpty())return
+  setStyle(smallSize,true,ink)
+  val labelText="$label:"
+  canvas.drawText(labelText,left,y,paint)
+  setStyle(smallSize,false,ink,Paint.Align.RIGHT)
+  val first=lines.first()
+  val firstWidth=contentWidth-paint.measureText(labelText)-5f
+  if(paint.measureText(first)<=firstWidth){
+   canvas.drawText(first,right,y,paint)
+   y+=lineGap
+   lines.drop(1).forEach{canvas.drawText(it,right,y,paint);y+=lineGap}
+  }else{
+   y+=lineGap
+   lines.forEach{setStyle(smallSize,false,ink);canvas.drawText(it,left+4f,y,paint);y+=lineGap}
   }
-  paint.color=android.graphics.Color.rgb(0,34,120);paint.strokeWidth=1f;c.drawLine(left,y,right,y,paint);y+=bodySize+5f
-  style(bodySize,true);c.drawText("ITEM",left,y,paint);c.drawText("QTY",qtyX,y,paint);c.drawText("PRICE",unitX,y,paint);style(bodySize,true,align=Paint.Align.RIGHT);c.drawText("TOTAL",totalX,y,paint);y+=bodySize+5f
  }
- fun finishPage() { doc.finishPage(page) }
- beginPage(false)
- receipt.lines.forEach { item ->
-  if(y>height-80f){finishPage();beginPage(true)}
-  style(bodySize);c.drawText(item.name.take(nameLimit),left,y,paint);c.drawText(item.quantity.take(6),qtyX,y,paint);c.drawText(String.format(java.util.Locale.US,"%.2f",item.unitPrice),unitX,y,paint);style(bodySize,align=Paint.Align.RIGHT);c.drawText(String.format(java.util.Locale.US,"%.2f",item.total),totalX,y,paint);y+=bodySize+6f
- }
- val totalsHeight=bodySize*14f+receipt.payments.size*(bodySize+5f)+(if(receipt.creditPrincipal>0.005)bodySize*3f else 0f)+(if(paymentVerificationPending&&pendingVerificationAmount>0.005)bodySize*2f else 0f)+(if(provisional)bodySize*3f else 0f)
- if(paperMm==210&&y+totalsHeight>height-24f){finishPage();beginPage(true)}
- y+=3f;paint.color=android.graphics.Color.rgb(0,34,120);c.drawLine(left,y,right,y,paint);y+=bodySize+6f
- style(bodySize,true);c.drawText("SUBTOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.subtotal),left,y,paint);y+=bodySize+6f
- receipt.payments.forEach{style(bodySize);c.drawText(it.mode+": "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount),left,y,paint);y+=bodySize+6f}
- y+=3f;style(bodySize+2f,true);c.drawText("TOTAL: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.total),left,y,paint);y+=bodySize+8f
- style(bodySize,true);c.drawText("AMOUNT PAID: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.amountPaid),left,y,paint);y+=bodySize+6f
- if(paymentVerificationPending&&pendingVerificationAmount>0.005){style(bodySize,true,android.graphics.Color.rgb(170,75,20));c.drawText("VERIFY PENDING: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",pendingVerificationAmount),left,y,paint);y+=bodySize+6f}
- if(receipt.creditPrincipal>0.005){
-  val creditStatus=if(receipt.balanceDue<=0.005)"PAID" else if(receipt.creditPaid>0.005)"PARTIALLY PAID" else "UNPAID"
-  style(bodySize,true);c.drawText("CREDIT STATUS: "+creditStatus,left,y,paint);y+=bodySize+6f
-  style(bodySize,true,if(receipt.balanceDue>0.005)android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40))
-  c.drawText("BALANCE DUE: "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.balanceDue),left,y,paint);y+=bodySize+7f
- }
- style(bodySize,true,if(warningStatus)android.graphics.Color.rgb(170,75,20) else android.graphics.Color.rgb(25,30,40));c.drawText("STATUS: "+receiptStatusLabel.take(nameLimit+15),left,y,paint);y+=bodySize+6f
- if(receipt.status.startsWith("PROVISIONAL")){style(bodySize,true,android.graphics.Color.rgb(170,75,20));c.drawText("NOT SERVER VERIFIED",left,y,paint);y+=bodySize+6f}
- style(bodySize,false,android.graphics.Color.GRAY);c.drawText(receiptSettings.footer.ifBlank{"Thank you for your business."}.take(nameLimit+20),left,y+4f,paint)
- finishPage();val out=java.io.ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+ try {
+  try{
+   val logo=context.getDrawable(R.drawable.wimbrooke_logo)
+   if(logo!=null){
+    val w=logoWidth
+    val h=logoHeight
+    logo.setBounds((width-w)/2,y.toInt(),(width+w)/2,y.toInt()+h)
+    logo.draw(canvas)
+    y+=h+5f
+   }
+  }catch(_:Exception){}
+  companyLines.forEach{centeredLine(it,bodySize+2f,true,ink,bodySize+4f)}
+  addressLines.forEach{centeredLine(it,smallSize,false,muted,lineGap)}
+  contactLines.forEach{centeredLine(it,smallSize,false,muted,lineGap)}
+  y+=3f
+  dashedDivider()
+  detailRows.forEach{(label,lines)->detail(label,lines)}
+  y+=2f
+  dashedDivider()
+  setStyle(smallSize,true,ink)
+  canvas.drawText("ITEM",left,y,paint)
+  setStyle(smallSize,true,ink,Paint.Align.RIGHT)
+  canvas.drawText("TOTAL",right,y,paint)
+  y+=lineGap
+  itemRows.forEach{(item,descriptionLines)->
+   descriptionLines.forEach{setStyle(smallSize,false,ink);canvas.drawText(it,left,y,paint);y+=lineGap}
+   val qtyAndPrice=item.quantity+" x "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",item.unitPrice)
+   setStyle(smallSize,false,muted)
+   canvas.drawText(qtyAndPrice,left,y,paint)
+   setStyle(smallSize,false,ink,Paint.Align.RIGHT)
+   canvas.drawText(receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",item.total),right,y,paint)
+   y+=lineGap+2f
+  }
+  y+=2f
+  dashedDivider()
+  fun amountRow(label:String,value:Double,bold:Boolean=false,size:Float=smallSize){
+   setStyle(size,bold,ink)
+   canvas.drawText(label,left,y,paint)
+   setStyle(size,bold,ink,Paint.Align.RIGHT)
+   canvas.drawText(receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",value),right,y,paint)
+   y+=lineGap
+  }
+  amountRow("SUBTOTAL",receipt.subtotal,true)
+  amountRow("TOTAL",receipt.total,true,bodySize+2f)
+  receipt.payments.forEach{pay->
+   setStyle(smallSize,false,ink)
+   canvas.drawText(pay.mode,left,y,paint)
+   setStyle(smallSize,false,ink,Paint.Align.RIGHT)
+   canvas.drawText(receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",pay.amount),right,y,paint)
+   y+=lineGap
+  }
+  if(pending&&pendingAmount>0.005)amountRow("VERIFY PENDING",pendingAmount,true)
+  if(receipt.creditPrincipal>0.005){
+   val creditStatus=if(receipt.balanceDue<=0.005)"PAID" else if(receipt.creditPaid>0.005)"PARTIALLY PAID" else "UNPAID"
+   setStyle(smallSize,true);canvas.drawText("CREDIT STATUS: "+creditStatus,left,y,paint);y+=lineGap
+   amountRow("BALANCE DUE",receipt.balanceDue,true)
+  }
+  if(provisional){setStyle(smallSize,true,warning);canvas.drawText("PROVISIONAL — NOT SERVER VERIFIED",left,y,paint);y+=lineGap}
+  y+=3f
+  dashedDivider()
+  footerLines.forEach{centeredLine(it,smallSize,false,ink,lineGap)}
+  branchFooter.forEach{centeredLine(it,smallSize,true,ink,lineGap)}
+  doc.finishPage(page)
+  val out=java.io.ByteArrayOutputStream()
+  doc.writeTo(out)
+  out.toByteArray()
+ } finally { doc.close() }
 }
 private suspend fun printCashierReceiptToConnectedPrinter(context:android.content.Context,receipt:NativeReceipt) =
  kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
