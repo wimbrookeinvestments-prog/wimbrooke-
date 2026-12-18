@@ -1338,9 +1338,9 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
    Spacer(Modifier.height(24.dp))
    Text(message,color=TextSecondary,fontSize=13.sp)
    Spacer(Modifier.height(20.dp))
-   OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color(0xFF172033),unfocusedTextColor=Color(0xFF172033),focusedLabelColor=Accent,unfocusedLabelColor=Color(0xFF52627A),focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF8292A8),cursorColor=Accent))
+   OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=Color(0xFF52627A),focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF8292A8),cursorColor=Accent))
    Spacer(Modifier.height(12.dp))
-   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Accent) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color(0xFF172033),unfocusedTextColor=Color(0xFF172033),focusedLabelColor=Accent,unfocusedLabelColor=Color(0xFF52627A),focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF8292A8),cursorColor=Accent))
+   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Accent) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=Color(0xFF52627A),focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF8292A8),cursorColor=Accent))
    Spacer(Modifier.height(20.dp))
    Button(onClick=onSignIn,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(12.dp)) {
     if(busy) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp) else Text("SIGN IN",fontWeight=FontWeight.Bold,letterSpacing=1.sp)
@@ -3593,7 +3593,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
       OutlinedButton(onClick={receiveTarget=o;receiveQuantity=remaining.toString()},enabled=!busy&&remaining>0&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){Text("RECEIVE GOODS")}
      }
     }
-    Divider(color=Color(0xFF334155))
+    Divider(color=Color(0xFFD7E0EC))
    }
   } else {
    if(user.role=="admin"&&tab=="VOUCHERS"){
@@ -3630,7 +3630,7 @@ private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List
       }
      }
     }
-    Divider(color=Color(0xFF334155))
+    Divider(color=Color(0xFFD7E0EC))
    }
   }
  }
@@ -3833,7 +3833,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
      finally{creatingStaff=false}
     }
    },enabled=!creatingStaff&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(creatingStaff)"CREATING ACCOUNT…" else "CREATE STAFF ACCOUNT")}
-   Divider(color=Color(0xFF334155),modifier=Modifier.padding(vertical=12.dp))
+   Divider(color=Color(0xFFD7E0EC),modifier=Modifier.padding(vertical=12.dp))
    staff.forEach{u->
     val uid=u.optString("id")
     val isActive=u.opt("active")?.toString() in listOf("true","1")
@@ -3847,7 +3847,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
       TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction="DELETE"},enabled=!showingOfflineCache&&!staffActionBusy){Text("PERMANENT DELETE",color=Color(0xFFB42318))}
      }
      if(editingStaffId==uid){
-      Divider(color=Color(0xFF334155))
+      Divider(color=Color(0xFFD7E0EC))
       Text("EDIT STAFF ACCOUNT",color=TextPrimary,fontWeight=FontWeight.Bold)
       OutlinedTextField(value=editFullName,onValueChange={editFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
       OutlinedTextField(value=editBranch,onValueChange={editBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
@@ -3878,7 +3878,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
       }
      }
     }
-    Divider(color=Color(0xFF334155))
+    Divider(color=Color(0xFFD7E0EC))
    }
   } else {
    activities.forEach{a->
@@ -3889,7 +3889,7 @@ private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
      Text(a.optString("created_at"),color=TextSecondary,fontSize=10.sp)
      if(a.optString("details").isNotBlank())Text(a.optString("details"),color=TextSecondary,fontSize=11.sp)
     }
-    Divider(color=Color(0xFF334155))
+    Divider(color=Color(0xFFD7E0EC))
    }
   }
  }
@@ -4106,7 +4106,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   },enabled=!savingJournal&&accounts.any{it.opt("is_active")?.toString() in listOf("true","1")},modifier=Modifier.fillMaxWidth()){Text(if(savingJournal)"SAVING JOURNAL DRAFT…" else "SAVE JOURNAL DRAFT")}
 
   if(accounts.isEmpty()) Text("No account rows loaded.",color=TextSecondary,fontSize=12.sp)
-  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=TextPrimary,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=TextSecondary,fontSize=11.sp)};Divider(color=Color(0xFF334155))}
+  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=TextPrimary,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=TextSecondary,fontSize=11.sp)};Divider(color=Color(0xFFD7E0EC))}
   OutlinedButton(onClick={showTrialScreen=true},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=18.dp)){Text("OPEN TRIAL BALANCE")}
   Spacer(Modifier.height(24.dp))
   Text("RECENT JOURNALS",color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold)
@@ -5902,7 +5902,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
      if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Text(draft.optString("conflictReason",draft.optString("lastError","Needs administrator review.")),color=Color(0xFF80520E),fontSize=11.sp)
      Text("Saved locally; not server-confirmed.",color=TextSecondary,fontSize=10.sp)
     }
-    Divider(color=Color(0xFF334155))
+    Divider(color=Color(0xFFD7E0EC))
    }
   }
   Text("EMPLOYEES",color=TextPrimary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
@@ -5915,7 +5915,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
     OutlinedButton(onClick={loadEditor(e)},enabled=!busy){Text(if(selectedId==e.optString("id"))"EDITING" else "EDIT PAYROLL")}
     OutlinedButton(onClick={payslipEmployee=JSONObject(e.toString());payslipLauncher.launch("Payslip_"+e.optString("empNo","employee")+"_"+period+".pdf")},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SAVE PAYSLIP PDF")}
    }
-   Divider(color=Color(0xFF334155))
+   Divider(color=Color(0xFFD7E0EC))
   }
   val editing=employees.firstOrNull{it.optString("id")==selectedId}
   if(editing!=null){
