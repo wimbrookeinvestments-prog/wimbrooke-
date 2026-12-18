@@ -307,7 +307,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || (user!!.role=="worker" && activeModule=="POS & Catalogue") || (user!!.role=="manager" && activeModule=="POS & Sales")) -> NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{activeModule="Notifications"},{ 
+  user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || (user!!.role=="worker" && activeModule=="POS & Catalogue") || (user!!.role=="manager" && activeModule=="POS & Sales")) -> MaterialTheme(colorScheme=lightColorScheme(primary=Accent,onPrimary=Color.White,secondary=Accent,onSecondary=Color.White,background=LightPage,onBackground=TextPrimary,surface=LightCard,onSurface=TextPrimary,outline=Color(0xFF9AAAC0))) { NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{activeModule="Notifications"},{ 
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -315,7 +315,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
     token=null; user=null; branches=emptyList(); selectedBranch=null
     identifier=""; password=""; message="You have signed out."; busy=false
    }
-  })
+  }) }
   user!=null && token!=null && posSnapshot!=null && activeModule=="Supplier Payment Request" && user!!.role=="worker" -> NativeSupplierPaymentRequestScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
@@ -886,6 +886,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var displayedItemLimit by remember { mutableStateOf(24) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
+ var cartExpanded by remember { mutableStateOf(false) }
  var checkout by remember { mutableStateOf(false) }
  var customerName by remember { mutableStateOf("") }
  var customerPhone by remember { mutableStateOf("") }
@@ -992,7 +993,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text("These are provisional local records. They are not yet official server receipts.",color=TextPrimary,fontSize=12.sp)
+     Text("These are provisional local records. They are not yet official server receipts.",color=Color(0xFFFFE7BD),fontSize=12.sp)
     }
    }
   }
@@ -1000,7 +1001,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Color(0xFF3B1D22),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFFFB4AB),fontWeight=FontWeight.Bold)
-     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=TextPrimary,fontSize=12.sp)
+     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=Color(0xFFFFDAD6),fontSize=12.sp)
      rejectedOfflineSales.forEach { (id,reason) ->
       Divider(color=Color(0xFF70434A),modifier=Modifier.padding(vertical=6.dp))
       Text(id,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
@@ -1013,7 +1014,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("SAVED SALES — AWAITING SERVER CONFIRMATION",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=TextPrimary,fontSize=12.sp)
+     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=Color(0xFFFFE7BD),fontSize=12.sp)
      Button(onClick={
       val latestPending=readPendingCashierSale(context,user)
       val latestQueue=readOfflineCashierQueue(context,user)
@@ -1068,18 +1069,18 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
        Surface(color=LightCard,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f).padding(vertical=4.dp).heightIn(min=StandardTouchTarget),onClick={
         if(user.role=="worker") cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
        }) {
-        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-          Box(Modifier.size(46.dp).background(Color(0xFF172554),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Accent,fontSize=20.sp,fontWeight=FontWeight.Bold)}
+        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+          Box(Modifier.size(32.dp).background(Color(0xFFE5EEFF),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Accent,fontSize=15.sp,fontWeight=FontWeight.Bold)}
           Column(Modifier.weight(1f)) {
-           Text(item.name,color=TextPrimary,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-           Text(item.type+" · "+item.uom,color=TextSecondary,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+           Text(item.name,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+           Text(item.type+" · "+item.uom,color=TextSecondary,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
           }
          }
          if(item.type=="STOCK")Text("Available: "+String.format(java.util.Locale.US,"%.0f",item.stock),color=TextSecondary,fontSize=10.sp)
          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=15.sp)
-          Text(if(user.role=="worker")"ADD +" else "CATALOGUE",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold)
+          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=13.sp)
+          Text(if(user.role=="worker")"ADD +" else "CATALOGUE",color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold)
          }
         }
        }
@@ -1216,30 +1217,33 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
 
   } else if(user.role=="worker") {
 
-   Divider(color=Color(0xFFE2E8F0))
-  Text("CURRENT CART",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
-  if(cart.isEmpty()) Text("No items added yet.",color=TextSecondary,modifier=Modifier.padding(12.dp))
-  cart.forEachIndexed { index,line ->
-   Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-    Column(Modifier.weight(1f)) {
-     Text(line.first.name,color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Medium)
-     Text(String.format(java.util.Locale.US,"%.2f × %.2f",line.second,line.first.price),color=TextSecondary,fontSize=11.sp)
+   Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp,bottom=8.dp)) {
+    Column(Modifier.padding(10.dp)) {
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+      Column(Modifier.weight(1f)) {
+       Text("CART · ${cart.size} item type(s)",color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+       Text("Subtotal  "+String.format(java.util.Locale.US,"%.2f",total),color=Accent,fontSize=13.sp,fontWeight=FontWeight.Bold)
+      }
+      TextButton(onClick={cartExpanded=!cartExpanded},colors=ButtonDefaults.textButtonColors(contentColor=Accent),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)) { Text(if(cartExpanded)"HIDE ITEMS" else "VIEW ITEMS") }
+     }
+     if(cartExpanded) {
+      if(cart.isEmpty()) Text("No items added yet.",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(vertical=6.dp))
+      cart.forEachIndexed { index,line ->
+       Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+         Text(line.first.name,color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+         Text(String.format(java.util.Locale.US,"%.2f × %.2f",line.second,line.first.price),color=TextSecondary,fontSize=10.sp)
+        }
+        TextButton(onClick={cart=cart.toMutableList().also{it.removeAt(index)}},colors=ButtonDefaults.textButtonColors(contentColor=Accent),contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("REMOVE",fontSize=10.sp)}
+       }
+      }
+     }
+     Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+      OutlinedButton(onClick={cart=emptyList();cartExpanded=false},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent),contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){Text("CLEAR CART",fontSize=11.sp)}
+      Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty()&&pendingSaleJson==null,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)){Text(if(pendingSaleJson==null)"CHECKOUT" else "PENDING SALE",fontSize=11.sp)}
+     }
     }
-    TextButton(onClick={cart=cart.toMutableList().also{it.removeAt(index)}}){Text("REMOVE")}
    }
-  }
-  Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-   Text("Cart subtotal",color=TextPrimary,fontWeight=FontWeight.Bold)
-   Text(String.format(java.util.Locale.US,"%.2f",total),color=TextPrimary,fontWeight=FontWeight.Bold)
-  }
-  if(user.role=="worker") {
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-    OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
-    Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty()&&pendingSaleJson==null,modifier=Modifier.weight(1f)){Text(if(pendingSaleJson==null)"CHECKOUT" else "PENDING SALE")}
-   }
-  } else {
-   Text("Checkout for this role is not connected yet.",color=TextSecondary,fontSize=11.sp)
-  }
   }
   acceptedReceipt?.let { r ->
    val previewReceiptSettings=remember(r.branch){readCachedReceiptSettings(context,r.branch)}
