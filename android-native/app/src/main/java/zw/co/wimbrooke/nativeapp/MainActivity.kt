@@ -883,7 +883,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var selectedCategory by remember { mutableStateOf("ALL") }
- var displayedItemLimit by remember { mutableStateOf(24) }
+ var displayedItemLimit by remember { mutableStateOf(Int.MAX_VALUE) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var cartExpanded by remember { mutableStateOf(false) }
@@ -1062,7 +1062,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    if(visible.isEmpty()) Text("No active items match this search or category.",color=TextSecondary,modifier=Modifier.padding(16.dp))
    val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val columns=when { maxWidth>=1000.dp->4;maxWidth>=720.dp->3;maxWidth>=320.dp->2;else->1 }
+    val columns=when { maxWidth>=1000.dp->4;maxWidth>=720.dp->3;maxWidth>=260.dp->2;else->1 }
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
@@ -1089,7 +1089,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    }
-   if(displayedItemLimit<visible.size) Button(onClick={displayedItemLimit=(displayedItemLimit+24).coerceAtMost(visible.size)},modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text("LOAD MORE ITEMS · "+(visible.size-displayedItemLimit)+" LEFT")}
+   if(visible.size>12) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)12 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=8.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text(if(displayedItemLimit>=visible.size)"COLLAPSE PRODUCTS" else "EXPAND ALL PRODUCTS · "+visible.size)}
   }
   }
   Spacer(Modifier.height(18.dp))
@@ -1215,7 +1215,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
    }
 
-  } else if(user.role=="worker") {
+  } else if(user.role=="worker" && acceptedReceipt==null) {
 
    Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp,bottom=8.dp)) {
     Column(Modifier.padding(10.dp)) {
@@ -1247,49 +1247,57 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
   acceptedReceipt?.let { r ->
    val previewReceiptSettings=remember(r.branch){readCachedReceiptSettings(context,r.branch)}
-   Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
-    Column(Modifier.padding(12.dp)) {
-     Text("PROFESSIONAL RECEIPT PREVIEW",color=Accent,fontWeight=FontWeight.Bold)
-     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(68.dp),contentScale=ContentScale.Fit)
-     Spacer(Modifier.height(9.dp))
-     Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold)
-     if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=TextSecondary,fontSize=10.sp)
-     val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
-     if(receiptContacts.isNotBlank())Text(receiptContacts,color=TextSecondary,fontSize=10.sp)
-     if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=TextSecondary,fontSize=10.sp)
-     Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=TextSecondary,fontSize=9.sp)
-     OutlinedTextField(value=receiptNumberEdit,onValueChange={value->val cleaned=value.take(64);receiptNumberEdit=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
-     Text("This changes the printed receipt number only. The original server transaction ID and sale record remain unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
-     if(r.date.isNotBlank()) Text("DATE: "+r.date,color=TextSecondary,fontSize=10.sp)
-     if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=TextSecondary,fontSize=10.sp)
-     if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=TextSecondary,fontSize=10.sp)
-     Text("CLIENT: "+r.customer,color=TextPrimary,fontSize=11.sp)
-     if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=TextSecondary,fontSize=10.sp)
-     if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=TextSecondary,fontSize=10.sp)
-     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
-     r.lines.forEach { line ->
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-       Column(Modifier.weight(1f)) {
-        Text(line.name,color=TextPrimary,fontSize=11.sp)
-        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=TextSecondary,fontSize=10.sp)
+   androidx.compose.ui.window.Dialog(onDismissRequest={acceptedReceipt=null},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+    Surface(color=LightCard,shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxSize().padding(8.dp)) {
+     Column(Modifier.fillMaxSize().padding(12.dp)) {
+      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+       Text("PROFESSIONAL RECEIPT PREVIEW",color=Accent,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.weight(1f))
+       TextButton(onClick={acceptedReceipt=null},colors=ButtonDefaults.textButtonColors(contentColor=Accent)){Text("CLOSE ✕",fontWeight=FontWeight.Bold)}
+      }
+      Divider(color=Color(0xFFD7E0EC))
+      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=8.dp,bottom=12.dp)) {
+       Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(68.dp),contentScale=ContentScale.Fit)
+       Spacer(Modifier.height(9.dp))
+       Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold)
+       if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=TextSecondary,fontSize=10.sp)
+       val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
+       if(receiptContacts.isNotBlank())Text(receiptContacts,color=TextSecondary,fontSize=10.sp)
+       if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=TextSecondary,fontSize=10.sp)
+       Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=TextSecondary,fontSize=9.sp)
+       OutlinedTextField(value=receiptNumberEdit,onValueChange={value->val cleaned=value.take(64);receiptNumberEdit=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
+       Text("This changes the printed receipt number only. The original server transaction ID and sale record remain unchanged.",color=TextSecondary,fontSize=9.sp)
+       if(r.date.isNotBlank()) Text("DATE: "+r.date,color=TextSecondary,fontSize=10.sp)
+       if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=TextSecondary,fontSize=10.sp)
+       if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=TextSecondary,fontSize=10.sp)
+       Text("CLIENT: "+r.customer,color=TextPrimary,fontSize=11.sp)
+       if(r.customerPhone.isNotBlank())Text("PHONE: "+r.customerPhone,color=TextSecondary,fontSize=10.sp)
+       if(r.customerAddress.isNotBlank())Text("ADDRESS: "+r.customerAddress,color=TextSecondary,fontSize=10.sp)
+       Divider(color=Color(0xFFD7E0EC),modifier=Modifier.padding(vertical=7.dp))
+       r.lines.forEach { line ->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+         Column(Modifier.weight(1f)) {
+          Text(line.name,color=TextPrimary,fontSize=11.sp)
+          Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=TextSecondary,fontSize=10.sp)
+         }
+         Text(String.format(java.util.Locale.US,"%.2f",line.total),color=TextPrimary,fontSize=11.sp)
+        }
        }
-       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=TextPrimary,fontSize=11.sp)
+       Divider(color=Color(0xFFD7E0EC),modifier=Modifier.padding(vertical=7.dp))
+       Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=TextSecondary,fontSize=11.sp)
+       r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=TextSecondary,fontSize=10.sp) }
+       Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+       Text("Status: "+r.status,color=Accent,fontSize=10.sp)
+       Text(previewReceiptSettings.footer.ifBlank{"Thank you for your business."},color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+       Text("Receipt printing and PDF export",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
+       val outputReceipt=r.copy(id=receiptNumberEdit.trim().ifBlank{r.id})
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,outputReceipt);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+outputReceipt.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent),contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)){Text("SAVE PDF",fontSize=10.sp)}
+        Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,outputReceipt);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)){Text("THERMAL PRINT",fontSize=10.sp)}
+        OutlinedButton(onClick={try{printCashierReceipt(context,outputReceipt);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent),contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)){Text("ANDROID PRINT",fontSize=10.sp)}
+       }
+       statusMessage?.let{Text(it,color=Accent,fontSize=10.sp,modifier=Modifier.padding(top=8.dp))}
       }
      }
-     Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
-     Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=TextSecondary,fontSize=11.sp)
-     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=TextSecondary,fontSize=10.sp) }
-     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
-     Text("Status: "+r.status,color=Accent,fontSize=10.sp)
-     Text(previewReceiptSettings.footer.ifBlank{"Thank you for your business."},color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
-     Text("Receipt printing and PDF export",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-      val outputReceipt=r.copy(id=receiptNumberEdit.trim().ifBlank{r.id})
-      OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,outputReceipt);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+outputReceipt.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
-      Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,outputReceipt);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
-       OutlinedButton(onClick={try{printCashierReceipt(context,outputReceipt);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
-     }
-     statusMessage?.let{Text(it,color=Accent,fontSize=10.sp)}
     }
    }
   }
@@ -1330,9 +1338,9 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
    Spacer(Modifier.height(24.dp))
    Text(message,color=TextSecondary,fontSize=13.sp)
    Spacer(Modifier.height(20.dp))
-   OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")})
+   OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color(0xFF172033),unfocusedTextColor=Color(0xFF172033),focusedLabelColor=Accent,unfocusedLabelColor=Color(0xFF52627A),focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF8292A8),cursorColor=Accent))
    Spacer(Modifier.height(12.dp))
-   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Color(0xFFB8C2D4)) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Accent) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color(0xFF172033),unfocusedTextColor=Color(0xFF172033),focusedLabelColor=Accent,unfocusedLabelColor=Color(0xFF52627A),focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF8292A8),cursorColor=Accent))
    Spacer(Modifier.height(20.dp))
    Button(onClick=onSignIn,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(12.dp)) {
     if(busy) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp) else Text("SIGN IN",fontWeight=FontWeight.Bold,letterSpacing=1.sp)
