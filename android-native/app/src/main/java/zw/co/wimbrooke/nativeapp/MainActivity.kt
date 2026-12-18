@@ -3188,6 +3188,39 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
   }
   Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Text("PROFIT & LOSS — POSTED ACCOUNTING",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
+  if(user.role!="admin") Text("Administrator access is required for the full financial statement.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  else if(financialLoading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+  else if(financialReport==null) Text(financialError.ifBlank{"Financial statement unavailable."},color=Color(0xFFFFC66D),fontSize=12.sp)
+  else {
+   val currencies=financialReport?.optJSONArray("currencies") ?: org.json.JSONArray()
+   if(currencies.length()==0) Text("No posted accounting entries in this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
+   for(ci in 0 until currencies.length()) {
+    val currency=currencies.optJSONObject(ci) ?: continue
+    val code=currency.optString("currency","USD")
+    val income=currency.optDouble("income",0.0)
+    val expenses=currency.optDouble("expenses",0.0)
+    val profit=currency.optDouble("netProfit",income-expenses)
+    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+     Column(Modifier.padding(12.dp)) {
+      Text(code+" · "+(financialReport?.optString("branch") ?: "ALL BRANCHES"),color=Color.White,fontWeight=FontWeight.Bold)
+      Text("Income: "+String.format(java.util.Locale.US,"%,.2f",income),color=Color(0xFF8BD5A5),fontSize=13.sp)
+      Text("Expenses: "+String.format(java.util.Locale.US,"%,.2f",expenses),color=Color(0xFFFFC66D),fontSize=13.sp)
+      Text((if(profit>=0)"Net profit: " else "Net loss: ")+String.format(java.util.Locale.US,"%,.2f",kotlin.math.abs(profit)),color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp)
+      val lines=currency.optJSONArray("lines") ?: org.json.JSONArray()
+      for(li in 0 until lines.length()) {
+       val line=lines.optJSONObject(li) ?: continue
+       if(line.optString("type")=="EXPENSE" || line.optString("type")=="INCOME") {
+        Text(line.optString("code")+" · "+line.optString("name")+" · "+String.format(java.util.Locale.US,"%,.2f",line.optDouble("balance",0.0)),color=Color(0xFFB8C2D4),fontSize=11.sp)
+       }
+      }
+     }
+    }
+   }
+   Text("Figures use posted journal entries from the accounting ledger. Draft journals are excluded.",color=Color(0xFF9EABC2),fontSize=10.sp)
+  }
+  Text("STOCK MOVEMENT HISTORY",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
+  Text("A complete dated stock-movement ledger is not yet available from the backend. This section will appear when receipt, sale, adjustment and transfer events are recorded consistently; no incomplete activity is presented as a full history.",color=Color(0xFFFFC66D),fontSize=12.sp)
   Text("BRANCH PERFORMANCE",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=10.dp,bottom=6.dp))
   if(branchPerformance.isEmpty()) Text("No branch sales in this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
   branchPerformance.forEach{(branch,sales)->Text(branch+" · "+sales.size+" receipts · "+sales.sumOf{it.total}.let{String.format(java.util.Locale.US,"%,.2f",it)},color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
