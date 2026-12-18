@@ -119,6 +119,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var posSnapshot by remember { mutableStateOf<PosSnapshot?>(null) }
  var activeModule by remember { mutableStateOf<String?>(null) }
  var selectedStockItem by remember { mutableStateOf("") }
+ var popupNotification by remember { mutableStateOf<NativeNotificationRow?>(null) }
 
   val pushPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
    val activeToken=token
@@ -137,6 +138,25 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    }
   }
 
+  LaunchedEffect(user?.id,token) {
+   val activeUser=user ?: return@LaunchedEffect
+   val activeToken=token ?: return@LaunchedEffect
+   var knownIds:Set<String>?=null
+   while(true) {
+    if(hasValidatedNetwork(appContext)) {
+     try {
+      val fresh=visibleNotifications(appContext,activeUser,loadNativeNotifications(activeToken))
+      val currentIds=fresh.map{it.id}.filter{it.isNotBlank()}.toSet()
+      val previous=knownIds
+      if(previous!=null) popupNotification=fresh.firstOrNull{it.id.isNotBlank() && it.id !in previous}
+      knownIds=currentIds
+      saveNotificationCache(appContext,activeUser,fresh)
+     } catch(_:Exception) { }
+    }
+    delay(5000)
+   }
+  }
+ 
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   cacheStaffUser(appContext,staff)
   enqueueOfflineCashierSync(appContext,staff)
@@ -269,6 +289,9 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    }
   }
  }
+  popupNotification?.let { notice ->
+   AlertDialog(onDismissRequest={popupNotification=null},title={Text(notice.title.ifBlank{"New notification"})},text={Text(notice.message.ifBlank{"You have a new Wimbrooke notification."})},confirmButton={TextButton(onClick={popupNotification=null;activeModule="Notifications"}){Text("VIEW NOTIFICATIONS")}},dismissButton={TextButton(onClick={popupNotification=null}){Text("DISMISS")}})
+  }
 }
 
 private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withContext(Dispatchers.IO) {
