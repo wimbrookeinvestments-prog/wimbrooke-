@@ -577,7 +577,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val logoWidth=(contentWidth*0.58f).toInt().coerceAtLeast(42)
  val logoHeight=(logoWidth*160f/240f).toInt()
  val lineGap=bodySize+3f
- val headerHeight=16f+logoHeight+5f+companyLines.size*(bodySize+4f)+addressLines.size*lineGap+contactLines.size*lineGap+8f
+ val headerHeight=16f+logoHeight+12f+companyLines.size*(bodySize+4f)+addressLines.size*lineGap+contactLines.size*lineGap+8f
  val detailsHeight=detailRows.sumOf{it.second.size.toDouble()}.toFloat()*lineGap+10f
  val itemHeight=itemRows.sumOf{it.second.size.toDouble()}.toFloat()*lineGap+itemRows.size*(bodySize+5f)+12f
  val totalsRows=2+(if(pending&&pendingAmount>0.005)1 else 0)+(if(receipt.creditPrincipal>0.005)2 else 0)+(if(provisional)1 else 0)
@@ -587,7 +587,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val doc=PdfDocument()
  val page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,1).create())
  val canvas=page.canvas
- var y=if(paperMm==210)48f else 14f
+ var y=if(paperMm==210)48f else 8f
  fun centeredLine(text:String,size:Float,bold:Boolean=false,color:Int=ink,spacing:Float=bodySize+3f){
   setStyle(size,bold,color,Paint.Align.CENTER)
   canvas.drawText(text,width/2f,y,paint)
@@ -626,7 +626,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
     val h=logoHeight
     logo.setBounds((width-w)/2,y.toInt(),(width+w)/2,y.toInt()+h)
     logo.draw(canvas)
-    y+=h+5f
+    y+=h+12f
    }
   }catch(_:Exception){}
   companyLines.forEach{centeredLine(it,bodySize+2f,true,ink,bodySize+4f)}
