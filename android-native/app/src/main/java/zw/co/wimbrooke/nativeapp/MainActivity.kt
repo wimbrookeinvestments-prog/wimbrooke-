@@ -513,6 +513,8 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
  val contentWidth=right-left
  val bodySize=when(paperMm){58->6.2f;80->7.4f;110->8.2f;else->9f}
  val smallSize=bodySize
+ val currencyLabel=if(receipt.currency.equals("USD",true)) "$" else receipt.currency
+ fun money(value:Double)=currencyLabel+String.format(java.util.Locale.US,"%.2f",value)
  val ink=android.graphics.Color.rgb(25,30,40)
  val muted=android.graphics.Color.rgb(70,70,70)
  val warning=android.graphics.Color.rgb(170,75,20)
@@ -552,8 +554,8 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   "DATE" to receipt.date,
   "CASHIER" to receipt.cashier,
   "CLIENT" to receipt.customer,
-  "PAYMENT" to receipt.payments.joinToString(" + "){it.mode+" ("+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",it.amount)+")"}.ifBlank{"CASH"},
-  "AMOUNT PAID" to (receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",receipt.amountPaid)),
+  "PAYMENT" to receipt.payments.joinToString(" + "){it.mode+" ("+money(it.amount)+")"}.ifBlank{"CASH"},
+  "AMOUNT PAID" to money(receipt.amountPaid),
   "STATUS" to receipt.status
  )
  if(receipt.customerPhone.isNotBlank())details.add(4,"PHONE" to receipt.customerPhone)
@@ -642,11 +644,11 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
   y+=lineGap
   itemRows.forEach{(item,descriptionLines)->
    descriptionLines.forEach{setStyle(smallSize,false,ink);canvas.drawText(it,left,y,paint);y+=lineGap}
-   val qtyAndPrice=item.quantity+" x "+receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",item.unitPrice)
+   val qtyAndPrice=item.quantity+" "+item.unit+" x "+money(item.unitPrice)
    setStyle(smallSize,false,muted)
    canvas.drawText(qtyAndPrice,left,y,paint)
    setStyle(smallSize,false,ink,Paint.Align.RIGHT)
-   canvas.drawText(receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",item.total),right,y,paint)
+   canvas.drawText(money(item.total),right,y,paint)
    y+=lineGap+2f
   }
   y+=2f
@@ -655,7 +657,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
    setStyle(size,bold,ink)
    canvas.drawText(label,left,y,paint)
    setStyle(size,bold,ink,Paint.Align.RIGHT)
-   canvas.drawText(receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",value),right,y,paint)
+   canvas.drawText(money(value),right,y,paint)
    y+=lineGap
   }
   amountRow("SUBTOTAL",receipt.subtotal,true)
@@ -664,7 +666,7 @@ private fun createCashierReceiptPdf(context:android.content.Context,receipt:Nati
    setStyle(smallSize,false,ink)
    canvas.drawText(pay.mode,left,y,paint)
    setStyle(smallSize,false,ink,Paint.Align.RIGHT)
-   canvas.drawText(receipt.currency+" "+String.format(java.util.Locale.US,"%.2f",pay.amount),right,y,paint)
+   canvas.drawText(money(pay.amount),right,y,paint)
    y+=lineGap
   }
   if(pending&&pendingAmount>0.005)amountRow("VERIFY PENDING",pendingAmount,true)
