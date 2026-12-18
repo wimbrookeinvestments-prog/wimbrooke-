@@ -5314,6 +5314,60 @@ private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
  OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
 }
 
+private fun writeNativePayrollPayslip(output:java.io.OutputStream,employee:JSONObject,branch:String,period:String) {
+ val basic=employee.optDouble("basicSalary")
+ val ot15=employee.optDouble("ot15Hours")*6.5
+ val ot20=employee.optDouble("ot20Hours")*9.0
+ val bonus=employee.optDouble("bonus")
+ val allowance=employee.optDouble("cashIn")
+ val paye=employee.optDouble("paye")
+ val nssa=employee.optDouble("nssa")
+ val medical=employee.optDouble("medicalAid")
+ val funeral=employee.optDouble("funeralPolicy")
+ val gross=basic+ot15+ot20+bonus+allowance
+ val deductions=paye+nssa+medical+funeral
+ val net=gross-deductions
+ val doc=PdfDocument()
+ val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,1).create())
+ val canvas=page.canvas
+ val title=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.rgb(20,35,60);textSize=24f;typeface=android.graphics.Typeface.DEFAULT_BOLD}
+ val heading=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.rgb(20,35,60);textSize=13f;typeface=android.graphics.Typeface.DEFAULT_BOLD}
+ val body=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.DKGRAY;textSize=12f}
+ val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.LTGRAY;strokeWidth=1f}
+ val money=java.util.Locale.US
+ fun amount(v:Double)=String.format(money,"%.2f",v)
+ canvas.drawText("WIMBROOKE",40f,55f,title)
+ canvas.drawText("EMPLOYEE PAYSLIP",40f,88f,heading)
+ canvas.drawText("Branch: "+branch,40f,122f,body)
+ canvas.drawText("Pay period: "+period,40f,143f,body)
+ canvas.drawText("Employee: "+employee.optString("fullName",employee.optString("name","Employee")),40f,177f,body)
+ canvas.drawText("Employee no.: "+employee.optString("empNo","—"),40f,198f,body)
+ canvas.drawText("Position: "+employee.optString("position","—"),40f,219f,body)
+ canvas.drawLine(40f,240f,555f,240f,line)
+ canvas.drawText("EARNINGS",40f,270f,heading)
+ var y=296f
+ fun row(label:String,value:Double){canvas.drawText(label,48f,y,body);canvas.drawText(amount(value),455f,y,body);y+=25f}
+ row("Basic salary",basic)
+ row("Overtime 1.5x (existing system rate)",ot15)
+ row("Overtime 2x (existing system rate)",ot20)
+ row("Bonus",bonus)
+ row("Allowance / cash-in",allowance)
+ canvas.drawLine(40f,y,555f,y,line);y+=28f
+ canvas.drawText("Gross earnings",48f,y,heading);canvas.drawText(amount(gross),455f,y,heading);y+=38f
+ canvas.drawText("DEDUCTIONS",40f,y,heading);y+=26f
+ row("PAYE",paye);row("NSSA",nssa);row("Medical aid",medical);row("Funeral policy",funeral)
+ canvas.drawLine(40f,y,555f,y,line);y+=30f
+ canvas.drawText("TOTAL DEDUCTIONS",48f,y,heading);canvas.drawText(amount(deductions),455f,y,heading);y+=42f
+ canvas.drawText("NET PAY",48f,y,title);canvas.drawText(amount(net),430f,y,title);y+=55f
+ canvas.drawLine(40f,y,555f,y,line);y+=28f
+ canvas.drawText("Leave accrued: "+amount(employee.optDouble("leaveAccrued"))+" days",40f,y,body);y+=21f
+ canvas.drawText("Leave taken: "+amount(employee.optDouble("leaveTaken"))+" days",40f,y,body);y+=21f
+ canvas.drawText("Leave remaining: "+amount(employee.optDouble("leaveAccrued")-employee.optDouble("leaveTaken"))+" days",40f,y,body);y+=35f
+ canvas.drawText("Generated from the payroll record. This document is not proof of payment.",40f,y,body)
+ doc.finishPage(page)
+ try{doc.writeTo(output)}finally{doc.close()}
+}
+
 @Composable
 private fun NativePayrollScreen(token:String,userId:String,branches:List<String>,onBack:()->Unit) {
  val context=androidx.compose.ui.platform.LocalContext.current
@@ -5330,6 +5384,18 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
  var leaveAccrued by remember{mutableStateOf("")};var leaveTaken by remember{mutableStateOf("")}
  var empNo by remember{mutableStateOf("")};var position by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
+ var payslipEmployee by remember{mutableStateOf<JSONObject?>(null)}
+ val payslipLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
+  val employee=payslipEmployee
+  payslipEmployee=null
+  if(uri!=null && employee!=null){
+   try{
+    context.contentResolver.openOutputStream(uri)?.use{writeNativePayrollPayslip(it,employee,branch,period)}
+     ?:throw IOException("Could not open the selected file location.")
+    message="Payslip PDF saved."
+   }catch(e:Exception){message=e.message?:"Could not save payslip PDF."}
+  }
+ }
  fun loadEditor(e:JSONObject){
   selectedId=e.optString("id");basic=e.optString("basicSalary","0");ot15=e.optString("ot15Hours","0");ot20=e.optString("ot20Hours","0")
   bonus=e.optString("bonus","0");allowance=e.optString("cashIn","0");paye=e.optString("paye","0");nssa=e.optString("nssa","0")
@@ -5497,6 +5563,7 @@ private fun NativePayrollScreen(token:String,userId:String,branches:List<String>
     Text(e.optString("empNo")+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
     Text("Net "+String.format(java.util.Locale.US,"%.2f",net)+" · Leave remaining "+(e.optDouble("leaveAccrued")-e.optDouble("leaveTaken"))+" days",color=Color(0xFFB8C2D4),fontSize=12.sp)
     OutlinedButton(onClick={loadEditor(e)},enabled=!busy){Text(if(selectedId==e.optString("id"))"EDITING" else "EDIT PAYROLL")}
+    OutlinedButton(onClick={payslipEmployee=JSONObject(e.toString());payslipLauncher.launch("Payslip_"+e.optString("empNo","employee")+"_"+period+".pdf")},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("SAVE PAYSLIP PDF")}
    }
    Divider(color=Color(0xFF334155))
   }
