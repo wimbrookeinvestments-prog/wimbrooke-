@@ -990,31 +990,31 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   if(user.role=="worker" && offlineQueue.isNotEmpty()) {
-   Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+   Surface(color=Color(0xFFFFF4D6),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text("These are provisional local records. They are not yet official server receipts.",color=Color(0xFFFFE7BD),fontSize=12.sp)
+     Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFF80520E),fontWeight=FontWeight.Bold)
+     Text("These are provisional local records. They are not yet official server receipts.",color=Color(0xFF80520E),fontSize=12.sp)
     }
    }
   }
   if(user.role=="worker" && rejectedOfflineSales.isNotEmpty()) {
-   Surface(color=Color(0xFF3B1D22),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+   Surface(color=Color(0xFFFDE8E7),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFFFB4AB),fontWeight=FontWeight.Bold)
-     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=Color(0xFFFFDAD6),fontSize=12.sp)
+     Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFB42318),fontWeight=FontWeight.Bold)
+     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=Color(0xFFB42318),fontSize=12.sp)
      rejectedOfflineSales.forEach { (id,reason) ->
-      Divider(color=Color(0xFF70434A),modifier=Modifier.padding(vertical=6.dp))
+      Divider(color=Color(0xFFE7B8B5),modifier=Modifier.padding(vertical=6.dp))
       Text(id,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
-      Text(reason,color=Color(0xFFFFDAD6),fontSize=11.sp)
+      Text(reason,color=Color(0xFFB42318),fontSize=11.sp)
      }
     }
    }
   }
   if(user.role=="worker" && (pendingSaleJson!=null || offlineQueue.isNotEmpty())) {
-   Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+   Surface(color=Color(0xFFFFF4D6),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("SAVED SALES — AWAITING SERVER CONFIRMATION",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=Color(0xFFFFE7BD),fontSize=12.sp)
+     Text("SAVED SALES — AWAITING SERVER CONFIRMATION",color=Color(0xFF80520E),fontWeight=FontWeight.Bold)
+     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=Color(0xFF80520E),fontSize=12.sp)
      Button(onClick={
       val latestPending=readPendingCashierSale(context,user)
       val latestQueue=readOfflineCashierQueue(context,user)
@@ -1141,7 +1141,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Accent,fontWeight=FontWeight.Bold)
     }
    }
-   statusMessage?.let { Text(it,color=Color(0xFFFFB4AB),fontSize=12.sp) }
+   statusMessage?.let { Text(it,color=Color(0xFFB42318),fontSize=12.sp) }
    val balanced=splitMode=="NONE" || (split>0.0 && kotlin.math.abs(primaryAmount+split-receiptTotal)<0.005)
    Button(onClick={
     if(currency=="ZiG" && rate<=0.0) statusMessage="ZiG checkout is unavailable because the administrator exchange rate has not loaded. Refresh the branch data before continuing."
@@ -1315,8 +1315,8 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
     Text(branch,modifier=Modifier.padding(8.dp))
    }
   }
-  if(branches.isEmpty()) Text("No active branches were returned by production.",color=Color(0xFFFFB4AB))
-  if(error!=null) Text(error,color=Color(0xFFFFB4AB),modifier=Modifier.padding(top=12.dp))
+  if(branches.isEmpty()) Text("No active branches were returned by production.",color=Color(0xFFB42318))
+  if(error!=null) Text(error,color=Color(0xFFB42318),modifier=Modifier.padding(top=12.dp))
   if(busy) CircularProgressIndicator(color=Accent,modifier=Modifier.padding(top=14.dp))
   Spacer(Modifier.height(16.dp))
   OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
@@ -2805,7 +2805,7 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
   NativeBackButton("Workspace",onBack);Text("STOCK REQUESTS",color=TextPrimary,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=12.sp)
   Text(message,color=if(offline||pending.isNotEmpty())Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
-  if(pending.isNotEmpty())Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFF80520E),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=TextPrimary,fontSize=11.sp)}}
+  if(pending.isNotEmpty())Surface(color=Color(0xFFFFF4D6),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFF80520E),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=TextPrimary,fontSize=11.sp)}}
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"REFRESH SAVED REQUESTS" else "REFRESH / SYNC REQUESTS")}
   if(rows.isEmpty())Text("No stock requests found for this branch.",color=TextSecondary,modifier=Modifier.padding(12.dp))
   rows.forEach{item->Surface(color=LightCard,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){Column(Modifier.padding(13.dp)){
@@ -4008,7 +4008,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    listOf("Accounts" to accountCount,"Posted" to postedCount,"Drafts" to draftCount).forEach{(label,count)->
-    Surface(color=Color(0xFF18243A),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=TextSecondary,fontSize=11.sp);Text(count.toString(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
+    Surface(color=LightCard),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=TextSecondary,fontSize=11.sp);Text(count.toString(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
    }
   }
   OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"REFRESHING…" else "REFRESH ACCOUNTING DATA")}
@@ -4053,7 +4053,7 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
   OutlinedTextField(value=journalRate,onValueChange={journalRate=it},label={Text("Exchange rate")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
   OutlinedTextField(value=journalDescription,onValueChange={journalDescription=it.take(300)},label={Text("Journal description")},enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
   journalLines.forEachIndexed{idx,line->
-   Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(Color(0xFF18243A),RoundedCornerShape(8.dp)).padding(9.dp)){
+   Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(LightPage),RoundedCornerShape(8.dp)).padding(9.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=TextPrimary,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
     Text("ACCOUNT",color=TextSecondary,fontSize=10.sp)
     Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())){
