@@ -944,29 +944,11 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
-  Column(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter)) {
-   BoxWithConstraints(Modifier.fillMaxWidth()) {
-    if(maxWidth < 420.dp) {
-     Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
-      Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-      Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=TextSecondary,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-       FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
-       FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
-       OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
-      }
-     }
-    } else {
-     Row(Modifier.fillMaxWidth().heightIn(min=64.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-       Text("Wimbrooke Investments",color=TextPrimary,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-       Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=TextSecondary,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-      }
-      FilledTonalButton(onClick=onWorkspace,colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-      FilledTonalButton(onClick=onNotifications,colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
-      OutlinedButton(onClick=onSignOut,shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-     }
-    }
+  if(!checkout) {
+   Row(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter, vertical=6.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
+    FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
+    FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
+    OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
    }
   }
   if(!checkout) {
