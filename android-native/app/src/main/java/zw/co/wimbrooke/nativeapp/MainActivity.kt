@@ -1026,15 +1026,20 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  Spacer(Modifier.height(18.dp))
-  Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
-   Column(Modifier.padding(16.dp)) {
-    Text("POS & CATALOGUE",color=Color(0xFFB8C8FF),fontSize=11.sp,fontWeight=FontWeight.Bold)
-    Text("Production catalogue",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
-    Text(snapshot.items.size.toString()+" active saleable items",color=Color(0xFFCBD5E1),fontSize=12.sp)
+  Spacer(Modifier.height(14.dp))
+  Surface(color=Color(0xFF172554),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+    Column(Modifier.weight(1f)) {
+     Text("SALES CATALOGUE",color=Color(0xFFB8C8FF),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+     Text("Find an item",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+     Text(snapshot.items.size.toString()+" items available",color=Color(0xFFCBD5E1),fontSize=12.sp)
+    }
+    Box(Modifier.size(46.dp).background(Color(0xFF263B73),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center) {
+     Text("▦",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+    }
    }
   }
-  Spacer(Modifier.height(14.dp))
+  Spacer(Modifier.height(12.dp))
    OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")})
    Spacer(Modifier.height(10.dp))
    val catalogueCategories=listOf("ALL")+snapshot.items.map{it.type.uppercase()}.distinct().sorted()
@@ -1046,7 +1051,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    if(visible.isEmpty()) Text("No active items match this search or category.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
    val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val columns=when { maxWidth>=900.dp->4;maxWidth>=620.dp->3;maxWidth>=420.dp->2;else->1 }
+    val columns=when { maxWidth>=900.dp->4;maxWidth>=620.dp->3;maxWidth>=360.dp->2;else->1 }
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
@@ -5401,23 +5406,39 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     Text("Branch Operations",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
     Text("Manage activity for your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
     Spacer(Modifier.height(12.dp))
-    listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").forEach { module ->
-     Surface(onClick={onOpen(module)},modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp)) {
-      Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-       Text(module,color=Color.White,fontWeight=FontWeight.Medium)
-       Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").chunked(2).forEach { rowModules ->
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+      rowModules.forEach { module ->
+       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+         Box(Modifier.size(34.dp).background(Color(0xFF203568),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+          Text(module.take(1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=16.sp)
+         }
+         Text(module,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+         Text("OPEN  ›",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+        }
+       }
       }
+      if(rowModules.size==1) Spacer(Modifier.weight(1f))
      }
     }
    } else {
     Text(if(user.role=="admin") "ADMINISTRATOR DASHBOARD" else "WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
     if(user.role=="admin") Text("Manage company operations and administration.",color=Color(0xFFB8C2D4),fontSize=13.sp)
-    modules.forEach { module ->
-     Surface(onClick={onOpen(module)},modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp)) {
-      Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-       Text(module,color=Color.White,fontWeight=FontWeight.Medium)
-       Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    modules.chunked(2).forEach { rowModules ->
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+      rowModules.forEach { module ->
+       Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+         Box(Modifier.size(34.dp).background(Color(0xFF203568),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+          Text(module.take(1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=16.sp)
+         }
+         Text(module,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+         Text("OPEN  ›",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+        }
+       }
       }
+      if(rowModules.size==1) Spacer(Modifier.weight(1f))
      }
     }
    }
