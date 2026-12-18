@@ -66,9 +66,11 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-private val Ink = Color(0xFF090D16)
-private val Card = Color(0xFF101827)
-private val Accent = Color(0xFF0022EE)
+private val Ink = Color(0xFFF4F7FC)
+private val Card = Color(0xFFFFFFFF)
+private val Accent = Color(0xFF175CD3)
+private val TextPrimary = Color(0xFF172B4D)
+private val TextSecondary = Color(0xFF66758A)
 private val PageGutter = 16.dp
 private val ContentMaxWidth = 1200.dp
 private val StandardTouchTarget = 48.dp
@@ -928,7 +930,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    kotlinx.coroutines.delay(5000)
   }
  }
- val visible=snapshot.items.filter { (it.name.contains(query,true)||it.uom.contains(query,true)) && (selectedCategory=="ALL"||it.type.equals(selectedCategory,true)) }
+ val visible=snapshot.items.filter { (it.name.contains(query,true)||it.uom.contains(query,true)) && (selectedCategory=="ALL"||when(selectedCategory){"SERVICES"->it.type.trim().uppercase() in listOf("SERVICE","SERVICES");else->it.type.trim().equals(selectedCategory,true)}) }
  val rate=snapshot.exchangeRate
  val total=cart.sumOf { kotlin.math.round(it.first.price*it.second*100.0)/100.0 }
  val factor=if(currency=="ZiG") rate else 1.0
@@ -937,13 +939,13 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
+ Column(Modifier.fillMaxSize().background(Color(0xFFF4F7FC)).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
   Column(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter)) {
    BoxWithConstraints(Modifier.fillMaxWidth()) {
     if(maxWidth < 420.dp) {
      Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
-      Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-      Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=TextSecondary,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
        TextButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("MENU",fontSize=11.sp)}
        TextButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("🔔",fontSize=14.sp)}
@@ -953,8 +955,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     } else {
      Row(Modifier.fillMaxWidth().heightIn(min=64.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
-       Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-       Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+       Text("Wimbrooke Investments",color=TextPrimary,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+       Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=TextSecondary,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
       }
       TextButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=8.dp)){Text("MENU")}
       TextButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=8.dp)){Text("🔔")}
@@ -965,20 +967,20 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }
   Column(Modifier.weight(1f).widthIn(max=ContentMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter)) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
-   Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
+   Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
   if(user.role=="admin") Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
    Column(Modifier.padding(12.dp)){
-    Text("VIRTUAL PAYMENT BALANCES"+if(onlineAvailable)" · LIVE" else " · LAST SAVED",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold)
+    Text("VIRTUAL PAYMENT BALANCES"+if(onlineAvailable)" · LIVE" else " · LAST SAVED",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
     val walletModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT")
     Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
      Column(Modifier.weight(1f)){
-      Text("USD",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=12.sp)
-      walletModes.forEach{mode->Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(mode,color=Color(0xFF9EABC2),fontSize=9.sp);Text(String.format(java.util.Locale.US,"%,.2f",snapshot.usdWallets[mode]?:0.0),color=Color.White,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
+      Text("USD",color=Accent,fontWeight=FontWeight.Bold,fontSize=12.sp)
+      walletModes.forEach{mode->Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(mode,color=TextSecondary,fontSize=9.sp);Text(String.format(java.util.Locale.US,"%,.2f",snapshot.usdWallets[mode]?:0.0),color=TextPrimary,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
      }
      Column(Modifier.weight(1f)){
-      Text("ZiG",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=12.sp)
-      walletModes.forEach{mode->Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(mode,color=Color(0xFF9EABC2),fontSize=9.sp);Text(String.format(java.util.Locale.US,"%,.2f",snapshot.zigWallets[mode]?:0.0),color=Color.White,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
+      Text("ZiG",color=Accent,fontWeight=FontWeight.Bold,fontSize=12.sp)
+      walletModes.forEach{mode->Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(mode,color=TextSecondary,fontSize=9.sp);Text(String.format(java.util.Locale.US,"%,.2f",snapshot.zigWallets[mode]?:0.0),color=TextPrimary,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
      }
     }
    }
@@ -987,7 +989,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text("These are provisional local records. They are not yet official server receipts.",color=Color.White,fontSize=12.sp)
+     Text("These are provisional local records. They are not yet official server receipts.",color=TextPrimary,fontSize=12.sp)
     }
    }
   }
@@ -995,10 +997,10 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Color(0xFF3B1D22),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFFFB4AB),fontWeight=FontWeight.Bold)
-     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=Color.White,fontSize=12.sp)
+     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=TextPrimary,fontSize=12.sp)
      rejectedOfflineSales.forEach { (id,reason) ->
       Divider(color=Color(0xFF70434A),modifier=Modifier.padding(vertical=6.dp))
-      Text(id,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+      Text(id,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
       Text(reason,color=Color(0xFFFFDAD6),fontSize=11.sp)
      }
     }
@@ -1008,7 +1010,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("SAVED SALES — AWAITING SERVER CONFIRMATION",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
-     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=Color.White,fontSize=12.sp)
+     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=TextPrimary,fontSize=12.sp)
      Button(onClick={
       val latestPending=readPendingCashierSale(context,user)
       val latestQueue=readOfflineCashierQueue(context,user)
@@ -1030,31 +1032,33 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(14.dp))
-  Surface(color=Color(0xFF172554),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+  Surface(color=Color(0xFFEAF1FF),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
     Column(Modifier.weight(1f)) {
-     Text("SALES CATALOGUE",color=Color(0xFFB8C8FF),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
-     Text("Find an item",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-     Text(snapshot.items.size.toString()+" items available",color=Color(0xFFCBD5E1),fontSize=12.sp)
+     Text("SALES CATALOGUE",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+     Text("Find an item",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+     Text(snapshot.items.size.toString()+" items available",color=TextSecondary,fontSize=12.sp)
     }
-    Box(Modifier.size(46.dp).background(Color(0xFF263B73),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center) {
-     Text("▦",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+    Box(Modifier.size(46.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center) {
+     Text("▦",color=TextPrimary,fontSize=25.sp,fontWeight=FontWeight.Bold)
     }
    }
   }
   Spacer(Modifier.height(12.dp))
    OutlinedTextField(query,{query=it;displayedItemLimit=24},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")})
    Spacer(Modifier.height(10.dp))
-   val catalogueCategories=listOf("ALL")+snapshot.items.map{it.type.uppercase()}.distinct().sorted()
+   fun catalogueType(item:CatalogueItem):String = when(item.type.trim().uppercase()) { "SERVICE","SERVICES" -> "SERVICES"; "STOCK" -> "STOCK"; else -> item.type.trim().uppercase().ifBlank { "OTHER" } }
+
+   val catalogueCategories=listOf("ALL")+snapshot.items.map{catalogueType(it)}.distinct().sorted()
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
     catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category;displayedItemLimit=24},label={Text(if(category=="ALL")"All items" else category)})}
    }
    Spacer(Modifier.height(10.dp))
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("CATALOGUE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold);Text(visible.size.toString()+" items",color=Color(0xFF9EABC2),fontSize=11.sp)}
-   if(visible.isEmpty()) Text("No active items match this search or category.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("CATALOGUE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(visible.size.toString()+" items",color=TextSecondary,fontSize=11.sp)}
+   if(visible.isEmpty()) Text("No active items match this search or category.",color=TextSecondary,modifier=Modifier.padding(16.dp))
    val displayedItems=visible.take(displayedItemLimit)
    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val columns=when { maxWidth>=900.dp->4;maxWidth>=620.dp->3;maxWidth>=360.dp->2;else->1 }
+    val columns=when { maxWidth>=1000.dp->4;maxWidth>=720.dp->3;maxWidth>=380.dp->2;else->1 }
     displayedItems.chunked(columns).forEach { rowItems ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
       rowItems.forEach { item ->
@@ -1063,16 +1067,16 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
        }) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
          Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-          Box(Modifier.size(46.dp).background(Color(0xFF172554),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Color(0xFFB8C8FF),fontSize=20.sp,fontWeight=FontWeight.Bold)}
+          Box(Modifier.size(46.dp).background(Color(0xFF172554),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Accent,fontSize=20.sp,fontWeight=FontWeight.Bold)}
           Column(Modifier.weight(1f)) {
-           Text(item.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-           Text(item.type+" · "+item.uom,color=Color(0xFF9EABC2),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+           Text(item.name,color=TextPrimary,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+           Text(item.type+" · "+item.uom,color=TextSecondary,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
           }
          }
-         if(item.type=="STOCK")Text("Available: "+String.format(java.util.Locale.US,"%.0f",item.stock),color=Color(0xFF9EABC2),fontSize=10.sp)
+         if(item.type=="STOCK")Text("Available: "+String.format(java.util.Locale.US,"%.0f",item.stock),color=TextSecondary,fontSize=10.sp)
          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp)
-          Text(if(user.role=="worker")"ADD +" else "CATALOGUE",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=15.sp)
+          Text(if(user.role=="worker")"ADD +" else "CATALOGUE",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold)
          }
         }
        }
@@ -1092,10 +1096,13 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
   }){Text("PRINT TEST")}},dismissButton={TextButton(onClick={showCalibrationConfirm=false},enabled=!calibrationBusy){Text("CANCEL")}})
  }
  if(user.role=="worker" && checkout) {
-   TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
-   Text("PAYMENT DETAILS",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
-   Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
-   Text("1 USD = "+String.format(java.util.Locale.US,"%.2f",rate)+" ZiG · administrator rate",color=Color(0xFF9EABC2),fontSize=11.sp)
+
+  Column(Modifier.weight(1f).fillMaxWidth().widthIn(max=ContentMaxWidth).verticalScroll(rememberScrollState()).padding(horizontal=PageGutter)) {
+
+  TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
+   Text("PAYMENT DETAILS",color=TextPrimary,fontSize=19.sp,fontWeight=FontWeight.Bold)
+   Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Accent,fontWeight=FontWeight.Bold)
+   Text("1 USD = "+String.format(java.util.Locale.US,"%.2f",rate)+" ZiG · administrator rate",color=TextSecondary,fontSize=11.sp)
    Spacer(Modifier.height(10.dp))
    OutlinedTextField(customerName,{customerName=it.take(120)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Customer name")})
    Spacer(Modifier.height(8.dp))
@@ -1103,18 +1110,18 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Spacer(Modifier.height(8.dp))
    OutlinedTextField(customerAddress,{customerAddress=it.take(500)},Modifier.fillMaxWidth(),label={Text("Customer address (optional)")},minLines=2)
    Spacer(Modifier.height(10.dp))
-   Text("RECEIPT CURRENCY",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Text("RECEIPT CURRENCY",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     listOf("USD","ZiG").forEach { c -> FilterChip(selected=currency==c,onClick={currency=c;splitAmount="0.00"},label={Text(c)}) }
    }
    Spacer(Modifier.height(10.dp))
-   Text("PRIMARY PAYMENT MODE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Text("PRIMARY PAYMENT MODE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
    paymentModes.forEach { mode -> Row(verticalAlignment=Alignment.CenterVertically) {
     RadioButton(selected=primaryMode==mode,onClick={primaryMode=mode})
-    Text(mode,color=Color.White,fontSize=13.sp)
+    Text(mode,color=TextPrimary,fontSize=13.sp)
    } }
    Spacer(Modifier.height(8.dp))
-   Text("SPLIT MODE (OPTIONAL)",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Text("SPLIT MODE (OPTIONAL)",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
    Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically) {
     FilterChip(selected=splitMode=="NONE",onClick={splitMode="NONE";splitAmount="0.00"},label={Text("None")})
     splitModes.forEach { mode -> FilterChip(selected=splitMode==mode,onClick={splitMode=mode},label={Text(mode,fontSize=10.sp)}) }
@@ -1124,9 +1131,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("Primary amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",primaryAmount),color=Color.White,fontWeight=FontWeight.Bold)
-     if(splitMode!="NONE") Text("Split amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",split),color=Color(0xFFB8C2D4))
-     Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFF9CB5FF),fontWeight=FontWeight.Bold)
+     Text("Primary amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",primaryAmount),color=TextPrimary,fontWeight=FontWeight.Bold)
+     if(splitMode!="NONE") Text("Split amount: "+currency+" "+String.format(java.util.Locale.US,"%.2f",split),color=TextSecondary)
+     Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Accent,fontWeight=FontWeight.Bold)
     }
    }
    statusMessage?.let { Text(it,color=Color(0xFFFFB4AB),fontSize=12.sp) }
@@ -1201,22 +1208,25 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    },enabled=!submitting && (currency!="ZiG" || rate>0.0),modifier=Modifier.fillMaxWidth().height(50.dp)) {
     Text(if(submitting)"PLEASE WAIT…" else "COMPLETE SALE",fontWeight=FontWeight.Bold)
    }
+   }
+
   } else if(user.role=="worker") {
-  Divider(color=Color(0xFF334155))
-  Text("CURRENT CART",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
-  if(cart.isEmpty()) Text("No items added yet.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+
+   Divider(color=Color(0xFFE2E8F0))
+  Text("CURRENT CART",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  if(cart.isEmpty()) Text("No items added yet.",color=TextSecondary,modifier=Modifier.padding(12.dp))
   cart.forEachIndexed { index,line ->
    Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
-     Text(line.first.name,color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Medium)
-     Text(String.format(java.util.Locale.US,"%.2f × %.2f",line.second,line.first.price),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(line.first.name,color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Medium)
+     Text(String.format(java.util.Locale.US,"%.2f × %.2f",line.second,line.first.price),color=TextSecondary,fontSize=11.sp)
     }
     TextButton(onClick={cart=cart.toMutableList().also{it.removeAt(index)}}){Text("REMOVE")}
    }
   }
   Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-   Text("Cart subtotal",color=Color.White,fontWeight=FontWeight.Bold)
-   Text(String.format(java.util.Locale.US,"%.2f",total),color=Color.White,fontWeight=FontWeight.Bold)
+   Text("Cart subtotal",color=TextPrimary,fontWeight=FontWeight.Bold)
+   Text(String.format(java.util.Locale.US,"%.2f",total),color=TextPrimary,fontWeight=FontWeight.Bold)
   }
   if(user.role=="worker") {
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -1224,54 +1234,54 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty()&&pendingSaleJson==null,modifier=Modifier.weight(1f)){Text(if(pendingSaleJson==null)"CHECKOUT" else "PENDING SALE")}
    }
   } else {
-   Text("Checkout for this role is not connected yet.",color=Color(0xFF8491A8),fontSize=11.sp)
+   Text("Checkout for this role is not connected yet.",color=TextSecondary,fontSize=11.sp)
   }
   }
   acceptedReceipt?.let { r ->
    val previewReceiptSettings=remember(r.branch){readCachedReceiptSettings(context,r.branch)}
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
     Column(Modifier.padding(12.dp)) {
-     Text("PROFESSIONAL RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
+     Text("PROFESSIONAL RECEIPT PREVIEW",color=Accent,fontWeight=FontWeight.Bold)
      Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(68.dp),contentScale=ContentScale.Fit)
      Spacer(Modifier.height(9.dp))
-     Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
-     if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold)
+     if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=TextSecondary,fontSize=10.sp)
      val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
-     if(receiptContacts.isNotBlank())Text(receiptContacts,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=Color(0xFF9EABC2),fontSize=9.sp)
+     if(receiptContacts.isNotBlank())Text(receiptContacts,color=TextSecondary,fontSize=10.sp)
+     if(previewReceiptSettings.tin.isNotBlank())Text("TIN: "+previewReceiptSettings.tin,color=TextSecondary,fontSize=10.sp)
+     Text("PAPER: "+(if(previewReceiptSettings.paperWidth=="A4")"A4" else previewReceiptSettings.paperWidth+"mm"),color=TextSecondary,fontSize=9.sp)
      OutlinedTextField(value=receiptNumberEdit,onValueChange={value->val cleaned=value.take(64);receiptNumberEdit=cleaned;saveReceiptNumberOverride(context,user.id,r.id,cleaned)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Receipt number (cashier editable)")})
      Text("This changes the printed receipt number only. The original server transaction ID and sale record remain unchanged.",color=Color(0xFFFFD180),fontSize=9.sp)
-     if(r.date.isNotBlank()) Text("DATE: "+r.date,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     Text("CLIENT: "+r.customer,color=Color.White,fontSize=11.sp)
-     if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=Color(0xFFCBD5E1),fontSize=10.sp)
-     if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=Color(0xFFCBD5E1),fontSize=10.sp)
+     if(r.date.isNotBlank()) Text("DATE: "+r.date,color=TextSecondary,fontSize=10.sp)
+     if(r.branch.isNotBlank()) Text("BRANCH: "+r.branch,color=TextSecondary,fontSize=10.sp)
+     if(r.cashier.isNotBlank()) Text("CASHIER: "+r.cashier,color=TextSecondary,fontSize=10.sp)
+     Text("CLIENT: "+r.customer,color=TextPrimary,fontSize=11.sp)
+     if(r.customerPhone.isNotBlank()) Text("PHONE: "+r.customerPhone,color=TextSecondary,fontSize=10.sp)
+     if(r.customerAddress.isNotBlank()) Text("ADDRESS: "+r.customerAddress,color=TextSecondary,fontSize=10.sp)
      Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
      r.lines.forEach { line ->
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
        Column(Modifier.weight(1f)) {
-        Text(line.name,color=Color.White,fontSize=11.sp)
-        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=Color(0xFFCBD5E1),fontSize=10.sp)
+        Text(line.name,color=TextPrimary,fontSize=11.sp)
+        Text(line.quantity+" "+line.unit+" × "+String.format(java.util.Locale.US,"%.2f",line.unitPrice),color=TextSecondary,fontSize=10.sp)
        }
-       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=Color.White,fontSize=11.sp)
+       Text(String.format(java.util.Locale.US,"%.2f",line.total),color=TextPrimary,fontSize=11.sp)
       }
      }
      Divider(color=Color(0xFF475569),modifier=Modifier.padding(vertical=7.dp))
-     Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=Color(0xFFCBD5E1),fontSize=11.sp)
-     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=Color(0xFFCBD5E1),fontSize=10.sp) }
-     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
-     Text("Status: "+r.status,color=Color(0xFFB8C8FF),fontSize=10.sp)
-     Text(previewReceiptSettings.footer.ifBlank{"Thank you for your business."},color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
-     Text("Receipt printing and PDF export",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
+     Text("SUBTOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.subtotal),color=TextSecondary,fontSize=11.sp)
+     r.payments.forEach { payment -> Text(payment.mode+" · "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",payment.amount),color=TextSecondary,fontSize=10.sp) }
+     Text("TOTAL  "+r.currency+" "+String.format(java.util.Locale.US,"%.2f",r.total),color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+     Text("Status: "+r.status,color=Accent,fontSize=10.sp)
+     Text(previewReceiptSettings.footer.ifBlank{"Thank you for your business."},color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+     Text("Receipt printing and PDF export",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
       val outputReceipt=r.copy(id=receiptNumberEdit.trim().ifBlank{r.id})
       OutlinedButton(onClick={try{pendingReceiptPdf=createCashierReceiptPdf(context,outputReceipt);receiptPdfLauncher.launch("Wimbrooke-Receipt-"+outputReceipt.id+".pdf")}catch(e:Exception){statusMessage=e.message?:"Receipt PDF could not be prepared."}},modifier=Modifier.weight(1f)){Text("SAVE RECEIPT PDF")}
       Button(onClick={scope.launch{try{printCashierReceiptToConnectedPrinter(context,outputReceipt);statusMessage="Receipt data sent to connected thermal printer."}catch(e:Exception){statusMessage=e.message?:"Thermal printer could not receive the receipt."}}},modifier=Modifier.weight(1f)){Text("THERMAL PRINT")}
        OutlinedButton(onClick={try{printCashierReceipt(context,outputReceipt);statusMessage="Receipt sent to Android print service."}catch(e:Exception){statusMessage=e.message?:"Could not open Android printing."}},modifier=Modifier.weight(1f)){Text("ANDROID PRINT")}
      }
-     statusMessage?.let{Text(it,color=Color(0xFFB8C8FF),fontSize=10.sp)}
+     statusMessage?.let{Text(it,color=Accent,fontSize=10.sp)}
     }
    }
   }
@@ -1280,9 +1290,9 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
 @Composable
 private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boolean,onSelect:(String)->Unit,onSignOut:()->Unit) {
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().padding(22.dp),verticalArrangement=Arrangement.Center) {
-  Text("Wimbrooke Investments",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
+  Text("Wimbrooke Investments",color=TextPrimary,fontSize=22.sp,fontWeight=FontWeight.Bold)
   Spacer(Modifier.height(8.dp))
-  Text("Administrator · Select Branch",color=Color(0xFF9EABC2),fontSize=14.sp)
+  Text("Administrator · Select Branch",color=TextSecondary,fontSize=14.sp)
   Spacer(Modifier.height(22.dp))
   branches.forEach { branch ->
    Button(onClick={onSelect(branch)},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),shape=RoundedCornerShape(12.dp)) {
@@ -2797,25 +2807,25 @@ private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:
 
 @Composable
 private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,onReports:()->Unit) {
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+ Column(Modifier.fillMaxSize().background(Color(0xFFF4F7FC)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
-    Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-    Text("Accountant",color=Color(0xFF9EABC2),fontSize=13.sp)
+    Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+    Text("Accountant",color=TextSecondary,fontSize=13.sp)
    }
-   TextButton(onClick={onReports()}) { Text("REPORTS",color=Color.White) }
+   TextButton(onClick={onReports()}) { Text("REPORTS",color=TextPrimary) }
   }
   Spacer(Modifier.height(22.dp))
-  Text("FINANCE & CONTROL",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-  Text("Accountant Dashboard",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
+  Text("FINANCE & CONTROL",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Text("Accountant Dashboard",color=TextPrimary,fontSize=23.sp,fontWeight=FontWeight.Bold)
   Spacer(Modifier.height(6.dp))
-  Text(user.branch.ifBlank{"Assigned branch"},color=Color(0xFFB8C2D4),fontSize=13.sp)
+  Text(user.branch.ifBlank{"Assigned branch"},color=TextSecondary,fontSize=13.sp)
   Spacer(Modifier.height(20.dp))
   Surface(onClick=onTransfers,modifier=Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp)) {
    Column(Modifier.padding(18.dp)) {
-    Text("Branch Transfers",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    Text("Branch Transfers",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=16.sp)
     Spacer(Modifier.height(6.dp))
-    Text("Review transfers arriving at your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Text("Review transfers arriving at your assigned branch.",color=TextSecondary,fontSize=13.sp)
     Spacer(Modifier.height(10.dp))
     Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
    }
@@ -2823,9 +2833,9 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
   Spacer(Modifier.height(10.dp))
   Surface(onClick=onReports,modifier=Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp)) {
    Column(Modifier.padding(18.dp)) {
-    Text("Reports & Analytics",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    Text("Reports & Analytics",color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=16.sp)
     Spacer(Modifier.height(6.dp))
-    Text("View available business reports.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Text("View available business reports.",color=TextSecondary,fontSize=13.sp)
     Spacer(Modifier.height(10.dp))
     Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
    }
@@ -5380,12 +5390,12 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
- Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=20.dp)) {
+ Column(Modifier.fillMaxSize().background(Color(0xFFF4F7FC)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter, vertical=20.dp)) {
   BoxWithConstraints(Modifier.fillMaxWidth()) {
    if(maxWidth < 420.dp) {
     Column(Modifier.fillMaxWidth()) {
-     Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-     Text(role,color=Color(0xFF9EABC2),fontSize=12.sp)
+     Text("Wimbrooke Investments",color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+     Text(role,color=TextSecondary,fontSize=12.sp)
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
       TextButton(onClick={onOpen("Notifications")},contentPadding=PaddingValues(horizontal=8.dp)){Text("🔔")}
       TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp)){Text("SIGN OUT",fontSize=10.sp)}
@@ -5393,32 +5403,32 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
     }
    } else {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-     Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
+     Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=TextSecondary,fontSize=13.sp)}
      TextButton(onClick={onOpen("Notifications")}){Text("🔔")}
      TextButton(onClick=onSignOut){Text("SIGN OUT")}
     }
    }
   }
   Spacer(Modifier.height(18.dp))
-  Text(user.fullName.ifBlank{user.username},color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-  if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(user.fullName.ifBlank{user.username},color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+  if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=TextSecondary,fontSize=12.sp)
   Spacer(Modifier.height(20.dp))
   if(activeModule==null) {
    if(user.role=="manager") {
-    Text("MANAGER DASHBOARD",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-    Text("Branch Operations",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
-    Text("Manage activity for your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Text("MANAGER DASHBOARD",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+    Text("Branch Operations",color=TextPrimary,fontSize=22.sp,fontWeight=FontWeight.Bold)
+    Text("Manage activity for your assigned branch.",color=TextSecondary,fontSize=13.sp)
     Spacer(Modifier.height(12.dp))
     listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").chunked(2).forEach { rowModules ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
       rowModules.forEach { module ->
        Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-         Box(Modifier.size(34.dp).background(Color(0xFF203568),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
-          Text(module.take(1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=16.sp)
+         Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+          Text(module.take(1),color=Accent,fontWeight=FontWeight.Bold,fontSize=16.sp)
          }
-         Text(module,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         Text("OPEN  ›",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+         Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+         Text("OPEN  ›",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold)
         }
        }
       }
@@ -5426,18 +5436,18 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
      }
     }
    } else {
-    Text(if(user.role=="admin") "ADMINISTRATOR DASHBOARD" else "WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-    if(user.role=="admin") Text("Manage company operations and administration.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Text(if(user.role=="admin") "ADMINISTRATOR DASHBOARD" else "WORKSPACE",color=TextSecondary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+    if(user.role=="admin") Text("Manage company operations and administration.",color=TextSecondary,fontSize=13.sp)
     modules.chunked(2).forEach { rowModules ->
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
       rowModules.forEach { module ->
        Surface(onClick={onOpen(module)},modifier=Modifier.weight(1f).padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-         Box(Modifier.size(34.dp).background(Color(0xFF203568),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
-          Text(module.take(1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,fontSize=16.sp)
+         Box(Modifier.size(34.dp).background(Color(0xFFD8E5FF),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+          Text(module.take(1),color=Accent,fontWeight=FontWeight.Bold,fontSize=16.sp)
          }
-         Text(module,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
-         Text("OPEN  ›",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+         Text(module,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=13.sp,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+         Text("OPEN  ›",color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold)
         }
        }
       }
@@ -5447,13 +5457,13 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
    }
   } else {
    TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
-   Text(activeModule.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+   Text(activeModule.uppercase(),color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
    Spacer(Modifier.height(12.dp))
    Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp)) {
-     Text("Section not yet mapped",color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text("Section not yet mapped",color=TextPrimary,fontWeight=FontWeight.SemiBold)
      Spacer(Modifier.height(6.dp))
-     Text("This menu item does not have a verified native screen yet. Return to the workspace; no production records were changed.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+     Text("This menu item does not have a verified native screen yet. Return to the workspace; no production records were changed.",color=TextSecondary,fontSize=13.sp)
     }
    }
   }
