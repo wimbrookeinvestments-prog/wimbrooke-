@@ -103,6 +103,27 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         val data = message.data
+        // Device tokens are registered to one authenticated account. Reject
+        // any push whose supplied recipient metadata conflicts with this device.
+        val session = try {
+            val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            EncryptedSharedPreferences.create(
+                this, "wimbrooke_session", key,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (_: Exception) { return }
+        if (session.getString("token", null).isNullOrBlank()) return
+        val recipientId = data["recipient_user_id"] ?: data["user_id"]
+        val recipientRole = data["recipient_role"] ?: data["role"]
+        val recipientBranch = data["recipient_branch"] ?: data["branch"]
+        val identity = data["account_user_id"]
+        val role = data["account_role"]
+        val branch = data["account_branch"]
+        if (recipientId != null && identity != null && recipientId != identity) return
+        if (recipientRole != null && role != null && recipientRole != role) return
+        if (!recipientBranch.isNullOrBlank() && !branch.isNullOrBlank() &&
+            !recipientBranch.equals(branch, ignoreCase = true)) return
         val title = data["title"] ?: message.notification?.title ?: "Wimbrooke update"
         val body = data["body"] ?: message.notification?.body ?: "There is a new business notification."
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -111,8 +132,12 @@ class WimbrookeFirebaseMessagingService : FirebaseMessagingService() {
                 WIMBROOKE_NOTIFICATION_CHANNEL, "Wimbrooke business alerts", NotificationManager.IMPORTANCE_HIGH
             ).apply { description = "Important updates from your Wimbrooke business system." })
         }
+        val notificationId = data["notification_id"] ?: data["id"].orEmpty()
+        val destination = data["target_module"] ?: data["destination"].orEmpty()
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("wimbrooke_notification_id", notificationId)
+            putExtra("wimbrooke_notification_destination", destination)
         }
         val pendingIntent = PendingIntent.getActivity(
             this, 4102, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
