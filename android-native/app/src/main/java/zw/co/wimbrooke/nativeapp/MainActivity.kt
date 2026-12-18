@@ -1034,6 +1034,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      if(primaryAmount>0.0)legs.add(primaryMode to primaryAmount)
      if(splitMode!="NONE" && split>0.0)legs.add(splitMode to split)
      scope.launch {
+      var retryPayload:String?=null
       try {
        if(!hasValidatedNetwork(context)) {
         val exactPayload=buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
@@ -1058,13 +1059,33 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
         statusMessage="Sale saved locally as provisional. It is not an official server receipt."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
-        val exactPayload=pendingSaleJson ?: buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId).also { savePendingCashierSale(context,user,it);pendingSaleJson=it }
+        // Every checkout gets its own request ID. A previous pending request must never block a new sale.
+        val exactPayload=buildCashierSalePayload(cart,currency,customerName,customerPhone,customerAddress,legs,requestId)
+        retryPayload=exactPayload
+        savePendingCashierSale(context,user,exactPayload);pendingSaleJson=exactPayload
         acceptedReceipt=submitNativeCashierSale(token,exactPayload,requestId)
         clearPendingCashierSale(context,user);pendingSaleJson=null
         statusMessage="Sale accepted by production. Receipt "+(acceptedReceipt?.id ?: "")+" is confirmed."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false;onSaleAccepted()
        }
-      } catch(e:Exception) { statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected." }
+      } catch(e:Exception) {
+       val failedPayload=retryPayload
+       if(!failedPayload.isNullOrBlank()) {
+        // Preserve the exact request and ID for idempotent background retry, then allow the next sale.
+        val savedId=try{JSONObject(failedPayload).optString("clientRequestId")}catch(_:Exception){""}
+        val latest=readOfflineCashierQueue(context,user)
+        if(savedId.isNotBlank() && latest.none { runCatching { JSONObject(it).optString("clientRequestId")==savedId }.getOrDefault(false) }) {
+         writeOfflineCashierQueue(context,user,latest+failedPayload)
+        }
+        clearPendingCashierSale(context,user);pendingSaleJson=null
+        offlineQueue=readOfflineCashierQueue(context,user)
+        enqueueOfflineCashierSync(context,user)
+        statusMessage="Sale saved securely and queued for confirmation. You can continue with the next sale; this sale is not marked paid until the server confirms it."
+        cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
+       } else {
+        statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected."
+       }
+      }
       finally { submitting=false }
      }
     }
@@ -1326,6 +1347,23 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   if(authenticatedStaff.role!="worker" || authenticatedStaff.id!=expectedUserId || !authenticatedStaff.branch.equals(expectedBranch,true)) return Result.retry()
   val staff=readCachedStaffUser(applicationContext) ?: return Result.retry()
   if(staff.role!="worker" || staff.id!=expectedUserId || !staff.branch.equals(expectedBranch,true)) return Result.retry()
+  // Recover the legacy single pending-sale slot before processing the normal queue.
+  // The request ID is retained so a retry cannot create a duplicate sale.
+  val legacyPending=readPendingCashierSale(applicationContext,staff)
+  if(!legacyPending.isNullOrBlank()) {
+   val legacyId=try{JSONObject(legacyPending).optString("clientRequestId")}catch(_:Exception){""}
+   if(legacyId.isBlank()) return Result.retry()
+   try {
+    submitNativeCashierSale(token,legacyPending,legacyId)
+    clearPendingCashierSale(applicationContext,staff)
+   } catch(e:Exception) {
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) {
+     saveOfflineCashierRejection(applicationContext,staff,legacyId,e.message ?: "Server rejected saved sale (HTTP "+e.statusCode+").")
+     return Result.failure()
+    }
+    return Result.retry()
+   }
+  }
   val queued=readOfflineCashierQueue(applicationContext,staff)
   if(queued.isEmpty()) return Result.success()
   val rejected=readOfflineCashierRejections(applicationContext,staff)
