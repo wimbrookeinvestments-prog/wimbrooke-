@@ -1639,6 +1639,14 @@ private suspend fun loadCashierSales(token:String):List<CashierSaleRow> = withCo
  }
 }
 
+private suspend fun voidCashierSale(token:String,receiptId:String,reason:String):JSONObject = withContext(Dispatchers.IO) {
+ val encoded=java.net.URLEncoder.encode(receiptId,"UTF-8")
+ val payload=JSONObject().put("reason",reason.trim().take(240))
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/receipts/"+encoded+"/void")
+  .header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+ request(req) { raw -> JSONObject(raw) }
+}
+
 private suspend fun reprintCashierReceipt(token:String,receiptId:String):NativeReceipt = withContext(Dispatchers.IO) {
  val encoded=java.net.URLEncoder.encode(receiptId,"UTF-8")
  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/cashier/receipts/"+encoded+"/reprint").header("Authorization","Bearer "+token).post("".toRequestBody(jsonType)).build()
@@ -1851,6 +1859,7 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
   if(uri!=null&&bytes!=null) scope.launch { try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="Receipt PDF saved." } catch(e:Exception){message=e.message?:"Receipt PDF could not be saved."} }
  }
  var view by remember { mutableStateOf("home") };var pendingPdf by remember { mutableStateOf<ByteArray?>(null) };var selectedDayMillis by remember { mutableStateOf<Long?>(null) }
+ var voidTarget by remember { mutableStateOf<CashierSaleRow?>(null) };var voidReason by remember { mutableStateOf("") };var voidingSale by remember { mutableStateOf(false) };
  var fromDateMillis by remember { mutableStateOf<Long?>(null) };var toDateMillis by remember { mutableStateOf<Long?>(null) }
  var appliedFromMillis by remember { mutableStateOf<Long?>(null) };var appliedToMillis by remember { mutableStateOf<Long?>(null) }
  val pdfLauncher= rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
@@ -1918,6 +1927,12 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
     Text(sale.currency+" "+String.format(java.util.Locale.US,"%.2f",sale.total),color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold)
     if(sale.paymentSummary.isNotBlank())Text(sale.paymentSummary,color=TextSecondary,fontSize=11.sp)
     OutlinedButton(onClick={if(loadingReceipt)return@OutlinedButton;scope.launch{loadingReceipt=true;try{val loaded=if(sale.status.startsWith("PROVISIONAL")){val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0;val payload=readOfflineCashierQueue(context,user).firstOrNull{runCatching{offlineReceiptFromPayload(it,user,user.branch,rate).id==sale.id}.getOrDefault(false)}?:throw IOException("The provisional sale is no longer in the local queue.");offlineReceiptFromPayload(payload,user,user.branch,rate)}else reprintCashierReceipt(token,sale.id);receipt=loaded;historyReceiptNumber=readReceiptNumberOverride(context,user.id,loaded.id).ifBlank{loaded.id};message=if(sale.status.startsWith("PROVISIONAL"))"Local provisional receipt. Not server verified." else "Receipt retrieved from production."}catch(e:Exception){message=e.message?:"Receipt could not be retrieved."}finally{loadingReceipt=false}}},enabled=!loadingReceipt&&(sale.status.startsWith("PROVISIONAL")||hasValidatedNetwork(context)),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(loadingReceipt)"LOADING RECEIPT…" else if(sale.status.startsWith("PROVISIONAL"))"VIEW LOCAL RECEIPT" else "REPRINT RECEIPT · ONLINE ONLY")}
+    if(!sale.status.equals("VOIDED",true)&&!sale.status.startsWith("PROVISIONAL",true)) OutlinedButton(
+     onClick={voidTarget=sale;voidReason=""},
+     enabled=!voidingSale&&hasValidatedNetwork(context),
+     modifier=Modifier.fillMaxWidth().padding(top=6.dp)
+    ){Text(if(hasValidatedNetwork(context))"VOID SALE · ONLINE ONLY" else "VOID SALE · CONNECT TO INTERNET")}
+
    } } }
    receipt?.let { r -> Surface(color=Color(0xFF0A1647),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Column(Modifier.padding(16.dp)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("RECEIPT PREVIEW",color=TextSecondary,fontWeight=FontWeight.Bold);TextButton(onClick={receipt=null}){Text("CLOSE")}}
@@ -1943,6 +1958,36 @@ private fun NativeCashierSalesHistoryScreen(user:StaffUser,token:String,onBack:(
    }} }
   }
  }
+ if(voidTarget!=null) androidx.compose.material3.AlertDialog(
+  onDismissRequest={if(!voidingSale)voidTarget=null},
+  title={Text("Void sale?")},
+  text={
+   Column {
+    Text("This asks the server to reverse the sale, restore eligible stock and reverse its financial/customer effects. Voiding is not available offline.")
+    Spacer(Modifier.height(10.dp))
+    Text("Receipt: "+(voidTarget?.id.orEmpty()),fontWeight=FontWeight.SemiBold)
+    OutlinedTextField(value=voidReason,onValueChange={voidReason=it.take(240)},label={Text("Reason for voiding")},placeholder={Text("Enter a clear reason")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=4)
+   }
+  },
+  confirmButton={TextButton(enabled=!voidingSale&&voidReason.trim().isNotEmpty()&&hasValidatedNetwork(context),onClick={
+   val target=voidTarget?:return@TextButton
+   scope.launch {
+    voidingSale=true
+    try {
+     voidCashierSale(token,target.id,voidReason)
+     message="Sale "+target.id+" was voided by the server."
+     voidTarget=null;receipt=null
+     val official=loadCashierSales(token)
+     saveCashierSalesCache(context,user,official)
+     sales=combineCashierSales(official,offlineCashierRows(context,user))
+    } catch(e:Exception) {
+     message=e.message?: "Sale could not be voided. Refresh and check its status before retrying."
+    } finally { voidingSale=false }
+   }
+  }){Text(if(voidingSale)"VOIDING…" else "CONFIRM VOID")}},
+  dismissButton={TextButton(enabled=!voidingSale,onClick={voidTarget=null}){Text("CANCEL")}}
+ )
+
 }
 
 private data class NativeNotificationRow(val id:String,val title:String,val message:String,val createdAt:String,val isRead:Boolean)
