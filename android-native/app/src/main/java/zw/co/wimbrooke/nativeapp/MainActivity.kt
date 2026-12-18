@@ -5038,6 +5038,12 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
  val scope=rememberCoroutineScope()
  var autoPrint by remember(user.id){mutableStateOf(readAutoPrintEnabled(context,user.id))}
  var paperWidth by remember(snapshot.branch,snapshot.receiptSettings.paperWidth){mutableStateOf(if(snapshot.receiptSettings.paperWidth in listOf("58","80","110","A4"))snapshot.receiptSettings.paperWidth else "80")}
+ var businessName by remember(snapshot.branch,snapshot.receiptSettings.name){mutableStateOf(snapshot.receiptSettings.name)}
+ var businessAddress by remember(snapshot.branch,snapshot.receiptSettings.address){mutableStateOf(snapshot.receiptSettings.address)}
+ var businessPhone by remember(snapshot.branch,snapshot.receiptSettings.phone){mutableStateOf(snapshot.receiptSettings.phone)}
+ var businessCell by remember(snapshot.branch,snapshot.receiptSettings.cell){mutableStateOf(snapshot.receiptSettings.cell)}
+ var businessTin by remember(snapshot.branch,snapshot.receiptSettings.tin){mutableStateOf(snapshot.receiptSettings.tin)}
+ var receiptFooter by remember(snapshot.branch,snapshot.receiptSettings.footer){mutableStateOf(snapshot.receiptSettings.footer)}
  var busy by remember{mutableStateOf(false)}
  var calibration by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
@@ -5053,6 +5059,37 @@ private fun NativeReceiptSettingsScreen(user:StaffUser,snapshot:PosSnapshot,toke
    Switch(checked=autoPrint,onCheckedChange={enabled->autoPrint=enabled;saveAutoPrintEnabled(context,user.id,enabled)})
   }
   if(user.role=="admin") {
+   Text("RECEIPT BUSINESS INFORMATION",color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
+   Text("This information is printed at the top or bottom of receipts for "+snapshot.branch+".",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(bottom=8.dp))
+   OutlinedTextField(value=businessName,onValueChange={businessName=it},label={Text("Business / receipt name")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   OutlinedTextField(value=businessAddress,onValueChange={businessAddress=it},label={Text("Business address")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   OutlinedTextField(value=businessPhone,onValueChange={businessPhone=it},label={Text("Telephone")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   OutlinedTextField(value=businessCell,onValueChange={businessCell=it},label={Text("Mobile number")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   OutlinedTextField(value=businessTin,onValueChange={businessTin=it},label={Text("TIN / tax number")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   OutlinedTextField(value=receiptFooter,onValueChange={receiptFooter=it},label={Text("Receipt footer / thank-you message")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+   Button(onClick={
+    if(!hasValidatedNetwork(context))message="Connect to the internet before saving official receipt information."
+    else scope.launch {
+     busy=true
+     try {
+      val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(snapshot.branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+      val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+      val live=root.optJSONObject("state")?:throw IOException("The branch state is unavailable.")
+      val baseline=JSONObject(live.toString())
+      val settings=live.optJSONObject("receiptSettings")?:JSONObject()
+      val branchSettings=settings.optJSONObject(snapshot.branch)?:JSONObject()
+      branchSettings.put("name",businessName.trim()).put("address",businessAddress.trim()).put("phone",businessPhone.trim()).put("cell",businessCell.trim()).put("tin",businessTin.trim()).put("footer",receiptFooter.trim())
+      settings.put(snapshot.branch,branchSettings);live.put("receiptSettings",settings)
+      val body=JSONObject().put("state",live).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+      val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+      withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+      val updated=snapshot.copy(receiptSettings=snapshot.receiptSettings.copy(name=businessName.trim(),address=businessAddress.trim(),phone=businessPhone.trim(),cell=businessCell.trim(),tin=businessTin.trim(),footer=receiptFooter.trim()))
+      cachePosSnapshot(context,updated)
+      message="Receipt business information saved for "+snapshot.branch+"."
+     } catch(e:Exception){message=e.message?:"Could not save receipt information."}
+     finally{busy=false}
+    }
+   },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"SAVING…" else "SAVE RECEIPT INFORMATION")}
    Text("RECEIPT PAPER WIDTH · "+(if(paperWidth=="A4")"A4" else paperWidth+"mm"),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
     listOf("58","80","110","A4").forEach { width ->
