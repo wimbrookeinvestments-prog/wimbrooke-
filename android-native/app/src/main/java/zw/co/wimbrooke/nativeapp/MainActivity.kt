@@ -43,6 +43,8 @@ import androidx.security.crypto.MasterKey
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -157,8 +159,34 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    }
   }
  
+  LaunchedEffect(user?.id,token,selectedBranch) {
+   val activeUser=user ?: return@LaunchedEffect
+   val activeToken=token ?: return@LaunchedEffect
+   while(true) {
+    if(hasValidatedNetwork(appContext)) {
+     try {
+      if(activeUser.role=="admin" && selectedBranch==null) {
+       val latest=withContext(Dispatchers.IO){getPosState(activeToken,null)}
+       branches=latest.branches
+       cachePosSnapshot(appContext,latest)
+      } else {
+       val branch=if(activeUser.role=="admin")selectedBranch.orEmpty() else activeUser.branch
+       if(branch.isNotBlank()) {
+        val latest=withContext(Dispatchers.IO){getPosState(activeToken,branch)}
+        cachePosSnapshot(appContext,latest)
+        posSnapshot=latest
+        if(activeUser.role=="admin")branches=latest.branches
+       }
+      }
+     } catch(_:Exception) { /* Keep the last complete cached snapshot when the server is unavailable. */ }
+    }
+    delay(30_000)
+   }
+  }
+
  suspend fun prepareWorkspace(accessToken:String,staff:StaffUser) {
   cacheStaffUser(appContext,staff)
+  scheduleWimbrookeSystemSync(appContext,staff)
   enqueueOfflineCashierSync(appContext,staff)
   if(staff.role=="admin") {
    if(hasValidatedNetwork(appContext)) {
@@ -292,6 +320,19 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   popupNotification?.let { notice ->
    AlertDialog(onDismissRequest={popupNotification=null},title={Text(notice.title.ifBlank{"New notification"})},text={Text(notice.message.ifBlank{"You have a new Wimbrooke notification."})},confirmButton={TextButton(onClick={popupNotification=null;activeModule="Notifications"}){Text("VIEW NOTIFICATIONS")}},dismissButton={TextButton(onClick={popupNotification=null}){Text("DISMISS")}})
   }
+}
+
+private fun scheduleWimbrookeSystemSync(context:android.content.Context,user:StaffUser) {
+ if(user.id.isBlank())return
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val periodic=PeriodicWorkRequestBuilder<WimbrookeSystemSyncWorker>(15,TimeUnit.MINUTES)
+  .setInputData(androidx.work.workDataOf("userId" to user.id,"role" to user.role,"branch" to user.branch))
+  .setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniquePeriodicWork("wimbrooke-system-sync-"+user.id,ExistingPeriodicWorkPolicy.KEEP,periodic)
+ val immediate=OneTimeWorkRequestBuilder<WimbrookeSystemSyncWorker>()
+  .setInputData(androidx.work.workDataOf("userId" to user.id,"role" to user.role,"branch" to user.branch))
+  .setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-system-sync-now-"+user.id,ExistingWorkPolicy.KEEP,immediate)
 }
 
 private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withContext(Dispatchers.IO) {
@@ -1430,6 +1471,48 @@ class OfflineManagerStockRequestSyncWorker(appContext:android.content.Context,pa
  }
 }
 
+
+class WimbrookeSystemSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params) {
+ override suspend fun doWork():Result {
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val session=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)}catch(_:Exception){return Result.retry()}
+  val token=session.getString("token",null) ?: return Result.success()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()} ?: return Result.failure()
+  val expectedRole=inputData.getString("role")?.takeIf{it.isNotBlank()} ?: return Result.failure()
+  val expectedBranch=inputData.getString("branch").orEmpty()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){
+   return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()
+  }
+  if(authenticated.id!=expectedUserId || authenticated.role!=expectedRole || authenticated.role !in listOf("admin","manager","worker"))return Result.failure()
+  val cached=readCachedStaffUser(applicationContext) ?: return Result.retry()
+  if(cached.id!=expectedUserId || cached.role!=expectedRole || !cached.branch.equals(expectedBranch,true))return Result.failure()
+  try {
+   if(authenticated.role=="admin") {
+    val overview=getPosState(token,null)
+    cachePosSnapshot(applicationContext,overview)
+    for(branch in overview.branches.distinct()) {
+     if(branch.isBlank())continue
+     cachePosSnapshot(applicationContext,getPosState(token,branch))
+    }
+   } else {
+    if(authenticated.branch.isBlank())return Result.failure()
+    cachePosSnapshot(applicationContext,getPosState(token,authenticated.branch))
+   }
+   saveNotificationCache(applicationContext,authenticated,visibleNotifications(applicationContext,authenticated,loadNativeNotifications(token)))
+   when(authenticated.role) {
+    "worker" -> enqueueOfflineCashierSync(applicationContext,authenticated)
+    "manager" -> {
+     enqueueOfflineManagerStockRequestSync(applicationContext,authenticated)
+     if(readPaymentVerificationQueue(applicationContext,authenticated.id).isNotEmpty())schedulePaymentVerificationSync(applicationContext,authenticated)
+    }
+    "admin" -> if(readPaymentVerificationQueue(applicationContext,authenticated.id).isNotEmpty())schedulePaymentVerificationSync(applicationContext,authenticated)
+   }
+   return Result.success()
+  } catch(e:Exception) {
+   return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()
+  }
+ }
+}
 
 private fun cashierSalesCachePrefs(context:android.content.Context):android.content.SharedPreferences {
  val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
