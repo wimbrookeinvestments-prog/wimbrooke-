@@ -3246,6 +3246,8 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     paymentPerformance.forEach{(mode,list)->pdfAnalytics.add(listOf("Payment methods",mode,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.amount})))}
     customerBalances.forEach{(name,list)->pdfAnalytics.add(listOf("Customer credit",name,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.balanceDue})+" "+list.first().currency))}
     lowStockItems.forEach{item->pdfAnalytics.add(listOf("Low stock",item.name,"1",item.stock.toString()+" "+item.uom+" remaining; minimum "+item.minStock+"; branch "+user.branch))}
+    val financialCurrencies=financialReport?.optJSONArray("currencies") ?: org.json.JSONArray()
+    for(fi in 0 until financialCurrencies.length()){val f=financialCurrencies.optJSONObject(fi) ?: continue;val cur=f.optString("currency","USD");pdfAnalytics.add(listOf("Profit & Loss",cur+" income","",String.format(java.util.Locale.US,"%,.2f",f.optDouble("income"))));pdfAnalytics.add(listOf("Profit & Loss",cur+" expenses","",String.format(java.util.Locale.US,"%,.2f",f.optDouble("expenses"))));pdfAnalytics.add(listOf("Profit & Loss",cur+" net profit/loss","",String.format(java.util.Locale.US,"%,.2f",f.optDouble("netProfit"))))}
     pendingPdf=buildNativeReportPdf(context,filtered,company,from,to,pdfAnalytics);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
    },modifier=Modifier.weight(1f)){Text("SAVE PDF (.pdf)")}
   }
@@ -3278,7 +3280,10 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     customerBalances.forEach{(name,list)->creditRows.add(listOf(name,list.first().currency,list.sumOf{it.balanceDue}))}
     val lowStockRows=mutableListOf<List<Any?>>();lowStockRows.add(listOf("Item","Stock","Unit","Minimum","Branch"))
     lowStockItems.forEach{item->lowStockRows.add(listOf(item.name,item.stock,item.uom,item.minStock,user.branch))}
-    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows,"Branch_Performance" to branchRows,"Cashier_Performance" to cashierRows,"Payment_Methods" to paymentRows,"Customer_Credit" to creditRows,"Low_Stock" to lowStockRows))
+    val profitLossRows=mutableListOf<List<Any?>>();profitLossRows.add(listOf("Currency","Account_Code","Account","Type","Amount"))
+    val plCurrencies=financialReport?.optJSONArray("currencies") ?: org.json.JSONArray()
+    for(fi in 0 until plCurrencies.length()){val f=plCurrencies.optJSONObject(fi) ?: continue;val cur=f.optString("currency","USD");profitLossRows.add(listOf(cur,"","TOTAL INCOME","INCOME",f.optDouble("income")));profitLossRows.add(listOf(cur,"","TOTAL EXPENSES","EXPENSE",f.optDouble("expenses")));profitLossRows.add(listOf(cur,"","NET PROFIT / LOSS","NET",f.optDouble("netProfit")));val lines=f.optJSONArray("lines") ?: org.json.JSONArray();for(li in 0 until lines.length()){val line=lines.optJSONObject(li) ?: continue;if(line.optString("type")=="EXPENSE"||line.optString("type")=="INCOME")profitLossRows.add(listOf(cur,line.optString("code"),line.optString("name"),line.optString("type"),line.optDouble("balance")))}}
+    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows,"Branch_Performance" to branchRows,"Cashier_Performance" to cashierRows,"Payment_Methods" to paymentRows,"Customer_Credit" to creditRows,"Low_Stock" to lowStockRows,"Profit_Loss" to profitLossRows))
     excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
    },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
   }
