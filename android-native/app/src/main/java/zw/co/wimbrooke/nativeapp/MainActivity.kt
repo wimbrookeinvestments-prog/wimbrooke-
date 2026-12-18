@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -1170,6 +1171,7 @@ private fun BranchSelectionScreen(branches:List<String>,error:String?,busy:Boole
 
 @Composable
 private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:String,onPassword:(String)->Unit,message:String,busy:Boolean,onSignIn:()->Unit) {
+ var showPassword by remember { mutableStateOf(false) }
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF14265A),Ink,Color(0xFF05070C)))).statusBarsPadding().navigationBarsPadding().padding(24.dp),contentAlignment=Alignment.Center) {
   Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(22.dp)).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
    Box(Modifier.size(88.dp).background(Color.White,RoundedCornerShape(50)).padding(5.dp),contentAlignment=Alignment.Center) {
@@ -1184,7 +1186,7 @@ private fun SignInScreen(identifier:String,onIdentifier:(String)->Unit,password:
    Spacer(Modifier.height(20.dp))
    OutlinedTextField(identifier,onIdentifier,Modifier.fillMaxWidth(),singleLine=true,label={Text("Username or email")})
    Spacer(Modifier.height(12.dp))
-   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+   OutlinedTextField(password,onPassword,Modifier.fillMaxWidth(),singleLine=true,label={Text("Password")},visualTransformation=if(showPassword) VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={ IconButton(onClick={showPassword=!showPassword},enabled=!busy){ Text(if(showPassword) "👁" else "◉",fontSize=18.sp,color=Color(0xFFB8C2D4)) } },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
    Spacer(Modifier.height(20.dp))
    Button(onClick=onSignIn,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(12.dp)) {
     if(busy) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp) else Text("SIGN IN",fontWeight=FontWeight.Bold,letterSpacing=1.sp)
