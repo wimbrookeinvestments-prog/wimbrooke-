@@ -3265,7 +3265,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
   lowStockItems.forEach{item->Text(item.name+" · "+item.stock+" "+item.uom+" remaining (minimum "+item.minStock+")",color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
 
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   OutlinedButton(enabled=filtered.isNotEmpty()&&!loading&&!invalidRange,onClick={
+   OutlinedButton(enabled=(filtered.isNotEmpty()||stockMovements.isNotEmpty()||financialReport!=null)&&!loading&&!invalidRange,onClick={
     try { val pdfAnalytics=mutableListOf<List<String>>()
     branchPerformance.forEach{(name,list)->pdfAnalytics.add(listOf("Branch performance",name,list.size.toString(),listOf("USD","ZiG").joinToString(" | "){cur->cur+": "+String.format(java.util.Locale.US,"%,.2f",list.filter{it.currency==cur}.sumOf{it.total})}))}
     cashierPerformance.forEach{(name,list)->pdfAnalytics.add(listOf("Cashier performance",name,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.total})+" "+list.first().currency))}
@@ -3279,7 +3279,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    },modifier=Modifier.weight(1f)){Text("SAVE PDF (.pdf)")}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   OutlinedButton(enabled=filtered.isNotEmpty()&&!loading,onClick={
+   OutlinedButton(enabled=(filtered.isNotEmpty()||stockMovements.isNotEmpty()||financialReport!=null)&&!loading&&!invalidRange,onClick={
     val daily=filtered.groupBy{nativeReportDay(it.date)}.filterKeys{it.isNotBlank()}.toSortedMap()
     val salesRows=mutableListOf<List<Any?>>()
     salesRows.add(listOf("Receipt_No","Date","Branch","Customer","Status","Currency","Exchange_Rate","Total","Payments"))
