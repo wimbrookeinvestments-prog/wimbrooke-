@@ -221,7 +221,7 @@ internal fun NativePrinterScreen(onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = LightCard)) {
+        Card(colors = CardDefaults.cardColors(containerColor = PrinterCard)) {
             Column(Modifier.padding(14.dp)) {
                 Text(if (connected == null) "NO PRINTER CONNECTED" else "CONNECTED · $connected",
                     color = if (connected == null) Color(0xFFB45309) else Color(0xFF156B3E), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
