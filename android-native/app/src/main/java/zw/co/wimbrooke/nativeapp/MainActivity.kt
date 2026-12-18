@@ -2236,6 +2236,8 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  }
 }
 
+}
+
 @Composable
 private fun NativeNotificationsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  val scope= rememberCoroutineScope();val context=LocalContext.current
