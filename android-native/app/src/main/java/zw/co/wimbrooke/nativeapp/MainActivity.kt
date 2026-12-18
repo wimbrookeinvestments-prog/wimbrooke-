@@ -1090,7 +1090,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
      }
     }
    }
-   if(visible.size>12) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)12 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text(if(displayedItemLimit>=visible.size)"SHOW FEWER PRODUCTS  ↑" else "SHOW ALL "+visible.size+" PRODUCTS  ↓",fontWeight=FontWeight.Bold,fontSize=12.sp)}
+   if(visible.isNotEmpty()) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)12 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text(if(displayedItemLimit>=visible.size)"SHOW FEWER PRODUCTS  ↑" else "SHOW ALL "+visible.size+" PRODUCTS  ↓",fontWeight=FontWeight.Bold,fontSize=12.sp)}
   }
   }
   Spacer(Modifier.height(18.dp))
