@@ -2827,7 +2827,7 @@ private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,
 
 
 data class NativeReportPayment(val mode:String,val amount:Double)
-data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList())
+data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList(),val cashier:String="",val balanceDue:Double=0.0)
 private data class NativeReportCompany(val name:String="Wimbrooke Investments (Pvt) Ltd",val address:String="Stand 420, Commercial Hub, Bulawayo",val phone:String="+263 29 220 4410",val tin:String="2000873930")
 private fun reportCompany(o:JSONObject?):NativeReportCompany = NativeReportCompany(o?.optString("name").orEmpty().ifBlank{"Wimbrooke Investments (Pvt) Ltd"},o?.optString("address").orEmpty().ifBlank{"Stand 420, Commercial Hub, Bulawayo"},o?.optString("phone").orEmpty().ifBlank{"+263 29 220 4410"},o?.optString("tin").orEmpty().ifBlank{"2000873930"})
 private fun nativeReportDay(value:String):String {
@@ -2881,7 +2881,7 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
    val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
    val paymentsJson=o.optJSONArray("payments") ?: org.json.JSONArray()
    val payments=(0 until paymentsJson.length()).mapNotNull { pIndex -> paymentsJson.optJSONObject(pIndex)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } }
-   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
+   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments,o.optString("cashierName",o.optString("cashierUsername")),o.optDouble("balanceDue",o.optDouble("creditBalance",0.0)))
   }
   val cachedBranches=if(user.role=="admin") (0 until (root.optJSONArray("branches")?.length() ?: 0)).mapNotNull{root.optJSONArray("branches")?.optString(it)?.takeIf{v->v.isNotBlank()}} else listOf(user.branch)
    val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().apply{cachedBranches.forEach{put(it)}}).put("company",root.optJSONObject("company") ?: JSONObject()))
@@ -3105,7 +3105,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
      val b=o.optString("branch")
      if(b!=user.branch) null else {
       val status=o.optString("status","").uppercase()
-      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED",o.optDouble("exchangeRate",1.0),(0 until (o.optJSONArray("payments")?.length() ?: 0)).mapNotNull { pi -> o.optJSONArray("payments")?.optJSONObject(pi)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } })
+      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED",o.optDouble("exchangeRate",1.0),(0 until (o.optJSONArray("payments")?.length() ?: 0)).mapNotNull { pi -> o.optJSONArray("payments")?.optJSONObject(pi)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } },o.optString("cashierName",o.optString("cashierUsername")),o.optDouble("balanceDue",o.optDouble("creditBalance",0.0)))
      }
     } }
     offline=true
@@ -3131,6 +3131,12 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  }
  val usd=filtered.filter{it.currency!="ZiG"}.sumOf{it.total}
  val zig=filtered.filter{it.currency=="ZiG"}.sumOf{it.total}
+ val branchPerformance=filtered.groupBy{it.branch}.toSortedMap()
+ val cashierPerformance=filtered.filter{it.cashier.isNotBlank()}.groupBy{it.cashier}.toSortedMap()
+ val paymentPerformance=filtered.flatMap{it.payments}.groupBy{it.mode.ifBlank{"Unspecified"}}.toSortedMap()
+ val customerBalances=filtered.filter{it.balanceDue>0.005}.groupBy{it.customer.ifBlank{"Walk-in Customer"}}
+ val inventorySnapshot=readCachedPosSnapshot(context,user.branch)?.items.orEmpty()
+ val lowStockItems=inventorySnapshot.filter{it.type.equals("STOCK",true)&&it.stock<=it.minStock}.sortedBy{it.stock}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Text("REPORTS & ANALYTICS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -3162,6 +3168,23 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
   }
   Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Text("BRANCH PERFORMANCE",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=10.dp,bottom=6.dp))
+  if(branchPerformance.isEmpty()) Text("No branch sales in this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  branchPerformance.forEach{(branch,sales)->Text(branch+" · "+sales.size+" receipts · "+sales.sumOf{it.total}.let{String.format(java.util.Locale.US,"%,.2f",it)},color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("CASHIER PERFORMANCE",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  if(cashierPerformance.isEmpty()) Text("Cashier names are not available in the loaded sales records.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  cashierPerformance.forEach{(cashier,sales)->Text(cashier+" · "+sales.size+" receipts · "+String.format(java.util.Locale.US,"%,.2f",sales.sumOf{it.total}),color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("PAYMENT METHOD BREAKDOWN",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  if(paymentPerformance.isEmpty()) Text("No payment details recorded for this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  paymentPerformance.forEach{(mode,payments)->Text(mode+" · "+payments.size+" entries · "+String.format(java.util.Locale.US,"%,.2f",payments.sumOf{it.amount}),color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("CUSTOMER CREDIT BALANCES",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  if(customerBalances.isEmpty()) Text("No outstanding balances are recorded in the filtered sales.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  customerBalances.forEach{(customer,sales)->Text(customer+" · Outstanding: "+String.format(java.util.Locale.US,"%,.2f",sales.sumOf{it.balanceDue})+" "+sales.first().currency,color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+  Text("LOW STOCK — "+user.branch,color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+  Text("Based on the last saved catalogue snapshot.",color=Color(0xFF9EABC2),fontSize=10.sp)
+  if(lowStockItems.isEmpty()) Text("No low-stock items in the saved snapshot, or no catalogue snapshot is available.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  lowStockItems.forEach{item->Text(item.name+" · "+item.stock+" "+item.uom+" remaining (minimum "+item.minStock+")",color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
+
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedButton(enabled=filtered.isNotEmpty()&&!loading&&!invalidRange,onClick={
     try { pendingPdf=buildNativeReportPdf(context,filtered,company,from,to);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
