@@ -3226,7 +3226,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
       for(li in 0 until lines.length()) {
        val line=lines.optJSONObject(li) ?: continue
        if(line.optString("type")=="EXPENSE" || line.optString("type")=="INCOME") {
-        Text(line.optString("code")+" · "+line.optString("name")+" · "+String.format(java.util.Locale.US,"%,.2f",line.optDouble("balance",0.0)),color=Color(0xFFB8C2D4),fontSize=11.sp)
+        Text(line.optString("code")+" · "+line.optString("name")+" · "+String.format(java.util.Locale.US,"%,.2f",line.optDouble("periodBalance",0.0)),color=Color(0xFFB8C2D4),fontSize=11.sp)
        }
       }
      }
