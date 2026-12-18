@@ -824,17 +824,31 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
- Column(Modifier.fillMaxSize().background(Ink),horizontalAlignment=Alignment.CenterHorizontally) {
+ Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
   Column(Modifier.fillMaxWidth().widthIn(max=720.dp).padding(horizontal=16.dp)) {
-  Row(Modifier.fillMaxWidth().heightIn(min=64.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Column(Modifier.weight(1f)) {
-    Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
-    Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+   BoxWithConstraints(Modifier.fillMaxWidth()) {
+    if(maxWidth < 420.dp) {
+     Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+      Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
+       TextButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("MENU",fontSize=11.sp)}
+       TextButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("🔔",fontSize=14.sp)}
+       TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("SIGN OUT",fontSize=10.sp)}
+      }
+     }
+    } else {
+     Row(Modifier.fillMaxWidth().heightIn(min=64.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+      Column(Modifier.weight(1f)) {
+       Text("Wimbrooke Investments",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+       Text((if(user.role=="admin") "Administrator" else user.role)+" · "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+      }
+      TextButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=8.dp)){Text("MENU")}
+      TextButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=8.dp)){Text("🔔")}
+      TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp)){Text("SIGN OUT")}
+     }
+    }
    }
-   TextButton(onClick=onWorkspace){Text("MENU")}
-   TextButton(onClick=onNotifications){Text("🔔")}
-   TextButton(onClick=onSignOut){Text("SIGN OUT")}
-  }
   }
   Column(Modifier.weight(1f).widthIn(max=720.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
@@ -1043,7 +1057,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("PROFESSIONAL RECEIPT PREVIEW",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
-     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(76.dp),contentScale=ContentScale.Fit)
+     Image(painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),contentDescription="Wimbrooke receipt logo",modifier=Modifier.fillMaxWidth().height(68.dp),contentScale=ContentScale.Fit)
+     Spacer(Modifier.height(9.dp))
      Text(previewReceiptSettings.name.ifBlank{"WIMBROOKE INVESTMENTS (PVT) LTD"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
      if(previewReceiptSettings.address.isNotBlank())Text(previewReceiptSettings.address,color=Color(0xFFCBD5E1),fontSize=10.sp)
      val receiptContacts=listOf(previewReceiptSettings.phone,previewReceiptSettings.cell).filter{it.isNotBlank()}.distinct().joinToString(" / ")
@@ -4860,11 +4875,24 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
- Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-   Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
-   TextButton(onClick={onOpen("Notifications")}){Text("🔔")}
-   TextButton(onClick=onSignOut){Text("SIGN OUT")}
+ Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+   if(maxWidth < 420.dp) {
+    Column(Modifier.fillMaxWidth()) {
+     Text("Wimbrooke Investments",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+     Text(role,color=Color(0xFF9EABC2),fontSize=12.sp)
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+      TextButton(onClick={onOpen("Notifications")},contentPadding=PaddingValues(horizontal=8.dp)){Text("🔔")}
+      TextButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=8.dp)){Text("SIGN OUT",fontSize=10.sp)}
+     }
+    }
+   } else {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+     Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
+     TextButton(onClick={onOpen("Notifications")}){Text("🔔")}
+     TextButton(onClick=onSignOut){Text("SIGN OUT")}
+    }
+   }
   }
   Spacer(Modifier.height(18.dp))
   Text(user.fullName.ifBlank{user.username},color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
