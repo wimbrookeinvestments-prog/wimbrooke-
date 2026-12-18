@@ -327,7 +327,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    user!=null && token!=null && posSnapshot!=null && activeModule=="Document Settings" && user!!.role=="admin" -> NativeDocumentSettingsScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Catalogue Management" && user!!.role=="admin" -> NativeCatalogueManagementScreen(token!!,posSnapshot!!.branch,{ scope.launch { try{posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: posSnapshot!!.branch)}.also{cachePosSnapshot(appContext,it)}}catch(_:Exception){};activeModule="POS & Catalogue" } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Branch Management" && user!!.role=="admin" -> NativeBranchManagementScreen(token!!,posSnapshot!!.branches,{activeModule="Administrator Dashboard"},{ scope.launch { try { val fresh=withContext(Dispatchers.IO){getPosState(token!!,null)};branches=fresh.branches;selectedBranch=fresh.branch;posSnapshot=fresh;cachePosSnapshot(appContext,fresh) } catch(_:Exception) {} } })
-   user!=null && token!=null && posSnapshot!=null && activeModule=="Fixed Assets & Depreciation" && user!!.role=="admin" -> NativeFixedAssetsScreen(token!!,{activeModule="Ledgers & Accounts"})
+   user!=null && token!=null && posSnapshot!=null && activeModule=="Fixed Assets & Depreciation" && user!!.role=="admin" -> NativeFixedAssetsScreen(token!!,{activeModule="Administrator Dashboard"})
    user!=null && token!=null && posSnapshot!=null && activeModule=="Currency & Exchange Rate" && user!!.role=="admin" -> NativeExchangeRateScreen(posSnapshot!!,token!!,{activeModule="Administrator Dashboard"},{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } })
    user!=null && token!=null && posSnapshot!=null && activeModule=="Bluetooth Devices" && user!!.role in listOf("admin","worker") -> NativePrinterScreen({activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Receipt & Printer Settings" && user!!.role in listOf("admin","worker") -> NativeReceiptSettingsScreen(user!!,posSnapshot!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
@@ -3793,6 +3793,8 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
  var savingJournal by remember{mutableStateOf(false)}
  var trialDeleteTarget by remember{mutableStateOf<JSONObject?>(null)}
  var clearTrialConfirm by remember{mutableStateOf(false)}
+ var selectedTrialKeys by remember{mutableStateOf(setOf<String>())}
+ var deleteSelectedConfirm by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun applyAccountingData(data:JSONObject){
   fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
@@ -3941,17 +3943,58 @@ private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,on
 
   if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
   accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
-  Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
-  if(trial.isNotEmpty())OutlinedButton(onClick={clearTrialConfirm=true},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED TRIAL BALANCE ENTRIES")}
-  trial.forEach{t->
-   Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){
-    Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White)
-    Text("Debit "+t.optDouble("debit")+"   Credit "+t.optDouble("credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)
-    TextButton(onClick={trialDeleteTarget=t},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context)){Text("DELETE JOURNAL ENTRIES FOR THIS ACCOUNT / CURRENCY",color=Color(0xFFFF8A80),fontSize=10.sp)}
-   };Divider(color=Color(0xFF334155))
+  Spacer(Modifier.height(22.dp))
+  Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
+  Text("Select account/currency rows to remove the complete posted journals affecting them.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=4.dp,bottom=10.dp))
+  if(trial.isNotEmpty()){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedButton(onClick={selectedTrialKeys=trial.map{it.optString("code")+"|"+it.optString("currency")}.toSet()},enabled=!busy&&!showingCachedAccounting,modifier=Modifier.weight(1f)){Text("SELECT ALL")}
+    OutlinedButton(onClick={selectedTrialKeys=emptySet()},enabled=selectedTrialKeys.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR SELECTION")}
+   }
+   OutlinedButton(onClick={deleteSelectedConfirm=true},enabled=selectedTrialKeys.isNotEmpty()&&!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("DELETE SELECTED ("+selectedTrialKeys.size+")")}
+   OutlinedButton(onClick={clearTrialConfirm=true},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED JOURNALS")}
   }
-  Text("RECENT JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
-  journals.forEach{j->Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp);Text("Debit "+j.optDouble("total_debit")+"   Credit "+j.optDouble("total_credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
+  trial.forEach{t->
+   val rowKey=t.optString("code")+"|"+t.optString("currency")
+   val chosen=rowKey in selectedTrialKeys
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+     FilterChip(selected=chosen,onClick={selectedTrialKeys=if(chosen)selectedTrialKeys-rowKey else selectedTrialKeys+rowKey},enabled=!busy,label={Text(if(chosen)"SELECTED" else "SELECT")})
+     Column(Modifier.weight(1f)){
+      Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text("Debit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",t.optDouble("credit")),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     }
+    }
+   }
+  }
+  Spacer(Modifier.height(24.dp))
+  Text("RECENT JOURNALS",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)
+  journals.forEach{j->
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.fillMaxWidth().padding(12.dp)){
+     Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
+     Text("Debit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_debit"))+"   Credit "+String.format(java.util.Locale.US,"%.2f",j.optDouble("total_credit")),color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=5.dp))
+    }
+   }
+  }
+ }
+ if(deleteSelectedConfirm){
+  val targets=trial.filter{it.optString("code")+"|"+it.optString("currency") in selectedTrialKeys}
+  AlertDialog(onDismissRequest={if(!busy)deleteSelectedConfirm=false},title={Text("Delete selected posted journals?")},text={Text("This removes complete posted journal entries affecting "+targets.size+" selected account/currency row(s), in "+(if(branch=="ALL")"all branches" else branch)+". Other account balances in those journals are removed too to preserve double-entry integrity. Draft journals are not included.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   scope.launch{busy=true;var deleted=0
+    try{
+     targets.forEach{target->
+      val query="code="+java.net.URLEncoder.encode(target.optString("code"),"UTF-8")+"&currency="+java.net.URLEncoder.encode(target.optString("currency"),"UTF-8")+"&branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+      val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/trial-balance?"+query).header("Authorization","Bearer "+token).delete().build()
+      val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      deleted+=result.optInt("deletedCount")
+     }
+     selectedTrialKeys=emptySet();deleteSelectedConfirm=false;message=deleted.toString()+" complete posted journal entries deleted.";refresh()
+    }catch(e:Exception){message=e.message?:"Could not delete all selected posted journals. Refresh and review the remaining balances."}
+    finally{busy=false}
+   }
+  }){Text("DELETE SELECTED")}},dismissButton={TextButton(onClick={deleteSelectedConfirm=false},enabled=!busy){Text("CANCEL")}})
  }
  if(trialDeleteTarget!=null){
   val target=trialDeleteTarget!!
@@ -4929,7 +4972,7 @@ private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
  }
  LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)){
-  TextButton(onClick=onBack){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
   Text("FIXED ASSETS & DEPRECIATION",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
   Text("Company asset register · Straight-line and reducing-balance depreciation",color=Color(0xFF9EABC2),fontSize=12.sp)
   Text(if(editingAssetId==null)"ADD FIXED ASSET" else "EDIT FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
