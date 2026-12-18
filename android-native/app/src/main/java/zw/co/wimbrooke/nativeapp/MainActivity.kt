@@ -2087,7 +2087,7 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
  fun refresh() { scope.launch { busy=true;try { transfers=loadNativeTransfers(token,context,user);message=if(hasValidatedNetwork(context)) "Transfer history updated." else "Showing saved transfer history. Actions are disabled offline." } catch(e:Exception) { message=e.message ?: "Could not load transfer history." } finally { busy=false } } }
  LaunchedEffect(token) { refresh() }
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
-  if(!showTrialScreen){
+
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
    Text("BRANCH TRANSFERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -2234,7 +2234,6 @@ private fun NativeBranchTransfersScreen(user:StaffUser,token:String,snapshot:Pos
    }
   }
  }
-}
 
 }
 
