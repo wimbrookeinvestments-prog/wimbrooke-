@@ -3079,7 +3079,22 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  var financialReport by remember { mutableStateOf<JSONObject?>(null) }
  var financialLoading by remember { mutableStateOf(false) }
  var financialError by remember { mutableStateOf("") }
+ var stockMovements by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+ var stockMovementError by remember { mutableStateOf("") }
+ var stockMovementLoading by remember { mutableStateOf(false) }
  var exportMessage by remember { mutableStateOf("") }
+ LaunchedEffect(user.id,user.branch,from,to,reloadKey) {
+  stockMovementLoading=true;stockMovementError=""
+  try {
+   val branch=if(user.role=="admin")"ALL" else user.branch
+   val url=BuildConfig.API_BASE_URL+"api/admin/stock-movements?branch="+java.net.URLEncoder.encode(branch,"UTF-8")+"&from="+(from.ifBlank{"0001-01-01"})+"&to="+(to.ifBlank{java.time.LocalDate.now().toString()})
+   val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+   val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val a=data.optJSONArray("movements") ?: org.json.JSONArray()
+   stockMovements=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+  } catch(e:Exception){stockMovements=emptyList();stockMovementError=e.message ?: "Could not load stock movement history."}
+  finally{stockMovementLoading=false}
+ }
  LaunchedEffect(user.id,user.branch,from,to,reloadKey) {
   if(user.role=="admin") {
    financialLoading=true;financialError=""
@@ -3220,7 +3235,18 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
    Text("Figures use posted journal entries from the accounting ledger. Draft journals are excluded.",color=Color(0xFF9EABC2),fontSize=10.sp)
   }
   Text("STOCK MOVEMENT HISTORY",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=14.dp,bottom=6.dp))
-  Text("A complete dated stock-movement ledger is not yet available from the backend. This section will appear when receipt, sale, adjustment and transfer events are recorded consistently; no incomplete activity is presented as a full history.",color=Color(0xFFFFC66D),fontSize=12.sp)
+  if(stockMovementLoading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+  if(stockMovementError.isNotBlank()) Text(stockMovementError,color=Color(0xFFFFC66D),fontSize=12.sp)
+  if(!stockMovementLoading&&stockMovements.isEmpty()&&stockMovementError.isBlank()) Text("No recorded stock movements for this date range yet.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  stockMovements.forEach{movement->
+   val delta=movement.optDouble("quantity_change",0.0)
+   Surface(color=Card,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)) { Column(Modifier.padding(10.dp)) {
+    Text(movement.optString("item_name","Item")+" · "+movement.optString("movement_type"),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+    Text(movement.optString("created_at")+" · "+movement.optString("branch"),color=Color(0xFF9EABC2),fontSize=10.sp)
+    Text((if(delta>=0)"+" else "")+String.format(java.util.Locale.US,"%.2f",delta)+" "+movement.optString("unit")+" · "+String.format(java.util.Locale.US,"%.2f",movement.optDouble("quantity_before"))+" → "+String.format(java.util.Locale.US,"%.2f",movement.optDouble("quantity_after")),color=if(delta>=0)Color(0xFF8BD5A5) else Color(0xFFFFC66D),fontSize=11.sp)
+    Text(movement.optString("reference")+" · "+movement.optString("performed_by_name"),color=Color(0xFF9EABC2),fontSize=10.sp)
+   }}
+  }
   Text("BRANCH PERFORMANCE",color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp,modifier=Modifier.padding(top=10.dp,bottom=6.dp))
   if(branchPerformance.isEmpty()) Text("No branch sales in this period.",color=Color(0xFF9EABC2),fontSize=12.sp)
   branchPerformance.forEach{(branch,sales)->Text(branch+" · "+sales.size+" receipts · "+sales.sumOf{it.total}.let{String.format(java.util.Locale.US,"%,.2f",it)},color=Color.White,fontSize=12.sp,modifier=Modifier.padding(vertical=3.dp))}
@@ -3246,6 +3272,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     paymentPerformance.forEach{(mode,list)->pdfAnalytics.add(listOf("Payment methods",mode,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.amount})))}
     customerBalances.forEach{(name,list)->pdfAnalytics.add(listOf("Customer credit",name,list.size.toString(),String.format(java.util.Locale.US,"%,.2f",list.sumOf{it.balanceDue})+" "+list.first().currency))}
     lowStockItems.forEach{item->pdfAnalytics.add(listOf("Low stock",item.name,"1",item.stock.toString()+" "+item.uom+" remaining; minimum "+item.minStock+"; branch "+user.branch))}
+    stockMovements.forEach{m->pdfAnalytics.add(listOf("Stock movement",m.optString("item_name"),m.optString("movement_type"),m.optString("created_at")+" · "+m.optString("branch")+" · "+m.optDouble("quantity_change")+" "+m.optString("unit")+" · "+m.optString("reference")))}
     val financialCurrencies=financialReport?.optJSONArray("currencies") ?: org.json.JSONArray()
     for(fi in 0 until financialCurrencies.length()){val f=financialCurrencies.optJSONObject(fi) ?: continue;val cur=f.optString("currency","USD");pdfAnalytics.add(listOf("Profit & Loss",cur+" income","",String.format(java.util.Locale.US,"%,.2f",f.optDouble("income"))));pdfAnalytics.add(listOf("Profit & Loss",cur+" expenses","",String.format(java.util.Locale.US,"%,.2f",f.optDouble("expenses"))));pdfAnalytics.add(listOf("Profit & Loss",cur+" net profit/loss","",String.format(java.util.Locale.US,"%,.2f",f.optDouble("netProfit"))))}
     pendingPdf=buildNativeReportPdf(context,filtered,company,from,to,pdfAnalytics);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
@@ -3280,10 +3307,12 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
     customerBalances.forEach{(name,list)->creditRows.add(listOf(name,list.first().currency,list.sumOf{it.balanceDue}))}
     val lowStockRows=mutableListOf<List<Any?>>();lowStockRows.add(listOf("Item","Stock","Unit","Minimum","Branch"))
     lowStockItems.forEach{item->lowStockRows.add(listOf(item.name,item.stock,item.uom,item.minStock,user.branch))}
+    val stockMovementRows=mutableListOf<List<Any?>>();stockMovementRows.add(listOf("Date","Branch","Item_ID","Item","Movement_Type","Before","Change","After","Unit","Reference","Notes","Performed_By"))
+    stockMovements.forEach{m->stockMovementRows.add(listOf(m.optString("created_at"),m.optString("branch"),m.optString("item_id"),m.optString("item_name"),m.optString("movement_type"),m.optDouble("quantity_before"),m.optDouble("quantity_change"),m.optDouble("quantity_after"),m.optString("unit"),m.optString("reference"),m.optString("notes"),m.optString("performed_by_name")))}
     val profitLossRows=mutableListOf<List<Any?>>();profitLossRows.add(listOf("Currency","Account_Code","Account","Type","Amount"))
     val plCurrencies=financialReport?.optJSONArray("currencies") ?: org.json.JSONArray()
     for(fi in 0 until plCurrencies.length()){val f=plCurrencies.optJSONObject(fi) ?: continue;val cur=f.optString("currency","USD");profitLossRows.add(listOf(cur,"","TOTAL INCOME","INCOME",f.optDouble("income")));profitLossRows.add(listOf(cur,"","TOTAL EXPENSES","EXPENSE",f.optDouble("expenses")));profitLossRows.add(listOf(cur,"","NET PROFIT / LOSS","NET",f.optDouble("netProfit")));val lines=f.optJSONArray("lines") ?: org.json.JSONArray();for(li in 0 until lines.length()){val line=lines.optJSONObject(li) ?: continue;if(line.optString("type")=="EXPENSE"||line.optString("type")=="INCOME")profitLossRows.add(listOf(cur,line.optString("code"),line.optString("name"),line.optString("type"),line.optDouble("balance")))}}
-    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows,"Branch_Performance" to branchRows,"Cashier_Performance" to cashierRows,"Payment_Methods" to paymentRows,"Customer_Credit" to creditRows,"Low_Stock" to lowStockRows,"Profit_Loss" to profitLossRows))
+    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows,"Branch_Performance" to branchRows,"Cashier_Performance" to cashierRows,"Payment_Methods" to paymentRows,"Customer_Credit" to creditRows,"Low_Stock" to lowStockRows,"Profit_Loss" to profitLossRows,"Stock_Movements" to stockMovementRows))
     excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
    },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
   }
