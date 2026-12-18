@@ -967,6 +967,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
+  if(!checkout) {
   Column(Modifier.weight(1f).widthIn(max=ContentMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=PageGutter)) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
@@ -1088,6 +1089,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
    if(displayedItemLimit<visible.size) Button(onClick={displayedItemLimit=(displayedItemLimit+24).coerceAtMost(visible.size)},modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text("LOAD MORE ITEMS · "+(visible.size-displayedItemLimit)+" LEFT")}
+  }
   }
   Spacer(Modifier.height(18.dp))
   if(showCalibrationConfirm){
