@@ -1,6 +1,7 @@
 package zw.co.wimbrooke.nativeapp
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -78,6 +79,18 @@ data class PosSnapshot(val branch:String,val branches:List<String>,val items:Lis
 
 class MainActivity : ComponentActivity() {
  @Volatile private var startupReady = false
+ private var notificationLaunch by mutableStateOf<Pair<String,String>?>(null)
+ private fun readNotificationLaunch(intent:Intent?):Pair<String,String>? {
+  val id=intent?.getStringExtra("wimbrooke_notification_id").orEmpty()
+  val destination=intent?.getStringExtra("wimbrooke_notification_destination").orEmpty()
+  if(id.isBlank() && destination.isBlank())return null
+  return id to destination
+ }
+ override fun onNewIntent(intent:Intent) {
+  super.onNewIntent(intent)
+  setIntent(intent)
+  notificationLaunch=readNotificationLaunch(intent)
+ }
  override fun onConfigurationChanged(newConfig: Configuration) {
   super.onConfigurationChanged(newConfig)
  }
@@ -89,6 +102,7 @@ class MainActivity : ComponentActivity() {
    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
  }
  override fun onCreate(savedInstanceState:Bundle?) {
+  notificationLaunch=readNotificationLaunch(intent)
   val splashScreen=installSplashScreen()
   super.onCreate(savedInstanceState)
   splashScreen.setKeepOnScreenCondition { !startupReady }
@@ -98,14 +112,14 @@ class MainActivity : ComponentActivity() {
   }
   setContent {
    MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Ink,surface=Card,onSurface=Color.White)) {
-    WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()},{startupReady=true})
+    WimbrookeApp({prefs.getString("token",null)},{prefs.edit().putString("token",it).apply()},{prefs.edit().remove("token").apply()},{startupReady=true},notificationLaunch,{notificationLaunch=null})
    }
   }
  }
 }
 
 @Composable
-private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearToken:()->Unit,onStartupReady:()->Unit) {
+private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearToken:()->Unit,onStartupReady:()->Unit,notificationLaunch:Pair<String,String>?,onNotificationLaunchConsumed:()->Unit) {
  val scope= rememberCoroutineScope()
  val appContext=LocalContext.current
  var token by remember { mutableStateOf<String?>(null) }
@@ -122,6 +136,39 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
  var activeModule by remember { mutableStateOf<String?>(null) }
  var selectedStockItem by remember { mutableStateOf("") }
  var popupNotification by remember { mutableStateOf<NativeNotificationRow?>(null) }
+
+ LaunchedEffect(notificationLaunch,user?.id,posSnapshot?.branch,selectedBranch) {
+  val launch=notificationLaunch ?: return@LaunchedEffect
+  val activeUser=user ?: return@LaunchedEffect
+  if(posSnapshot==null)return@LaunchedEffect
+  if(activeUser.role=="admin" && selectedBranch.isNullOrBlank())return@LaunchedEffect
+  val raw=launch.second.trim().lowercase().replace('_',' ').replace('-',' ')
+  val requested=when(raw) {
+   "pos","catalogue","pos catalogue","pos & catalogue" -> "POS & Catalogue"
+   "pos sales","pos & sales" -> "POS & Sales"
+   "administrator","admin dashboard","administrator dashboard" -> "Administrator Dashboard"
+   "accountant","accountant dashboard" -> "Accountant Dashboard"
+   "branch transfer","branch transfers" -> "Branch Transfers"
+   "stock request","stock requests" -> "Stock Requests"
+   "payment verification" -> "Payment Verification"
+   "my sales","my sales history","my sales & history" -> "My Sales & History"
+   "supplier payment","supplier payment request" -> "Supplier Payment Request"
+   "documents","quotations","quotations & invoices" -> "Quotations & Invoices"
+   "reports","reports & analytics" -> "Reports & Analytics"
+   "notifications","notification" -> "Notifications"
+   else -> "Notifications"
+  }
+  val allowed=when(activeUser.role) {
+   "admin" -> setOf("Administrator Dashboard","POS & Catalogue","Branch Transfers","Stock Requests","Payment Verification","Quotations & Invoices","Reports & Analytics","Notifications")
+   "manager" -> setOf("POS & Sales","Branch Transfers","Stock Requests","Payment Verification","Quotations & Invoices","Reports & Analytics","Notifications")
+   "worker" -> setOf("POS & Catalogue","Branch Transfers","My Sales & History","Supplier Payment Request","Quotations & Invoices","Notifications")
+   "accountant" -> setOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
+   else -> setOf("Notifications")
+  }
+  activeModule=if(requested in allowed)requested else "Notifications"
+  popupNotification=null
+  onNotificationLaunchConsumed()
+ }
 
   val pushPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
    val activeToken=token
