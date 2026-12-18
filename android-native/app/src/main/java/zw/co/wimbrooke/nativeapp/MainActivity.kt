@@ -767,6 +767,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  var offlineQueue by remember { mutableStateOf(readOfflineCashierQueue(context,user)) }
  var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
+ var selectedCategory by remember { mutableStateOf("ALL") }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var checkout by remember { mutableStateOf(false) }
@@ -815,7 +816,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    kotlinx.coroutines.delay(5000)
   }
  }
- val visible=snapshot.items.filter { it.name.contains(query,true)||it.uom.contains(query,true) }
+ val visible=snapshot.items.filter { (it.name.contains(query,true)||it.uom.contains(query,true)) && (selectedCategory=="ALL"||it.type.equals(selectedCategory,true)) }
  val rate=snapshot.exchangeRate
  val total=cart.sumOf { kotlin.math.round(it.first.price*it.second*100.0)/100.0 }
  val factor=if(currency=="ZiG") rate else 1.0
@@ -825,7 +826,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
-  Column(Modifier.fillMaxWidth().widthIn(max=720.dp).padding(horizontal=16.dp)) {
+  Column(Modifier.fillMaxWidth().widthIn(max=1200.dp).padding(horizontal=16.dp)) {
    BoxWithConstraints(Modifier.fillMaxWidth()) {
     if(maxWidth < 420.dp) {
      Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
@@ -850,7 +851,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  Column(Modifier.weight(1f).widthIn(max=720.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
+  Column(Modifier.weight(1f).widthIn(max=1200.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
   Surface(color=if(onlineAvailable)Color(0xFF123B2B) else Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)) {
    Text(if(onlineAvailable) "ONLINE MODE · SERVER CONNECTED" else "OFFLINE MODE · LOCAL DEVICE RECORDS",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(10.dp))
   }
@@ -870,7 +871,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  if(offlineQueue.isNotEmpty()) {
+  if(user.role=="worker" && offlineQueue.isNotEmpty()) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
@@ -878,7 +879,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  if(rejectedOfflineSales.isNotEmpty()) {
+  if(user.role=="worker" && rejectedOfflineSales.isNotEmpty()) {
    Surface(color=Color(0xFF3B1D22),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFFFB4AB),fontWeight=FontWeight.Bold)
@@ -891,7 +892,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
     }
    }
   }
-  if(pendingSaleJson!=null) {
+  if(user.role=="worker" && pendingSaleJson!=null) {
    Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
     Column(Modifier.padding(12.dp)) {
      Text("PENDING SALE — NOT YET CONFIRMED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
@@ -909,26 +910,43 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    }
   }
   Spacer(Modifier.height(14.dp))
-  OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search item or unit")})
-  Spacer(Modifier.height(12.dp))
-  Text("CATALOGUE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
-  if(visible.isEmpty()) Text("No active saleable items found in this branch.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
-  visible.forEach { item ->
-   Surface(color=Card,shape=RoundedCornerShape(13.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp),onClick={
-    cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
-   }) {
-    Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-     Column(Modifier.weight(1f)) {
-      Text(item.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-      Text(item.type+" · "+item.uom+(if(item.type=="STOCK") " · Available "+item.stock else " · Service"),color=Color(0xFF9EABC2),fontSize=11.sp)
-     }
-     Column(horizontalAlignment=Alignment.End) {
-      Text(String.format(java.util.Locale.US,"%.2f",item.price),color=Color.White,fontWeight=FontWeight.Bold)
-      Text("ADD +",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+   OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search products and services")})
+   Spacer(Modifier.height(10.dp))
+   val catalogueCategories=listOf("ALL")+snapshot.items.map{it.type.uppercase()}.distinct().sorted()
+   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+    catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category},label={Text(if(category=="ALL")"All items" else category)})}
+   }
+   Spacer(Modifier.height(10.dp))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("CATALOGUE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold);Text(visible.size.toString()+" items",color=Color(0xFF9EABC2),fontSize=11.sp)}
+   if(visible.isEmpty()) Text("No active items match this search or category.",color=Color(0xFFB8C2D4),modifier=Modifier.padding(16.dp))
+   BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val columns=when { maxWidth>=900.dp->4;maxWidth>=620.dp->3;maxWidth>=420.dp->2;else->1 }
+    visible.chunked(columns).forEach { rowItems ->
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+      rowItems.forEach { item ->
+       Surface(color=Card,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f).padding(vertical=4.dp),onClick={
+        if(user.role=="worker") cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
+       }) {
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+          Box(Modifier.size(46.dp).background(Color(0xFF172554),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Color(0xFFB8C8FF),fontSize=20.sp,fontWeight=FontWeight.Bold)}
+          Column(Modifier.weight(1f)) {
+           Text(item.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+           Text(item.type+" · "+item.uom,color=Color(0xFF9EABC2),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+          }
+         }
+         if(item.type=="STOCK")Text("Available: "+String.format(java.util.Locale.US,"%.0f",item.stock),color=Color(0xFF9EABC2),fontSize=10.sp)
+         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+          Text(String.format(java.util.Locale.US,"%.2f",item.price),color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp)
+          Text(if(user.role=="worker")"ADD +" else "CATALOGUE",color=Color(0xFF9CB5FF),fontSize=10.sp,fontWeight=FontWeight.Bold)
+         }
+        }
+       }
+      }
+      repeat(columns-rowItems.size){Spacer(Modifier.weight(1f))}
      }
     }
    }
-  }
   Spacer(Modifier.height(18.dp))
   if(showCalibrationConfirm){
   AlertDialog(onDismissRequest={if(!calibrationBusy)showCalibrationConfirm=false},title={Text("Printer calibration test")},text={Text("Print one sample receipt on the connected printer using "+(if(paperWidth=="A4")"A4" else paperWidth+"mm")+" paper? This is a test only; no sale or financial record will be created.")},confirmButton={TextButton(enabled=!calibrationBusy&&NativePrinterSession.connectedName()!=null,onClick={
@@ -937,7 +955,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    scope.launch{calibrationBusy=true;try{printCashierReceiptToConnectedPrinter(context,test);statusMessage="Calibration receipt data sent to the connected printer. Check paper alignment and width."}catch(e:Exception){statusMessage=e.message?:"Could not print the calibration receipt."}finally{calibrationBusy=false}}
   }){Text("PRINT TEST")}},dismissButton={TextButton(onClick={showCalibrationConfirm=false},enabled=!calibrationBusy){Text("CANCEL")}})
  }
- if(checkout) {
+ if(user.role=="worker" && checkout) {
    TextButton(onClick={if(!submitting)checkout=false}){Text("‹ BACK TO CATALOGUE")}
    Text("PAYMENT DETAILS",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold)
    Text("Total: "+currency+" "+String.format(java.util.Locale.US,"%.2f",receiptTotal),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
@@ -1026,7 +1044,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    },enabled=!submitting && (currency!="ZiG" || rate>0.0),modifier=Modifier.fillMaxWidth().height(50.dp)) {
     Text(if(submitting)"PLEASE WAIT…" else "COMPLETE SALE",fontWeight=FontWeight.Bold)
    }
-  } else {
+  } else if(user.role=="worker") {
   Divider(color=Color(0xFF334155))
   Text("CURRENT CART",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
   if(cart.isEmpty()) Text("No items added yet.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
@@ -1043,7 +1061,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
    Text("Cart subtotal",color=Color.White,fontWeight=FontWeight.Bold)
    Text(String.format(java.util.Locale.US,"%.2f",total),color=Color.White,fontWeight=FontWeight.Bold)
   }
-  if(user.role=="worker"||user.role=="admin") {
+  if(user.role=="worker") {
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     OutlinedButton(onClick={cart=emptyList()},enabled=cart.isNotEmpty(),modifier=Modifier.weight(1f)){Text("CLEAR CART")}
     Button(onClick={checkout=true;statusMessage=null;requestId=java.util.UUID.randomUUID().toString()},enabled=cart.isNotEmpty()&&pendingSaleJson==null,modifier=Modifier.weight(1f)){Text(if(pendingSaleJson==null)"CHECKOUT" else "PENDING SALE")}
