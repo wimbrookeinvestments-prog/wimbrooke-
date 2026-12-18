@@ -2875,7 +2875,7 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
   val result=(0 until sales.length()).mapNotNull { i ->
    val o=sales.optJSONObject(i) ?: return@mapNotNull null
    val branch=o.optString("branch")
-   if(branch!=user.branch) return@mapNotNull null
+   if(user.role!="admin"&&branch!=user.branch) return@mapNotNull null
    branchSales.put(o)
    val status=o.optString("status","").uppercase()
    val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
@@ -2883,7 +2883,8 @@ private suspend fun loadNativeReportSales(context:android.content.Context,token:
    val payments=(0 until paymentsJson.length()).mapNotNull { pIndex -> paymentsJson.optJSONObject(pIndex)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } }
    NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
   }
-  val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().put(user.branch)).put("company",root.optJSONObject("company") ?: JSONObject()))
+  val cachedBranches=if(user.role=="admin") (0 until (root.optJSONArray("branches")?.length() ?: 0)).mapNotNull{root.optJSONArray("branches")?.optString(it)?.takeIf{v->v.isNotBlank()}} else listOf(user.branch)
+   val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().apply{cachedBranches.forEach{put(it)}}).put("company",root.optJSONObject("company") ?: JSONObject()))
   cacheReportState(context,user,branchOnly.toString())
   result
  }
@@ -3133,7 +3134,7 @@ private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
  Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
   Text("REPORTS & ANALYTICS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(if(user.role=="admin")"Branch: All branches" else "Branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
   Spacer(Modifier.height(12.dp))
   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
    Column(Modifier.padding(14.dp)) {
