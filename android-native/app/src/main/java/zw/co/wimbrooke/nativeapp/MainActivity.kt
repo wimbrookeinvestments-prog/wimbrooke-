@@ -2249,9 +2249,18 @@ private fun clearVisibleNotificationIds(context:android.content.Context,user:Sta
  val a=org.json.JSONArray();ids.forEach{a.put(it)}
  notificationCachePreferences(context).edit().putString("cleared:"+notificationCacheKey(user),a.toString()).putString(notificationCacheKey(user),"[]").apply()
 }
+private fun isSaleCreatedNotification(row:NativeNotificationRow):Boolean {
+ val text=(row.title+" "+row.message).lowercase().replace('_',' ').replace('-',' ')
+ return text.contains("cashier.sale.created") ||
+  text.contains("sale.created") ||
+  text.contains("sale made") ||
+  text.contains("new sale recorded") ||
+  text.contains("new sale received") ||
+  text.contains("cashier completed a sale")
+}
 private fun visibleNotifications(context:android.content.Context,user:StaffUser,rows:List<NativeNotificationRow>):List<NativeNotificationRow> {
  val cleared=readClearedNotificationIds(context,user)
- return rows.filter{it.id.isBlank()||it.id !in cleared}
+ return rows.filter{!isSaleCreatedNotification(it) && (it.id.isBlank()||it.id !in cleared)}
 }
 private fun readNotificationCache(context:android.content.Context,user:StaffUser):List<NativeNotificationRow> = try{
  val a=org.json.JSONArray(notificationCachePreferences(context).getString(notificationCacheKey(user),"[]")?:"[]")
