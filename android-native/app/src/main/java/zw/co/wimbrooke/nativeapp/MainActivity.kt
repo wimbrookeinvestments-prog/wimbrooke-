@@ -187,12 +187,25 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    }
   }
   LaunchedEffect(user?.id,token) {
-   if(user!=null && token!=null) {
-    if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(appContext,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
-     pushPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-     val activeToken=token!!
-     scope.launch { runCatching { registerCurrentWimbrookeFcmToken(activeToken) } }
+   val activeUser=user ?: return@LaunchedEffect
+   val activeToken=token ?: return@LaunchedEffect
+   if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(appContext,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+    pushPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    return@LaunchedEffect
+   }
+   // Keep retrying registration after transient network/API failures. Previously
+   // this was a single silent attempt, so one failed request left the device
+   // permanently unregistered until the next login or FCM token rotation.
+   var attempt=0
+   while(true) {
+    try {
+     registerCurrentWimbrookeFcmToken(activeToken)
+     android.util.Log.i("WimbrookePush","Firebase device token registered for "+activeUser.id)
+     break
+    } catch(error:Exception) {
+     attempt++
+     android.util.Log.e("WimbrookePush","Firebase token registration attempt "+attempt+" failed",error)
+     delay((minOf(attempt,6)*5_000L).coerceAtMost(30_000L))
     }
    }
   }
