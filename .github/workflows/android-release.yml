@@ -79,3 +79,4 @@ jobs:
           path: android-native/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 90
+# Release build trigger: signing secrets were configured by the repository owner.
