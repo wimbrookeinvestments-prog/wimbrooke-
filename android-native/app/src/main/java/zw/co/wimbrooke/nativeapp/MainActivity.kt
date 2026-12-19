@@ -1478,7 +1478,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
      }
     }
    }
-  } if(showAllProducts) Dialog(onDismissRequest={showAllProducts=false},properties=DialogProperties(usePlatformDefaultWidth=false)) {
+  }
+ if(showAllProducts) Dialog(onDismissRequest={showAllProducts=false},properties=DialogProperties(usePlatformDefaultWidth=false)) {
   Surface(modifier=Modifier.fillMaxSize().padding(10.dp),color=LightPage,shape=RoundedCornerShape(18.dp)) {
    Column(Modifier.fillMaxSize().padding(14.dp)) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
