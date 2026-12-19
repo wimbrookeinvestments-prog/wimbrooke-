@@ -635,7 +635,7 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
  }
  val settings=readCachedReceiptSettings(context,receipt.branch)
  val paperMm=receiptPaperWidthMm(settings)
- val media=if(paperMm==210)android.print.PrintAttributes.MediaSize.ISO_A4 else android.print.PrintAttributes.MediaSize.createCustom("WIMBROOKE_"+paperMm,"Wimbrooke "+paperMm+"mm",((paperMm/25.4f)*1000).toInt(),((220f/25.4f)*1000).toInt())
+ val media=if(paperMm==210)android.print.PrintAttributes.MediaSize.ISO_A4 else android.print.PrintAttributes.MediaSize("WIMBROOKE_"+paperMm,"Wimbrooke "+paperMm+"mm",((paperMm/25.4f)*1000).toInt(),((220f/25.4f)*1000).toInt())
  manager.print("Wimbrooke Receipt "+receipt.id,adapter,android.print.PrintAttributes.Builder().setMediaSize(media).setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR).build())
 }
 
