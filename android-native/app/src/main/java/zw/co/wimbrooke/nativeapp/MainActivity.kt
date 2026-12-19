@@ -635,7 +635,7 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
  }
  val settings=readCachedReceiptSettings(context,receipt.branch)
  val paperMm=receiptPaperWidthMm(settings)
- val media=if(paperMm==210)android.print.PrintAttributes.MediaSize.ISO_A4 else android.print.PrintAttributes.MediaSize("WIMBROOKE_"+paperMm,"Wimbrooke "+paperMm+"mm",((paperMm/25.4f)*1000).toInt(),((220f/25.4f)*1000).toInt())
+ val media=if(paperMm==210)android.print.PrintAttributes.MediaSize.ISO_A4 else android.print.PrintAttributes.MediaSize.createCustom("WIMBROOKE_"+paperMm,"Wimbrooke "+paperMm+"mm",((paperMm/25.4f)*1000).toInt(),((220f/25.4f)*1000).toInt())
  manager.print("Wimbrooke Receipt "+receipt.id,adapter,android.print.PrintAttributes.Builder().setMediaSize(media).setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR).build())
 }
 
@@ -1998,3 +1998,3240 @@ private fun NativeCashierStockRequestsScreen(user:StaffUser,token:String,onBack:
  }
  LaunchedEffect(token,user.id,user.branch){refresh()}
  Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=11.sp)
+  Text(message,color=if(offline)Color(0xFFFFD180)else Color(0xFF9EABC2),fontSize=12.sp)
+  OutlinedTextField(itemName,{itemName=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Item name")})
+  Spacer(Modifier.height(8.dp));OutlinedTextField(quantity,{quantity=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+  Spacer(Modifier.height(8.dp));OutlinedTextField(unit,{unit=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Unit (e.g. each, box, kg)")})
+  Text("Priority",color=Color(0xFFB8C2D4),fontSize=12.sp);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("NORMAL","HIGH","URGENT").forEach{p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)})}}
+  OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Reason (optional)")},minLines=2)
+  Button(onClick={
+   val qty=quantity.toDoubleOrNull()
+   if(itemName.trim().length<2||qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0)message="Enter an item name and a valid quantity."
+   else if(!hasValidatedNetwork(context)){saveDraft(itemName,qty,unit,priority,reason);itemName="";quantity="1";reason=""}
+   else scope.launch{busy=true;try{createCashierStockRequest(token,itemName,qty,unit,priority,reason);itemName="";quantity="1";reason="";rows=loadCashierStockRequests(token);message="Stock request submitted and confirmed by the server."}catch(e:Exception){saveDraft(itemName,qty,unit,priority,reason);offlineDrafts=offlineDrafts.map{if(it.localId==offlineDrafts.lastOrNull()?.localId)it.copy(status="CHECK_REQUIRED")else it};writeOfflineCashierStockRequests(context,user,offlineDrafts);message=(e.message?:"Submission outcome is uncertain.")+" A CHECK REQUIRED local draft was saved. Check official requests before retrying."}finally{busy=false}}
+  },enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE REQUEST OFFLINE" else "SUBMIT STOCK REQUEST")}
+  Spacer(Modifier.height(16.dp))
+  if(offlineDrafts.isNotEmpty()){
+   Text("SAVED ON THIS DEVICE — NOT SUBMITTED",color=Color(0xFFFFD180),fontWeight=FontWeight.Bold)
+   offlineDrafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(12.dp)){
+    Text(draft.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(draft.quantity.toString()+" "+draft.unit+" · "+draft.priority+" · "+draft.status.replace('_',' '),color=if(draft.status=="CHECK_REQUIRED")Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp)
+    if(draft.status=="CHECK_REQUIRED")Text("Check official request history before retrying. Delete this local note only after confirming whether the request exists.",color=Color(0xFFFFD180),fontSize=10.sp)
+    if(draft.reason.isNotBlank())Text(draft.reason,color=Color(0xFF9EABC2),fontSize=11.sp)
+    Button(onClick={submitDraft(draft)},enabled=!busy&&hasValidatedNetwork(context)&&draft.status=="PENDING_LOCAL",modifier=Modifier.fillMaxWidth()){Text("SUBMIT THIS SAVED REQUEST")}
+   }}}
+  }
+  Spacer(Modifier.height(14.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("MY OFFICIAL REQUESTS",color=Color.White,fontWeight=FontWeight.Bold);TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}}
+  if(rows.isEmpty())Text(if(offline)"Official request history is unavailable offline unless previously loaded." else "No official requests found.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach{requestRow->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
+   Text(requestRow.itemName,color=Color.White,fontWeight=FontWeight.SemiBold);Text(requestRow.quantity.toString()+" "+requestRow.unit+" · "+requestRow.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(requestRow.status.replace('_',' '),color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  }}}
+ }
+}
+
+
+private data class NativeBusinessDocument(val id:String,val number:String,val type:String,val status:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val total:Double,val convertedTo:String="",val branch:String="")
+private data class NativeDocumentLine(val name:String,val quantity:Double,val unit:String,val unitPrice:Double)
+private data class NativeDocumentDraft(val id:String,val type:String,val customer:String,val issueDate:String,val dueDate:String,val currency:String,val lines:List<NativeDocumentLine>,val discount:Double,val status:String,val lastError:String="")
+private fun documentPreferences(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_documents",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun documentDraftKey(user:StaffUser)="drafts:${user.id}:${user.branch}"
+private fun readDocumentDrafts(context:android.content.Context,user:StaffUser):List<NativeDocumentDraft> {
+ val raw=documentPreferences(context).getString(documentDraftKey(user),"[]") ?: "[]"
+ val a=try{org.json.JSONArray(raw)}catch(_:Exception){org.json.JSONArray()}
+ return (0 until a.length()).mapNotNull { i -> try { val o=a.getJSONObject(i);NativeDocumentDraft(o.getString("id"),o.getString("type"),o.getString("customer"),o.getString("issueDate"),o.getString("dueDate"),o.getString("currency"),(o.optJSONArray("lines")?.let{a->(0 until a.length()).mapNotNull{j->a.optJSONObject(j)?.let{x->NativeDocumentLine(x.optString("name"),x.optDouble("quantity"),x.optString("unit","each"),x.optDouble("unitPrice"))}}} ?: listOf(NativeDocumentLine(o.optString("itemName"),o.optDouble("quantity"),o.optString("unit","each"),o.optDouble("unitPrice")))),o.getDouble("discount"),o.getString("status"),o.optString("lastError")) }catch(_:Exception){null} }
+}
+private fun writeDocumentDrafts(context:android.content.Context,user:StaffUser,rows:List<NativeDocumentDraft>) {
+ val a=org.json.JSONArray()
+ rows.forEach { x -> a.put(JSONObject().put("id",x.id).put("type",x.type).put("customer",x.customer).put("issueDate",x.issueDate).put("dueDate",x.dueDate).put("currency",x.currency).put("lines",org.json.JSONArray().also{a->x.lines.forEach{line->a.put(JSONObject().put("name",line.name).put("quantity",line.quantity).put("unit",line.unit).put("unitPrice",line.unitPrice))}}).put("discount",x.discount).put("status",x.status).put("lastError",x.lastError)) }
+ documentPreferences(context).edit().putString(documentDraftKey(user),a.toString()).apply()
+}
+private suspend fun loadBusinessDocuments(token:String,branch:String):List<NativeBusinessDocument> = withContext(Dispatchers.IO) {
+ val encoded=java.net.URLEncoder.encode(branch,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents?branch="+encoded).header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val a=JSONObject(raw).optJSONArray("documents") ?: org.json.JSONArray()
+  (0 until a.length()).mapNotNull { i -> val o=a.optJSONObject(i) ?: return@mapNotNull null;val p=o.optJSONObject("payload") ?: JSONObject()
+   NativeBusinessDocument(o.optString("id",p.optString("id")),o.optString("doc_number",p.optString("number")),o.optString("doc_type",p.optString("type")),o.optString("status",p.optString("status")),p.optString("customer"),p.optString("issueDate"),p.optString("dueDate"),p.optString("currency","USD"),p.optDouble("total"),p.optString("convertedTo"),o.optString("branch",p.optString("branch")))
+  }
+ }
+}
+private data class NativeDocumentPendingAction(val action:String,val id:String,val number:String)
+private fun documentRegisterKey(user:StaffUser)="register:${user.id}:${user.branch}"
+private fun documentActionsKey(user:StaffUser)="pending-actions:${user.id}:${user.branch}"
+private fun readCachedDocumentRegister(context:android.content.Context,user:StaffUser):List<NativeBusinessDocument>{
+ val raw=documentPreferences(context).getString(documentRegisterKey(user),"[]")?: "[]";val a=try{org.json.JSONArray(raw)}catch(_:Exception){org.json.JSONArray()}
+ return (0 until a.length()).mapNotNull{i->try{val o=a.getJSONObject(i);NativeBusinessDocument(o.getString("id"),o.getString("number"),o.getString("type"),o.getString("status"),o.getString("customer"),o.getString("issueDate"),o.getString("dueDate"),o.getString("currency"),o.getDouble("total"),o.optString("convertedTo"),o.optString("branch"))}catch(_:Exception){null}}
+}
+private fun cacheDocumentRegister(context:android.content.Context,user:StaffUser,rows:List<NativeBusinessDocument>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("number",x.number).put("type",x.type).put("status",x.status).put("customer",x.customer).put("issueDate",x.issueDate).put("dueDate",x.dueDate).put("currency",x.currency).put("total",x.total).put("convertedTo",x.convertedTo).put("branch",x.branch))}
+ documentPreferences(context).edit().putString(documentRegisterKey(user),a.toString()).apply()
+}
+private fun readPendingDocumentActions(context:android.content.Context,user:StaffUser):List<NativeDocumentPendingAction>{
+ val a=try{org.json.JSONArray(documentPreferences(context).getString(documentActionsKey(user),"[]")?:"[]")}catch(_:Exception){org.json.JSONArray()}
+ return (0 until a.length()).mapNotNull{i->try{val o=a.getJSONObject(i);NativeDocumentPendingAction(o.getString("action"),o.getString("id"),o.optString("number"))}catch(_:Exception){null}}
+}
+private fun writePendingDocumentActions(context:android.content.Context,user:StaffUser,rows:List<NativeDocumentPendingAction>){
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("action",x.action).put("id",x.id).put("number",x.number))}
+ documentPreferences(context).edit().putString(documentActionsKey(user),a.toString()).apply()
+}
+
+
+private fun enqueueOfflineDocumentActionsSync(context:android.content.Context,user:StaffUser){
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val work=OneTimeWorkRequestBuilder<OfflineDocumentActionsSyncWorker>().setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-document-actions-"+user.id+"-"+user.branch,ExistingWorkPolicy.REPLACE,work)
+}
+class OfflineDocumentActionsSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
+ override suspend fun doWork():Result{
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val expectedBranch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()}
+  if(authenticated.id!=expectedUserId || (authenticated.role!="admin" && !authenticated.branch.equals(expectedBranch,true)))return Result.retry()
+  val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
+  if(staff.id!=expectedUserId || (staff.role!="admin" && !staff.branch.equals(expectedBranch,true)))return Result.retry()
+  var pending=readPendingDocumentActions(applicationContext,staff)
+  if(pending.isEmpty())return Result.success()
+  for(action in pending.toList()){
+   try{
+    var register=loadBusinessDocuments(token,staff.branch)
+    if(action.action=="DELETE"){
+     if(register.any{it.id==action.id})removeNativeBusinessDocument(token,action.id)
+     register=loadBusinessDocuments(token,staff.branch)
+     if(register.any{it.id==action.id})return Result.retry()
+    }else if(action.action=="CONVERT"){
+     val source=register.firstOrNull{it.id==action.id}?:return Result.retry()
+     if(source.convertedTo.isBlank()){
+      try{convertNativeBusinessQuote(token,action.id)}catch(_:Exception){
+       register=loadBusinessDocuments(token,staff.branch)
+       if(register.firstOrNull{it.id==action.id}?.convertedTo.isNullOrBlank())return Result.retry()
+      }
+     }
+     register=loadBusinessDocuments(token,staff.branch)
+     if(register.firstOrNull{it.id==action.id}?.convertedTo.isNullOrBlank())return Result.retry()
+    }
+    val latest=readPendingDocumentActions(applicationContext,staff)
+    pending=latest.filterNot{it.action==action.action&&it.id==action.id&&it.number==action.number}
+    writePendingDocumentActions(applicationContext,staff,pending)
+    cacheDocumentRegister(applicationContext,staff,register)
+   }catch(_:Exception){return Result.retry()}
+  }
+  return if(readPendingDocumentActions(applicationContext,staff).isEmpty())Result.success() else Result.retry()
+ }
+}
+private suspend fun convertNativeBusinessQuote(token:String,id:String):NativeBusinessDocument = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents/"+java.net.URLEncoder.encode(id,"UTF-8")+"/convert").header("Authorization","Bearer "+token).post("{}".toRequestBody(jsonType)).build()
+ request(req){raw->val root=JSONObject(raw);val o=root.optJSONObject("document")?:root;val payload=o.optJSONObject("payload")?:o
+  val number=payload.optString("number",o.optString("number",o.optString("doc_number")))
+  val docId=payload.optString("id",o.optString("id"))
+  if(number.isBlank()||docId.isBlank())throw IOException("The server did not confirm the new invoice number.")
+  NativeBusinessDocument(docId,number,"INVOICE",payload.optString("status","ISSUED"),payload.optString("customer"),payload.optString("issueDate"),payload.optString("dueDate"),payload.optString("currency","USD"),payload.optDouble("total"),"",payload.optString("branch"))
+ }
+}
+private suspend fun removeNativeBusinessDocument(token:String,id:String) = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+ request(req){raw->JSONObject(raw)}
+}
+private suspend fun submitBusinessDocumentDraft(token:String,branch:String,draft:NativeDocumentDraft):NativeBusinessDocument = withContext(Dispatchers.IO) {
+ val payloadLines=org.json.JSONArray();var lineTotal=0.0
+ draft.lines.forEach{line->val total=kotlin.math.round(line.quantity*line.unitPrice*100.0)/100.0;lineTotal+=total;payloadLines.put(JSONObject().put("name",line.name.trim()).put("description","").put("qty",line.quantity).put("unit",line.unit).put("unitPrice",line.unitPrice).put("total",total))}
+ lineTotal=kotlin.math.round(lineTotal*100.0)/100.0
+ val discount=draft.discount.coerceIn(0.0,lineTotal)
+ val payload=JSONObject().put("type",draft.type).put("customer",draft.customer.trim()).put("customerPhone","").put("customerEmail","").put("issueDate",draft.issueDate).put("dueDate",draft.dueDate).put("currency",draft.currency)
+  .put("lines",payloadLines).put("subtotal",lineTotal).put("discount",discount).put("total",kotlin.math.round((lineTotal-discount)*100.0)/100.0)
+ val encoded=java.net.URLEncoder.encode(branch,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/documents?branch="+encoded).header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+ request(req) { raw ->
+  val root=JSONObject(raw);val o=root.optJSONObject("document") ?: root;val id=o.optString("id");val number=o.optString("number",o.optString("doc_number"))
+  if(id.isBlank()||number.isBlank()) throw IOException("The server did not confirm the document ID and official number.")
+  val p=o.optJSONObject("payload") ?: JSONObject()
+  NativeBusinessDocument(id,number,o.optString("doc_type",draft.type),o.optString("status","ISSUED"),p.optString("customer",draft.customer),p.optString("issueDate",draft.issueDate),p.optString("dueDate",draft.dueDate),p.optString("currency",draft.currency),p.optDouble("total",lineTotal-discount))
+ }
+}
+@Composable
+private fun NativeDocumentsScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val context=LocalContext.current;val scope= rememberCoroutineScope()
+ var documents by remember { mutableStateOf(readCachedDocumentRegister(context,user)) }
+ var drafts by remember { mutableStateOf(readDocumentDrafts(context,user)) }
+ var busy by remember { mutableStateOf(false) };var showForm by remember { mutableStateOf(false) }
+ var reconciliation by remember { mutableStateOf<Map<String,List<NativeBusinessDocument>>>(emptyMap()) };var pendingDelete by remember { mutableStateOf<NativeBusinessDocument?>(null) };var pendingActions by remember { mutableStateOf(readPendingDocumentActions(context,user)) }
+ var type by remember { mutableStateOf("QUOTE") };var customer by remember { mutableStateOf("") }
+ var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())) };var dueDate by remember { mutableStateOf(issueDate) }
+ var currency by remember { mutableStateOf("USD") };var lines by remember { mutableStateOf(listOf(NativeDocumentLine("","1".toDouble(),"each",0.0))) };var discount by remember { mutableStateOf("0.00") }
+ var message by remember { mutableStateOf("Documents are branch-scoped. Offline documents remain local drafts until submitted online.") }
+ fun refresh(){scope.launch{busy=true;try{
+ if(!hasValidatedNetwork(context)){documents=readCachedDocumentRegister(context,user);pendingActions=readPendingDocumentActions(context,user);message="OFFLINE: showing the last saved register. New drafts and action requests are stored securely on this device.";return@launch}
+ var latest=loadBusinessDocuments(token,user.branch)
+ val remaining=mutableListOf<NativeDocumentPendingAction>()
+ for(action in readPendingDocumentActions(context,user)){
+  try{
+   if(action.action=="DELETE"){removeNativeBusinessDocument(token,action.id)}
+   else if(action.action=="CONVERT"){
+    val source=latest.firstOrNull{it.id==action.id}
+    if(source==null)remaining.add(action) else if(source.convertedTo.isBlank())convertNativeBusinessQuote(token,action.id)
+   }
+  }catch(e:Exception){
+   val verified=try{loadBusinessDocuments(token,user.branch)}catch(_:Exception){latest}
+   val present=verified.any{it.id==action.id}
+   val completed=if(action.action=="DELETE")!present else verified.firstOrNull{it.id==action.id}?.convertedTo?.isNotBlank()==true
+   if(!completed)remaining.add(action)
+   latest=verified
+  }
+ }
+ pendingActions=remaining;writePendingDocumentActions(context,user,remaining)
+ latest=loadBusinessDocuments(token,user.branch);documents=latest;cacheDocumentRegister(context,user,latest)
+ message=if(remaining.isEmpty())"Document register synchronized. All queued actions were checked." else "${remaining.size} document action(s) still need server confirmation."
+ }catch(e:Exception){documents=readCachedDocumentRegister(context,user);message="Showing saved register. Sync when internet returns. "+(e.message?:"") }finally{busy=false}}}
+ LaunchedEffect(token,user.branch){refresh()}
+ LaunchedEffect(token,user.branch,pendingActions){while(pendingActions.isNotEmpty()){kotlinx.coroutines.delay(5000);if(hasValidatedNetwork(context)&&!busy)refresh()}}
+ val subtotal=lines.sumOf{it.quantity*it.unitPrice};val discountValue=discount.toDoubleOrNull()?:0.0
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("QUOTATIONS & INVOICES",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp);Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(!showForm){
+   Button(onClick={showForm=true},modifier=Modifier.fillMaxWidth()){Text("＋ NEW QUOTATION / INVOICE")};OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH DOCUMENT REGISTER")}
+   Text("SERVER DOCUMENTS",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp,bottom=6.dp));if(pendingActions.isNotEmpty())Text(pendingActions.size.toString()+" action(s) queued securely for automatic sync when internet returns.",color=Color(0xFFFFD180),fontSize=11.sp)
+   if(documents.isEmpty())Text("No issued documents are currently loaded.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
+   documents.forEach{doc->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){Text(doc.number.ifBlank{doc.id},color=Color.White,fontWeight=FontWeight.Bold);Text(doc.type+" · "+doc.status,color=Color(0xFFB8C8FF),fontSize=11.sp);if(pendingActions.any{it.id==doc.id})Text("PENDING SYNC — "+pendingActions.filter{it.id==doc.id}.joinToString{it.action},color=Color(0xFFFFD180),fontSize=11.sp);Text(doc.customer+" · "+doc.issueDate,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(doc.currency+" "+String.format(java.util.Locale.US,"%.2f",doc.total),color=Color.White,fontWeight=FontWeight.Bold);if(doc.type=="QUOTE"&&doc.convertedTo.isBlank()&&pendingActions.none{it.id==doc.id&&it.action=="CONVERT"})Button(onClick={if(!hasValidatedNetwork(context)){val next=pendingActions+NativeDocumentPendingAction("CONVERT",doc.id,doc.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="CONVERSION QUEUED — PENDING SYNC. The official invoice number will be assigned by the server."}else scope.launch{busy=true;try{val created=convertNativeBusinessQuote(token,doc.id);documents=loadBusinessDocuments(token,user.branch);cacheDocumentRegister(context,user,documents);message="Invoice "+created.number+" was created from quotation "+doc.number+"."}catch(e:Exception){message=e.message?:"Quotation conversion failed."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(!hasValidatedNetwork(context))"QUEUE CONVERSION — OFFLINE" else "CONVERT TO INVOICE")};OutlinedButton(onClick={pendingDelete=doc},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REMOVE DOCUMENT")}}}}
+   Text("SAVED ON THIS DEVICE",color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=6.dp))
+   if(drafts.isEmpty())Text("No local document drafts.",color=Color(0xFF9EABC2),modifier=Modifier.padding(10.dp))
+   drafts.forEach{draft->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(13.dp)){
+    Text(draft.type+" · "+draft.customer,color=Color.White,fontWeight=FontWeight.Bold);Text(draft.lines.joinToString(" · "){it.name+" × "+it.quantity}+" · "+draft.status,color=Color(0xFFB8C2D4),fontSize=11.sp);if(draft.lastError.isNotBlank())Text(draft.lastError,color=Color(0xFFFFB4AB),fontSize=11.sp)
+    if(draft.status=="LOCAL DRAFT") Button(onClick={if(!hasValidatedNetwork(context)){message="Saved safely on this device. Connect to the internet to issue it."}else scope.launch{busy=true;val changed=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError="Submission started. Check the server register if the response is lost.")else it};drafts=changed;writeDocumentDrafts(context,user,changed)
+     try{val result=submitBusinessDocumentDraft(token,user.branch,draft);val remaining=drafts.filter{it.id!=draft.id};drafts=remaining;writeDocumentDrafts(context,user,remaining);documents=listOf(result)+documents;reconciliation=reconciliation-draft.id;message="Document "+result.number+" was confirmed by the server."}
+     catch(e:Exception){val revised=drafts.map{if(it.id==draft.id)it.copy(status="SUBMISSION OUTCOME UNKNOWN",lastError=e.message?:"Check the register before retrying.")else it};drafts=revised;writeDocumentDrafts(context,user,revised);message=e.message?:"Submission needs review."}finally{busy=false}
+    }},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(hasValidatedNetwork(context))"SUBMIT ONLINE" else "SAVED OFFLINE — WAITING FOR INTERNET")}
+    else {
+     OutlinedButton(onClick={scope.launch{busy=true;try{val latest=loadBusinessDocuments(token,user.branch);documents=latest;val expected= (draft.lines.sumOf{it.quantity*it.unitPrice}-draft.discount).coerceAtLeast(0.0);val matches=latest.filter{it.type.equals(draft.type,true)&&it.customer.trim().equals(draft.customer.trim(),true)&&it.issueDate==draft.issueDate&&it.currency.equals(draft.currency,true)&&kotlin.math.abs(it.total-expected)<0.011};reconciliation=reconciliation+(draft.id to matches);message=if(matches.isEmpty())"No exact register match found. The draft remains blocked from resubmission; check the register again or ask an administrator to verify."else "Possible matching server document(s) found below. Compare the official number before taking further action."}catch(e:Exception){message=e.message?:"Could not check the server register."}finally{busy=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("CHECK SERVER REGISTER — DO NOT RESEND")}
+     reconciliation[draft.id]?.let{matches->if(matches.isEmpty())Text("No exact match for type, customer, issue date, currency and total.",color=Color(0xFFFFD180),fontSize=11.sp)else matches.forEach{match->Text("POSSIBLE MATCH: "+match.number+" · "+match.type+" · "+match.status+" · "+match.currency+" "+String.format(java.util.Locale.US,"%.2f",match.total),color=Color(0xFFB8C8FF),fontSize=11.sp)}}
+    }
+   }}}
+  }else{
+   TextButton(onClick={showForm=false}){Text("‹ BACK TO DOCUMENT REGISTER")};Text("NEW DOCUMENT",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=type=="QUOTE",onClick={type="QUOTE"},label={Text("QUOTATION")});FilterChip(selected=type=="INVOICE",onClick={type="INVOICE"},label={Text("INVOICE")})}
+    OutlinedTextField(customer,{customer=it.take(160)},Modifier.fillMaxWidth(),label={Text("Customer name")},singleLine=true);OutlinedButton(onClick={val initial=runCatching{java.time.LocalDate.parse(issueDate)}.getOrElse{java.time.LocalDate.now()};android.app.DatePickerDialog(context,{_,year,month,day->issueDate=java.time.LocalDate.of(year,month+1,day).toString();if(runCatching{java.time.LocalDate.parse(dueDate)}.getOrNull()?.isBefore(java.time.LocalDate.parse(issueDate))==true)dueDate=issueDate},initial.year,initial.monthValue-1,initial.dayOfMonth).show()},modifier=Modifier.fillMaxWidth()){Text("ISSUE DATE · "+issueDate)};OutlinedButton(onClick={val initial=runCatching{java.time.LocalDate.parse(dueDate)}.getOrElse{runCatching{java.time.LocalDate.parse(issueDate)}.getOrElse{java.time.LocalDate.now()}};android.app.DatePickerDialog(context,{_,year,month,day->dueDate=java.time.LocalDate.of(year,month+1,day).toString()},initial.year,initial.monthValue-1,initial.dayOfMonth).show()},modifier=Modifier.fillMaxWidth()){Text("DUE DATE · "+dueDate)}
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=currency=="USD",onClick={currency="USD"},label={Text("USD")});FilterChip(selected=currency=="ZiG",onClick={currency="ZiG"},label={Text("ZiG")})}
+   lines.forEachIndexed{index,line->Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){Column(Modifier.padding(10.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE "+(index+1),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold);if(lines.size>1)TextButton(onClick={lines=lines.filterIndexed{j,_->j!=index}}){Text("REMOVE")}};OutlinedTextField(line.name,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(name=v.take(180))else x}},Modifier.fillMaxWidth(),label={Text("Item / service description")});OutlinedTextField(line.quantity.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(quantity=n)else x}},Modifier.fillMaxWidth(),label={Text("Quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));OutlinedTextField(line.unit,{v->lines=lines.mapIndexed{j,x->if(j==index)x.copy(unit=v.take(30))else x}},Modifier.fillMaxWidth(),label={Text("Unit")});OutlinedTextField(line.unitPrice.toString(),{v->val n=v.toDoubleOrNull();if(n!=null)lines=lines.mapIndexed{j,x->if(j==index)x.copy(unitPrice=n)else x}},Modifier.fillMaxWidth(),label={Text("Unit price")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}}};OutlinedButton(onClick={if(lines.size<100)lines=lines+NativeDocumentLine("",1.0,"each",0.0)},enabled=lines.size<100,modifier=Modifier.fillMaxWidth()){Text("＋ ADD ANOTHER LINE (MAX 100)") };OutlinedTextField(discount,{discount=it},Modifier.fillMaxWidth(),label={Text("Discount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+   Text("Subtotal: "+String.format(java.util.Locale.US,"%.2f",subtotal)+" · Total: "+String.format(java.util.Locale.US,"%.2f",(subtotal-discountValue).coerceAtLeast(0.0)),color=Color(0xFFB8C8FF),fontWeight=FontWeight.Bold)
+   Button(onClick={val parsedIssueDate=runCatching{java.time.LocalDate.parse(issueDate)}.getOrNull();val parsedDueDate=runCatching{java.time.LocalDate.parse(dueDate)}.getOrNull();if(customer.trim().isEmpty()||parsedIssueDate==null||parsedDueDate==null||parsedDueDate.isBefore(parsedIssueDate)||lines.isEmpty()||lines.size>100||lines.any{it.name.trim().isEmpty()||it.quantity<=0.0||!it.quantity.isFinite()||it.unitPrice<0.0||!it.unitPrice.isFinite()}||discountValue<0.0||!discountValue.isFinite())message="Check the customer, valid dates (due date cannot be before issue date), every line, quantity, price and discount."else{val draft=NativeDocumentDraft("local-document-"+java.util.UUID.randomUUID(),type,customer.trim(),issueDate,dueDate,currency,lines.map{it.copy(unit=it.unit.ifBlank{"each"})},discountValue.coerceAtMost(subtotal),"LOCAL DRAFT");drafts=drafts+draft;writeDocumentDrafts(context,user,drafts);showForm=false;message="Saved securely on this device. No official document number has been assigned."}},modifier=Modifier.fillMaxWidth()){Text("SAVE LOCAL DRAFT")}
+   Text("A local draft is not an issued document. The official number is assigned only by the server after successful submission.",color=Color(0xFF9EABC2),fontSize=11.sp)
+  }
+ }
+ if(pendingDelete!=null) AlertDialog(onDismissRequest={pendingDelete=null},title={Text("Remove document?")},text={Text(if(hasValidatedNetwork(context))"This permanently removes "+pendingDelete!!.type+" "+pendingDelete!!.number+" from the branch register. This cannot be undone." else "This queues the removal securely. The server document remains until the removal is confirmed after internet returns.")},confirmButton={TextButton(onClick={val target=pendingDelete!!;pendingDelete=null;scope.launch{busy=true;try{if(hasValidatedNetwork(context)){removeNativeBusinessDocument(token,target.id);documents=documents.filterNot{it.id==target.id};cacheDocumentRegister(context,user,documents);message="Document "+target.number+" was removed by the server."}else{val next=pendingActions+NativeDocumentPendingAction("DELETE",target.id,target.number);pendingActions=next;writePendingDocumentActions(context,user,next);enqueueOfflineDocumentActionsSync(context,user);message="REMOVAL QUEUED — PENDING SYNC. The document remains on the server until confirmed online."}}catch(e:Exception){message=e.message?:"Could not remove document."}finally{busy=false}}}){Text(if(hasValidatedNetwork(context))"REMOVE" else "QUEUE REMOVAL")}},dismissButton={TextButton(onClick={pendingDelete=null}){Text("CANCEL")}})
+
+}
+
+
+private data class NativeManagedStockRequest(val id:String,val itemName:String,val quantity:Double,val unit:String,val branch:String,val requestedBy:String,val createdAt:String,val priority:String,val reason:String,val status:String,val managementNote:String)
+private fun stockRequestCache(context:android.content.Context):android.content.SharedPreferences {
+ val key=MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+ return EncryptedSharedPreferences.create(context,"wimbrooke_manager_stock_requests",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+}
+private fun stockRequestCacheKey(user:StaffUser)="requests:${user.id}:${user.branch}"
+private data class PendingStockRequestUpdate(val id:String,val quantity:Double,val note:String,val status:String?)
+private fun pendingStockRequestUpdates(context:android.content.Context,user:StaffUser):List<PendingStockRequestUpdate> = try {
+ val raw=stockRequestCache(context).getString("pending:"+user.id+":"+user.branch,"[]")?:"[]"
+ val a=org.json.JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->PendingStockRequestUpdate(o.optString("id"),o.optDouble("quantity"),o.optString("note"),o.optString("status").takeIf{it.isNotBlank()})}}
+} catch(_:Exception){emptyList()}
+private fun savePendingStockRequestUpdates(context:android.content.Context,user:StaffUser,rows:List<PendingStockRequestUpdate>) {
+ val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("quantity",x.quantity).put("note",x.note).put("status",x.status?: ""))}
+ stockRequestCache(context).edit().putString("pending:"+user.id+":"+user.branch,a.toString()).apply()
+}
+private fun readCachedManagedStockRequests(context:android.content.Context,user:StaffUser):List<NativeManagedStockRequest> = try {
+ val raw=stockRequestCache(context).getString(stockRequestCacheKey(user),null) ?: return emptyList()
+ val a=org.json.JSONArray(raw)
+ (0 until a.length()).mapNotNull{i->
+  val o=a.optJSONObject(i)?:return@mapNotNull null
+  NativeManagedStockRequest(o.optString("id"),o.optString("item_name"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("branch",user.branch),o.optString("requested_by_name"),o.optString("created_at"),o.optString("priority","NORMAL"),o.optString("reason"),o.optString("status","PENDING"),o.optString("management_note"))
+ }
+} catch(_:Exception){emptyList()}
+
+private suspend fun loadManagedStockRequests(context:android.content.Context,user:StaffUser,token:String):Pair<List<NativeManagedStockRequest>,Boolean> = withContext(Dispatchers.IO) {
+ val prefs=stockRequestCache(context)
+ try {
+  val branch=java.net.URLEncoder.encode(user.branch,"UTF-8")
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests?branch="+branch).header("Authorization","Bearer "+token).get().build()
+  val rows=request(req){raw->val a=JSONObject(raw).optJSONArray("requests")?:org.json.JSONArray();(0 until a.length()).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;NativeManagedStockRequest(o.optString("id"),o.optString("item_name"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("branch",user.branch),o.optString("requested_by_name"),o.optString("created_at"),o.optString("priority","NORMAL"),o.optString("reason"),o.optString("status","PENDING"),o.optString("management_note"))}}
+  val a=org.json.JSONArray();rows.forEach{x->a.put(JSONObject().put("id",x.id).put("item_name",x.itemName).put("quantity",x.quantity).put("unit",x.unit).put("branch",x.branch).put("requested_by_name",x.requestedBy).put("created_at",x.createdAt).put("priority",x.priority).put("reason",x.reason).put("status",x.status).put("management_note",x.managementNote))}
+  prefs.edit().putString(stockRequestCacheKey(user),a.toString()).apply();rows to false
+ }catch(e:Exception){
+  val raw=prefs.getString(stockRequestCacheKey(user),null)?:throw e;val a=org.json.JSONArray(raw)
+  val rows=(0 until a.length()).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;NativeManagedStockRequest(o.optString("id"),o.optString("item_name"),o.optDouble("quantity"),o.optString("unit","each"),o.optString("branch",user.branch),o.optString("requested_by_name"),o.optString("created_at"),o.optString("priority","NORMAL"),o.optString("reason"),o.optString("status","PENDING"),o.optString("management_note"))}
+  rows to true
+ }
+}
+private suspend fun updateManagedStockRequest(token:String,id:String,quantity:Double,note:String,status:String?)=withContext(Dispatchers.IO){
+ val body=JSONObject().put("quantity",quantity).put("managementNote",note.take(500));if(status!=null)body.put("status",status)
+ val encoded=java.net.URLEncoder.encode(id,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+encoded).header("Authorization","Bearer "+token).patch(body.toString().toRequestBody(jsonType)).build()
+ request(req){raw->JSONObject(raw)}
+}
+@Composable
+private fun NativeManagerStockRequestsScreen(user:StaffUser,token:String,onBack:()->Unit){
+ val context=LocalContext.current;val scope= rememberCoroutineScope()
+ var rows by remember{mutableStateOf(readCachedManagedStockRequests(context,user))};var quantities by remember{mutableStateOf<Map<String,String>>(emptyMap())};var notes by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var pending by remember{mutableStateOf(pendingStockRequestUpdates(context,user))}
+ var busy by remember{mutableStateOf(false)};var offline by remember{mutableStateOf(!hasValidatedNetwork(context))};var message by remember{mutableStateOf("Requests are restricted to your assigned branch.")}
+ fun refresh(){scope.launch{busy=true;try{
+  offline=!hasValidatedNetwork(context)
+  if(!offline&&pending.isNotEmpty()){
+   var remaining=pending
+   for(action in pending){
+    try{updateManagedStockRequest(token,action.id,action.quantity,action.note,action.status);remaining=remaining.filterNot{it.id==action.id};savePendingStockRequestUpdates(context,user,remaining)}
+    catch(_:Exception){break}
+   }
+   pending=remaining
+  }
+  val result=loadManagedStockRequests(context,user,token);rows=result.first;offline=result.second||!hasValidatedNetwork(context)
+  pending=pendingStockRequestUpdates(context,user)
+  quantities=rows.associate{it.id to (pending.lastOrNull{p->p.id==it.id}?.quantity?:it.quantity).toString()}
+  notes=rows.associate{it.id to (pending.lastOrNull{p->p.id==it.id}?.note?:it.managementNote)}
+  message=when{pending.isNotEmpty()&&offline->"Offline: "+pending.size+" change(s) saved on this device and waiting to sync.";pending.isNotEmpty()->"Some changes remain queued. Refresh when connected to retry.";offline->"Showing the last saved branch requests. You can queue changes offline.";else->"Branch stock requests updated."}
+ }catch(e:Exception){message=e.message?:"Could not load branch stock requests."}finally{busy=false}}}
+ fun saveUpdate(item:NativeManagedStockRequest,status:String?){
+  val qty=(quantities[item.id]?:item.quantity.toString()).toDoubleOrNull()
+  if(qty==null||!qty.isFinite()||qty<=0.0||qty>1000000.0){message="Enter a valid quantity.";return}
+  val note=notes[item.id]?:item.managementNote
+  scope.launch{busy=true;try{
+   if(!hasValidatedNetwork(context)){
+    val action=PendingStockRequestUpdate(item.id,qty,note,status)
+    pending=(pending.filterNot{it.id==item.id}+action);savePendingStockRequestUpdates(context,user,pending)
+    enqueueOfflineManagerStockRequestSync(context,user)
+    rows=rows.map{if(it.id==item.id)it.copy(quantity=qty,managementNote=note,status=status?:it.status)else it}
+    message="Saved on this device. This change is not yet confirmed by the server. It will sync automatically when internet is available."
+   }else{
+    updateManagedStockRequest(token,item.id,qty,note,status)
+    message=if(status==null)"Request quantity and note saved by the server." else "Request marked "+status+" by the server."
+    refresh()
+   }
+  }catch(e:Exception){message=e.message?:"Could not update request."}finally{busy=false}}
+ }
+ LaunchedEffect(token,user.branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")};Text("STOCK REQUESTS",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(message,color=if(offline||pending.isNotEmpty())Color(0xFFFFD180)else Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(pending.isNotEmpty())Surface(color=Color(0xFF3A2A12),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(10.dp)){Text("PENDING OFFLINE CHANGES: "+pending.size,color=Color(0xFFFFD180),fontWeight=FontWeight.Bold);Text("These updates are local until the server confirms them.",color=Color.White,fontSize=11.sp)}}
+  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(offline)"REFRESH SAVED REQUESTS" else "REFRESH / SYNC REQUESTS")}
+  if(rows.isEmpty())Text("No stock requests found for this branch.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  rows.forEach{item->Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){Column(Modifier.padding(13.dp)){
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(item.itemName,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(item.status.replace('_',' '),color=Color(0xFFB8C8FF),fontSize=10.sp,fontWeight=FontWeight.Bold)}
+   Text("Requested: "+item.quantity+" "+item.unit+" · "+item.priority,color=Color(0xFFB8C2D4),fontSize=12.sp);Text("By: "+item.requestedBy+" · "+item.createdAt,color=Color(0xFF8491A8),fontSize=10.sp)
+   if(item.reason.isNotBlank())Text("Reason: "+item.reason,color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
+   OutlinedTextField(quantities[item.id]?:item.quantity.toString(),{v->quantities=quantities+(item.id to v)},Modifier.fillMaxWidth(),label={Text("Approved quantity")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"))
+   OutlinedTextField(notes[item.id]?:item.managementNote,{v->notes=notes+(item.id to v.take(500))},Modifier.fillMaxWidth(),label={Text("Management note")},minLines=2,enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED","REJECTED"))
+   Button(onClick={saveUpdate(item,null)},enabled=!busy&&item.status.uppercase() in listOf("PENDING","APPROVED"),modifier=Modifier.fillMaxWidth()){Text(if(offline)"SAVE QUANTITY & NOTE OFFLINE" else "SAVE QUANTITY & NOTE")}
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->Button(onClick={saveUpdate(item,status)},enabled=!busy&&item.status.uppercase()!="SUPPLIED",modifier=Modifier.weight(1f)){Text(status.take(4),fontSize=9.sp)}}}
+  }}}
+  Text("Approving a request records its management status only. It does not receive stock or make a payment.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+}
+
+@Composable
+private fun NativeAccountantDashboardScreen(user:StaffUser,onTransfers:()->Unit,onReports:()->Unit) {
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)) {
+    Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+    Text("Accountant",color=Color(0xFF9EABC2),fontSize=13.sp)
+   }
+   TextButton(onClick={onReports()}) { Text("REPORTS",color=Color.White) }
+  }
+  Spacer(Modifier.height(22.dp))
+  Text("FINANCE & CONTROL",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Text("Accountant Dashboard",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
+  Spacer(Modifier.height(6.dp))
+  Text(user.branch.ifBlank{"Assigned branch"},color=Color(0xFFB8C2D4),fontSize=13.sp)
+  Spacer(Modifier.height(20.dp))
+  Surface(onClick=onTransfers,modifier=Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp)) {
+   Column(Modifier.padding(18.dp)) {
+    Text("Branch Transfers",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    Spacer(Modifier.height(6.dp))
+    Text("Review transfers arriving at your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   }
+  }
+  Spacer(Modifier.height(10.dp))
+  Surface(onClick=onReports,modifier=Modifier.fillMaxWidth(),color=Card,shape=RoundedCornerShape(14.dp)) {
+   Column(Modifier.padding(18.dp)) {
+    Text("Reports & Analytics",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    Spacer(Modifier.height(6.dp))
+    Text("View available business reports.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("OPEN  ›",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   }
+  }
+ }
+}
+
+
+data class NativeReportPayment(val mode:String,val amount:Double)
+data class NativeReportSale(val id:String,val date:String,val branch:String,val customer:String,val currency:String,val total:Double,val status:String,val voided:Boolean,val exchangeRate:Double=1.0,val payments:List<NativeReportPayment> = emptyList())
+private data class NativeReportCompany(val name:String="Wimbrooke Investments (Pvt) Ltd",val address:String="Stand 420, Commercial Hub, Bulawayo",val phone:String="+263 29 220 4410",val tin:String="2000873930")
+private fun reportCompany(o:JSONObject?):NativeReportCompany = NativeReportCompany(o?.optString("name").orEmpty().ifBlank{"Wimbrooke Investments (Pvt) Ltd"},o?.optString("address").orEmpty().ifBlank{"Stand 420, Commercial Hub, Bulawayo"},o?.optString("phone").orEmpty().ifBlank{"+263 29 220 4410"},o?.optString("tin").orEmpty().ifBlank{"2000873930"})
+private fun nativeReportDay(value:String):String {
+ return try {
+  val v=value.trim()
+  if(v.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) v else {
+   val date=if(v.matches(Regex("\\d{10,13}"))) {
+    val n=v.toLong();java.util.Date(if(v.length==10)n*1000L else n)
+   } else {
+    val patterns=listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX","yyyy-MM-dd'T'HH:mm:ssX","yyyy-MM-dd'T'HH:mm:ss.SSSXXX","yyyy-MM-dd'T'HH:mm:ssXXX")
+    var parsed:java.util.Date?=null
+    for(pattern in patterns) {
+     try {
+      val parser=java.text.SimpleDateFormat(pattern,java.util.Locale.US)
+      parser.isLenient=false
+      parser.timeZone=java.util.TimeZone.getTimeZone("UTC")
+      parsed=parser.parse(v)
+      if(parsed!=null) break
+     } catch(_:Exception) {}
+    }
+    parsed ?: throw IllegalArgumentException("Unsupported report date")
+   }
+   java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).apply{timeZone=java.util.TimeZone.getTimeZone("UTC")}.format(date)
+  }
+ } catch(_:Exception) { "" }
+}
+
+
+private fun reportCacheKey(user:StaffUser)="reports-state:"+user.id+":"+user.branch.trim().lowercase()
+private fun cacheReportState(context:android.content.Context,user:StaffUser,raw:String) {
+ offlineCachePrefs(context).edit().putString(reportCacheKey(user),raw).putLong(reportCacheKey(user)+":savedAt",System.currentTimeMillis()).apply()
+}
+private fun readCachedReportState(context:android.content.Context,user:StaffUser):Pair<String,Long>? = try {
+ val p=offlineCachePrefs(context);val raw=p.getString(reportCacheKey(user),null) ?: return null
+ raw to p.getLong(reportCacheKey(user)+":savedAt",0L)
+} catch(_:Exception){null}
+
+private suspend fun loadNativeReportSales(context:android.content.Context,token:String,user:StaffUser):List<NativeReportSale> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/state")
+  .header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val root=JSONObject(raw).optJSONObject("state") ?: throw IOException("The production report data is unavailable.")
+  val sales=root.optJSONArray("sales") ?: org.json.JSONArray()
+  val branchSales=org.json.JSONArray()
+  val result=(0 until sales.length()).mapNotNull { i ->
+   val o=sales.optJSONObject(i) ?: return@mapNotNull null
+   val branch=o.optString("branch")
+   if(branch!=user.branch) return@mapNotNull null
+   branchSales.put(o)
+   val status=o.optString("status","").uppercase()
+   val voided=o.optBoolean("voided",false) || o.optString("voidedAt").isNotBlank() || status=="VOIDED"
+   val paymentsJson=o.optJSONArray("payments") ?: org.json.JSONArray()
+   val payments=(0 until paymentsJson.length()).mapNotNull { pIndex -> paymentsJson.optJSONObject(pIndex)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } }
+   NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),branch,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total",0.0),status,voided,o.optDouble("exchangeRate",1.0),payments)
+  }
+  val branchOnly=JSONObject().put("state",JSONObject().put("sales",branchSales).put("branches",org.json.JSONArray().put(user.branch)).put("company",root.optJSONObject("company") ?: JSONObject()))
+  cacheReportState(context,user,branchOnly.toString())
+  result
+ }
+}
+
+
+private fun xlsxXmlSafe(value:String):String {
+ val out=StringBuilder(value.length)
+ var index=0
+ while(index<value.length) {
+  val ch=value[index]
+  when {
+   ch=='\t'||ch=='\n'||ch=='\r'||ch in '\u0020'..'\uD7FF'||ch in '\uE000'..'\uFFFD' -> out.append(ch)
+   ch in '\uD800'..'\uDBFF' && index+1<value.length && value[index+1] in '\uDC00'..'\uDFFF' -> {
+    out.append(ch);out.append(value[index+1]);index++
+   }
+  }
+  index++
+ }
+ return out.toString()
+}
+private fun xlsxEscape(value:String):String = xlsxXmlSafe(value)
+ .replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+private fun xlsxColumn(index:Int):String {
+ var n=index+1;var out=""
+ while(n>0){val r=(n-1)%26;out=('A'.code+r).toChar()+out;n=(n-1)/26}
+ return out
+}
+private fun buildNativeXlsx(sheets:List<Pair<String,List<List<Any?>>>>):ByteArray {
+ val out=ByteArrayOutputStream()
+ ZipOutputStream(out).use { zip ->
+  fun entry(path:String,content:String){zip.putNextEntry(ZipEntry(path));zip.write(content.toByteArray(Charsets.UTF_8));zip.closeEntry()}
+  val types=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
+  sheets.indices.forEach{types.append("<Override PartName=\"/xl/worksheets/sheet${it+1}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")}
+  types.append("</Types>")
+  entry("[Content_Types].xml",types.toString())
+  entry("_rels/.rels","""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
+  val wb=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""")
+  sheets.forEachIndexed{index,sheet->wb.append("<sheet name=\"${xlsxEscape(sheet.first.take(31))}\" sheetId=\"${index+1}\" r:id=\"rId${index+1}\"/>")}
+  wb.append("</sheets></workbook>");entry("xl/workbook.xml",wb.toString())
+  val rel=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
+  sheets.indices.forEach{rel.append("<Relationship Id=\"rId${it+1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet${it+1}.xml\"/>")}
+  rel.append("</Relationships>");entry("xl/_rels/workbook.xml.rels",rel.toString())
+  sheets.forEachIndexed{sheetIndex,sheet->
+   val xml=StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+   sheet.second.forEachIndexed{rowIndex,row->
+    xml.append("<row r=\"${rowIndex+1}\">")
+    row.forEachIndexed{colIndex,value->
+     val ref=xlsxColumn(colIndex)+(rowIndex+1)
+     when(value){
+      null->xml.append("<c r=\"$ref\" t=\"inlineStr\"><is><t></t></is></c>")
+      is Number->xml.append("<c r=\"$ref\"><v>$value</v></c>")
+      else->xml.append("<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xlsxEscape(value.toString())}</t></is></c>")
+     }
+    }
+    xml.append("</row>")
+   }
+   xml.append("</sheetData></worksheet>")
+   entry("xl/worksheets/sheet${sheetIndex+1}.xml",xml.toString())
+  }
+ }
+ return out.toByteArray()
+}
+
+
+private fun buildNativeReportPdf(context:android.content.Context,sales:List<NativeReportSale>,company:NativeReportCompany,from:String,to:String):ByteArray {
+ val doc=PdfDocument()
+ val pageW=595;val pageH=842
+ val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238)
+ val grey=android.graphics.Color.rgb(95,105,120);val line=android.graphics.Color.rgb(215,221,232)
+ val p=Paint(Paint.ANTI_ALIAS_FLAG)
+ var pageNo=0;var page:PdfDocument.Page?=null;var c:android.graphics.Canvas?=null;var y=0f;var currentTableTitle=""
+ fun text(value:String,x:Float,yy:Float,size:Float=10f,color:Int=ink,bold:Boolean=false) {
+  p.color=color;p.textSize=size;p.typeface=if(bold) android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD) else android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
+  c?.drawText(value.take(110),x,yy,p)
+ }
+ fun newPage(first:Boolean=false) {
+  pageNo++;val info=PdfDocument.PageInfo.Builder(pageW,pageH,pageNo).create();page=doc.startPage(info);c=page!!.canvas
+  if(first) {
+   p.color=ink;c!!.drawRect(0f,0f,pageW.toFloat(),99f,p);p.color=blue;c!!.drawRect(0f,93f,pageW.toFloat(),99f,p)
+   try {
+    val drawable=context.getDrawable(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo)
+    if(drawable!=null){val bmp=android.graphics.Bitmap.createBitmap(76,54,android.graphics.Bitmap.Config.ARGB_8888);val bc=android.graphics.Canvas(bmp);drawable.setBounds(0,0,76,54);drawable.draw(bc);c!!.drawBitmap(bmp,34f,20f,null);bmp.recycle()}
+   } catch(_:Exception) {}
+   text(company.name,127f,40f,18f,android.graphics.Color.WHITE,true)
+   text(company.address,127f,60f,10f,android.graphics.Color.WHITE)
+   text("Tel: "+company.phone+"  |  TIN: "+company.tin,127f,77f,9f,android.graphics.Color.WHITE)
+   y=133f
+  } else y=51f
+ }
+ fun finishPage() {
+  if(page==null)return
+  p.color=blue;p.strokeWidth=1f;c!!.drawLine(34f,804f,561f,804f,p)
+  text("Wimbrooke Investments Pvt Ltd",34f,824f,9f,grey)
+  p.textAlign=Paint.Align.RIGHT;text("Page "+pageNo,561f,824f,9f,grey);p.textAlign=Paint.Align.LEFT
+  doc.finishPage(page!!);page=null;c=null
+ }
+ fun ensure(height:Float) { if(y+height>785f){finishPage();newPage()} }
+ fun heading(label:String) { ensure(34f);currentTableTitle=label;text(label,34f,y,13f,ink,true);y+=20f }
+ fun table(headers:List<String>,rows:List<List<String>>,widths:List<Float>) {
+  ensure(24f)
+  fun header(){var x=34f;headers.forEachIndexed{i,h->p.color=blue;c!!.drawRect(x,y,x+widths[i],22f+y,p);text(h,x+5f,y+15f,8f,android.graphics.Color.WHITE,true);x+=widths[i]};y+=22f}
+  fun wrapCell(value:String,maxWidth:Float):List<String> {
+   p.textSize=7.5f
+   p.typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
+   val result=mutableListOf<String>()
+   var line=""
+   value.ifBlank{"—"}.split(Regex("\\s+")).forEach { word ->
+    val candidate=if(line.isEmpty())word else "$line $word"
+    if(p.measureText(candidate)<=maxWidth) line=candidate
+    else {
+     if(line.isNotEmpty()){result.add(line);line=""}
+     if(p.measureText(word)<=maxWidth) line=word
+     else {
+      var part=""
+      word.forEach { ch ->
+       if(part.isNotEmpty()&&p.measureText(part+ch)>maxWidth){result.add(part);part=""}
+       part+=ch
+      }
+      line=part
+     }
+    }
+   }
+   if(line.isNotEmpty())result.add(line)
+   return result.ifEmpty{listOf("—")}
+  }
+  header()
+  val data=if(rows.isEmpty()) listOf(headers.indices.map{if(it==0)"—" else if(it==headers.lastIndex)"No records found" else "—"}) else rows
+  data.forEachIndexed{idx,row->
+   val cells=headers.indices.map{i->wrapCell(row.getOrElse(i){"—"},(widths[i]-12f).coerceAtLeast(12f))}
+   val lineCount=cells.maxOfOrNull{it.size}?:1
+   val h=maxOf(24f,12f+lineCount*10f)
+   if(y+h+3f>785f){finishPage();newPage();text(currentTableTitle,34f,y,13f,ink,true);y+=20f;header()}
+   var x=34f
+   cells.forEachIndexed{i,cell->
+    p.color=if(idx%2==0)android.graphics.Color.rgb(246,248,252) else android.graphics.Color.WHITE
+    c!!.drawRect(x,y,x+widths[i],y+h,p)
+    p.color=line;p.style=Paint.Style.STROKE;c!!.drawRect(x,y,x+widths[i],y+h,p);p.style=Paint.Style.FILL
+    cell.forEachIndexed{lineIndex,value->text(value,x+5f,y+13f+lineIndex*10f,7.5f,ink)}
+    x+=widths[i]
+   }
+   y+=h
+  }
+  y+=18f
+ }
+ fun money(v:Double,currency:String)=if(currency=="ZiG")"ZiG "+String.format(java.util.Locale.US,"%,.2f",v) else "$"+String.format(java.util.Locale.US,"%,.2f",v)
+ fun day(v:String):String=try { val d=nativeReportDay(v);if(d.isBlank())"—" else java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale.UK).format(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).parse(d)!!) } catch(_:Exception){"—"}
+ try {
+  val sorted=sales.sortedBy{it.date}
+  val usd=sorted.filter{it.currency!="ZiG"};val zig=sorted.filter{it.currency=="ZiG"}
+  val usdTotal=usd.sumOf{it.total};val zigTotal=zig.sumOf{it.total}
+  val usdPaid=usd.sumOf{it.payments.sumOf{p->p.amount}};val zigPaid=zig.sumOf{it.payments.sumOf{p->p.amount}}
+  newPage(true)
+  text("SALES SUMMARY REPORT",34f,y,17f,ink,true);y+=17f
+  val generated=java.text.SimpleDateFormat("dd/MM/yyyy, HH:mm",java.util.Locale.UK).format(java.util.Date())
+  text("Filtered sales  •  Period: "+(from.ifBlank{"All dates"})+" to "+(to.ifBlank{"All dates"})+"  •  Generated: "+generated,34f,y,8f,grey);y+=22f
+  val cards=listOf("USD SALES" to money(usdTotal,"USD"),"ZiG SALES" to money(zigTotal,"ZiG"),"USD RECEIVED" to money(usdPaid,"USD"),"ZiG RECEIVED" to money(zigPaid,"ZiG"))
+  cards.forEachIndexed{i,item->val x=34f+i*133f;p.color=android.graphics.Color.rgb(243,245,250);c!!.drawRoundRect(x,y,x+123f,y+62f,7f,7f,p);text(item.first,x+9f,y+21f,8f,grey,true);text(item.second,x+9f,y+44f,10f,blue,true)}
+  y+=82f
+  val branches=sorted.map{it.branch}.distinct().sorted()
+  heading("BRANCH SUMMARY BY CURRENCY")
+  val branchRows=branches.flatMap{b->listOf("USD","ZiG").map{cur->val list=sorted.filter{it.branch==b&&it.currency==cur};listOf(b,cur,list.size.toString(),money(list.sumOf{it.total},cur),money(list.sumOf{it.payments.sumOf{p->p.amount}},cur),money((list.sumOf{it.total}-list.sumOf{it.payments.sumOf{p->p.amount}}).coerceAtLeast(0.0),cur))}}
+  table(listOf("Branch","Currency","Receipts","Sales","Received","Balance"),branchRows,listOf(118f,58f,58f,95f,95f,103f))
+  heading("DAILY SALES BY CURRENCY")
+  val daily=sorted.groupBy{day(it.date)}.toSortedMap()
+  val dailyRows=daily.flatMap{(d,list)->listOf("USD","ZiG").mapNotNull{cur->val group=list.filter{it.currency==cur};if(group.isEmpty())null else listOf(d,cur,group.size.toString(),money(group.sumOf{it.total},cur))}}
+  table(listOf("Date","Currency","Sales","Total"),dailyRows,listOf(130f,100f,100f,197f))
+  heading("SALES TRANSACTIONS")
+  val saleRows=sorted.map{listOf(day(it.date),it.id,it.branch,it.customer,it.currency,money(it.total,it.currency))}
+  table(listOf("Date","Receipt","Branch","Customer","Currency","Total"),saleRows,listOf(68f,86f,88f,130f,65f,90f))
+  while(page!=null)finishPage()
+  val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+ } catch(e:Exception){doc.close();throw e}
+}
+
+@Composable
+private fun NativeReportsScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ var rows by remember { mutableStateOf<List<NativeReportSale>>(emptyList()) }
+ var from by remember { mutableStateOf("") }
+ var to by remember { mutableStateOf("") }
+ var loading by remember { mutableStateOf(false) }
+ var error by remember { mutableStateOf("") }
+ var offline by remember { mutableStateOf(false) }
+ var savedAt by remember { mutableStateOf(0L) }
+ var reloadKey by remember { mutableStateOf(0) }
+ var pendingExcel by remember { mutableStateOf<ByteArray?>(null) }
+ var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
+ var company by remember { mutableStateOf(NativeReportCompany()) }
+ var exportMessage by remember { mutableStateOf("") }
+ val pdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+  val bytes=pendingPdf
+  if(uri!=null&&bytes!=null) try { context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)} ?: throw IOException("Could not open the selected file.");exportMessage="PDF report saved." } catch(e:Exception){exportMessage=e.message ?: "Could not save PDF report."}
+  pendingPdf=null
+ }
+ val excelLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+  val bytes=pendingExcel
+  if(uri!=null&&bytes!=null) try { context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)} ?: throw IOException("Could not open the selected file.");exportMessage="Excel report saved." } catch(e:Exception){exportMessage=e.message ?: "Could not save Excel report."}
+  pendingExcel=null
+ }
+ fun chooseDate(current:String,onSelected:(String)->Unit) {
+  val calendar=java.util.Calendar.getInstance()
+  if(current.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) try {
+   val parts=current.split("-");calendar.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt())
+  } catch(_:Exception) {}
+  android.app.DatePickerDialog(context,{_,year,month,day ->
+   onSelected(String.format(java.util.Locale.US,"%04d-%02d-%02d",year,month+1,day))
+  },calendar.get(java.util.Calendar.YEAR),calendar.get(java.util.Calendar.MONTH),calendar.get(java.util.Calendar.DAY_OF_MONTH)).show()
+ }
+ LaunchedEffect(user.id,user.branch,reloadKey) {
+  readCachedReportState(context,user)?.let { cached ->
+   savedAt=cached.second
+   try {
+    val root=JSONObject(cached.first).optJSONObject("state") ?: JSONObject()
+    company=reportCompany(root.optJSONObject("company"))
+    val a=root.optJSONArray("sales") ?: org.json.JSONArray()
+    rows=(0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o ->
+     val b=o.optString("branch")
+     if(b!=user.branch) null else {
+      val status=o.optString("status","").uppercase()
+      NativeReportSale(o.optString("id",o.optString("receiptNo","Sale")),o.optString("date"),b,o.optString("customer",o.optString("customerName","Walk-in customer")),o.optString("currency","USD").ifBlank{"USD"},o.optDouble("total"),status,o.optBoolean("voided")||o.optString("voidedAt").isNotBlank()||status=="VOIDED",o.optDouble("exchangeRate",1.0),(0 until (o.optJSONArray("payments")?.length() ?: 0)).mapNotNull { pi -> o.optJSONArray("payments")?.optJSONObject(pi)?.let { p -> NativeReportPayment(p.optString("mode"),p.optDouble("amount",0.0)) } })
+     }
+    } }
+    offline=true
+   } catch(_:Exception) {}
+  }
+  loading=true
+  try {
+   rows=loadNativeReportSales(context,token,user)
+   readCachedReportState(context,user)?.first?.let { cachedRaw -> company=reportCompany(JSONObject(cachedRaw).optJSONObject("state")?.optJSONObject("company")) }
+   offline=false;error=""
+   savedAt=System.currentTimeMillis()
+  } catch(e:Exception) {
+   error=if(rows.isEmpty()) (e.message ?: "Could not load report data.") else "Could not refresh. Showing the last saved report snapshot."
+   offline=true
+  } finally { loading=false }
+ }
+ val invalidRange=from.isNotBlank()&&to.isNotBlank()&&from>to
+ val filtered=rows.filter { sale ->
+  if(sale.voided||invalidRange) false else {
+   val day=nativeReportDay(sale.date)
+   day.isNotBlank()&&(from.isBlank()||day>=from)&&(to.isBlank()||day<=to)
+  }
+ }
+ val usd=filtered.filter{it.currency!="ZiG"}.sumOf{it.total}
+ val zig=filtered.filter{it.currency=="ZiG"}.sumOf{it.total}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+  Text("REPORTS & ANALYTICS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(12.dp))
+  Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.padding(14.dp)) {
+    Text(if(offline) "SAVED REPORT SNAPSHOT" else "SERVER REPORT DATA",color=if(offline) Color(0xFFFFC66D) else Color(0xFF8BD5A5),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    if(savedAt>0L) Text("Last saved: "+java.text.SimpleDateFormat("dd MMM yyyy, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFF9EABC2),fontSize=11.sp)
+    if(loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+    if(error.isNotBlank()) Text(error,color=Color(0xFFFFC66D),fontSize=12.sp)
+    TextButton(enabled=!loading,onClick={reloadKey++}){Text("↻ REFRESH REPORT")}
+   }
+  }
+  Spacer(Modifier.height(12.dp))
+  Text("Filter completed sales by date",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+   OutlinedButton(onClick={chooseDate(from){from=it}},modifier=Modifier.weight(1f)){Text(if(from.isBlank())"FROM DATE" else from)}
+   OutlinedButton(onClick={chooseDate(to){to=it}},modifier=Modifier.weight(1f)){Text(if(to.isBlank())"TO DATE" else to)}
+  }
+  Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
+   TextButton(onClick={from="";to=""}){Text("CLEAR DATES")}
+   if(invalidRange) Text("End date is before start date",color=Color(0xFFFF8A80),fontSize=11.sp)
+  }
+  Spacer(Modifier.height(10.dp))
+  Text("Completed sales",color=Color.White,fontWeight=FontWeight.SemiBold)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth()) {
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("USD SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("\$"+"%.2f".format(usd),color=Color.White,fontWeight=FontWeight.Bold)} }
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f)) { Column(Modifier.padding(12.dp)){Text("ZiG SALES",color=Color(0xFF9EABC2),fontSize=10.sp);Text("ZiG "+"%,.2f".format(zig),color=Color.White,fontWeight=FontWeight.Bold)} }
+  }
+  Text("Transactions: "+filtered.size,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedButton(enabled=filtered.isNotEmpty()&&!loading&&!invalidRange,onClick={
+    try { pendingPdf=buildNativeReportPdf(context,filtered,company,from,to);pdfLauncher.launch("Wimbrooke-Sales-Report.pdf") } catch(e:Exception){exportMessage=e.message ?: "Could not prepare PDF report."}
+   },modifier=Modifier.weight(1f)){Text("SAVE PDF (.pdf)")}
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedButton(enabled=filtered.isNotEmpty()&&!loading,onClick={
+    val daily=filtered.groupBy{nativeReportDay(it.date)}.filterKeys{it.isNotBlank()}.toSortedMap()
+    val salesRows=mutableListOf<List<Any?>>()
+    salesRows.add(listOf("Receipt_No","Date","Branch","Customer","Status","Currency","Exchange_Rate","Total","Payments"))
+    filtered.forEach{sale->salesRows.add(listOf(sale.id,sale.date,sale.branch,sale.customer,sale.status,sale.currency,sale.exchangeRate,sale.total,sale.payments.joinToString("; "){it.mode+": "+it.amount}))}
+    val dailyRows=mutableListOf<List<Any?>>()
+    dailyRows.add(listOf("Date","Transactions","Total","USDTransactions","ZiGTransactions","USDTotal","ZiGTotal","CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT"))
+    daily.forEach{(day,list)->
+     val usdList=list.filter{it.currency!="ZiG"};val zigList=list.filter{it.currency=="ZiG"}
+     val paymentTotals=list.flatMap{it.payments}.groupBy{it.mode.uppercase()}.mapValues{entry->entry.value.sumOf{it.amount}}
+     dailyRows.add(listOf(day,list.size,list.sumOf{it.total},usdList.size,zigList.size,usdList.sumOf{it.total},zigList.sumOf{it.total},paymentTotals["CASH"]?:0.0,paymentTotals["ECOCASH"]?:0.0,paymentTotals["BANK / SWIPE"]?:0.0,paymentTotals["DIRECT DEPOSIT"]?:0.0,paymentTotals["CREDIT"]?:0.0))
+    }
+    val customers=filtered.groupBy{Triple(it.customer.ifBlank{"Walk-in Customer"},it.branch,it.currency.ifBlank{"USD"})}
+    val customerRows=mutableListOf<List<Any?>>();customerRows.add(listOf("Customer","Branch","Currency","Transactions","Sales_Total"))
+    customers.forEach{(key,list)->customerRows.add(listOf(key.first,key.second,key.third,list.size,list.sumOf{it.total}))}
+    val inventory=readCachedPosSnapshot(context,user.branch)?.items.orEmpty()
+    val inventoryRows=mutableListOf<List<Any?>>();inventoryRows.add(listOf("Item_ID","Item","Type","Unit","Price","Branch_Stock","Minimum_Stock","Branch"))
+    inventory.forEach{item->inventoryRows.add(listOf(item.id,item.name,item.type,item.uom,item.price,item.stock,item.minStock,user.branch))}
+    pendingExcel=buildNativeXlsx(listOf("Filtered_Sales" to salesRows,"Daily_Summary" to dailyRows,"Customer_Sales" to customerRows,"Inventory_Report" to inventoryRows))
+    excelLauncher.launch("Wimbrooke-Filtered-Sales-Reports.xlsx")
+   },modifier=Modifier.weight(1f)){Text("SAVE EXCEL (.xlsx)")}
+  }
+  Text("Excel includes Filtered Sales, Daily Summary, Customer Sales and Inventory Report. Inventory figures come from the last saved catalogue for this branch and may be outdated while offline.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=6.dp))
+  if(exportMessage.isNotBlank()) Text(exportMessage,color=Color(0xFF8BD5A5),fontSize=11.sp)
+  filtered.sortedByDescending{it.date}.forEach { sale ->
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+    Column(Modifier.padding(12.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(sale.customer,color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text(if(sale.currency=="ZiG") "ZiG "+"%,.2f".format(sale.total) else "\$"+"%.2f".format(sale.total),color=Color.White,fontWeight=FontWeight.Bold)
+     }
+     Text(sale.date+"  •  "+sale.status,color=Color(0xFF9EABC2),fontSize=11.sp)
+    }
+   }
+  }
+  if(filtered.isEmpty()) Text("No completed sales match these dates.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("This screen is read-only. Administrator-only financial statements are not included here.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+ }
+}
+
+private fun adminOrdersVouchersCacheKey(branch:String)="admin-orders-vouchers:"+branch.trim().lowercase()
+private fun saveAdminOrdersVouchersCache(context:android.content.Context,branch:String,orders:List<JSONObject>,vouchers:List<JSONObject>){
+ val a=org.json.JSONArray();orders.forEach{a.put(JSONObject(it.toString()))}
+ val b=org.json.JSONArray();vouchers.forEach{b.put(JSONObject(it.toString()))}
+ val saved=JSONObject().put("orders",a).put("vouchers",b).put("savedAt",System.currentTimeMillis())
+ offlineCachePrefs(context).edit().putString(adminOrdersVouchersCacheKey(branch),saved.toString()).apply()
+}
+private fun readAdminOrdersVouchersCache(context:android.content.Context,branch:String):JSONObject?=try{
+ offlineCachePrefs(context).getString(adminOrdersVouchersCacheKey(branch),null)?.let{JSONObject(it)}
+}catch(_:Exception){null}
+
+@Composable
+private fun NativeOrdersVouchersScreen(user:StaffUser,token:String,branches:List<String>,initialBranch:String,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var branch by remember{mutableStateOf(initialBranch.ifBlank{branches.firstOrNull().orEmpty()})}
+ var cached by remember(branch){mutableStateOf(readAdminOrdersVouchersCache(context,branch))}
+ var orders by remember(branch){mutableStateOf((0 until (cached?.optJSONArray("orders")?.length()?:0)).mapNotNull{cached?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}})}
+ var vouchers by remember(branch){mutableStateOf((0 until (cached?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{cached?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}})}
+ var tab by remember{mutableStateOf("ORDERS")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var receiveTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var receiveQuantity by remember{mutableStateOf("")}
+ var voucherTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var voucherAction by remember{mutableStateOf("")}
+ var rejectionReason by remember{mutableStateOf("")}
+ var showNewOrder by remember{mutableStateOf(false)}
+ var newSupplier by remember{mutableStateOf("")}
+ var newItem by remember{mutableStateOf("")}
+ var newInvoiceRef by remember{mutableStateOf("")}
+ var newQuantity by remember{mutableStateOf("")}
+ var newUnitCost by remember{mutableStateOf("")}
+ var invoiceTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var invoiceReference by remember{mutableStateOf("")}
+ var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var deleteKind by remember{mutableStateOf("")}
+ var clearTarget by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ fun applyProjection(state:JSONObject){
+  val orderRows=state.optJSONArray("orders")?:org.json.JSONArray()
+  val voucherRows=state.optJSONArray("vouchers")?:org.json.JSONArray()
+  orders=(0 until orderRows.length()).mapNotNull{orderRows.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+  vouchers=(0 until voucherRows.length()).mapNotNull{voucherRows.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+  saveAdminOrdersVouchersCache(context,branch,orders,vouchers);cached=readAdminOrdersVouchersCache(context,branch)
+ }
+ fun mutateProjection(success:String,change:(JSONObject)->Unit){
+  if(user.role!="admin"){message="Administrator access required.";return}
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before changing purchase orders or vouchers.";return}
+  scope.launch{busy=true;message="";try{
+   val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+   val get=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val state=root.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+   val baseline=JSONObject(state.toString())
+   change(state)
+   val payload=JSONObject().put("state",state).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+   val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val fresh=latest.optJSONObject("state")?:throw IOException("The change was saved, but the register could not be refreshed. Refresh before retrying.")
+   applyProjection(fresh);message=success
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Business records changed on another device. Refresh and review before retrying." else e.message?:"The server rejected the change."}
+  catch(e:Exception){message=e.message?:"Could not save the change. Refresh to check the server state."}
+  finally{busy=false}}
+ }
+ fun createPurchaseOrder(){
+  val supplier=newSupplier.trim();val item=newItem.trim();val qty=newQuantity.toDoubleOrNull();val cost=newUnitCost.toDoubleOrNull()
+  if(supplier.isBlank()||item.isBlank()||qty==null||!qty.isFinite()||qty<=0||cost==null||!cost.isFinite()||cost<=0){message="Enter supplier, item, a positive quantity and a positive USD unit cost.";return}
+  val id="PO-"+java.lang.Long.toString(System.currentTimeMillis(),36).uppercase()
+  mutateProjection("Purchase order "+id+" created and saved for administrator approval."){state->
+   val rows=state.optJSONArray("orders")?:org.json.JSONArray()
+   rows.put(JSONObject().put("id",id).put("supplier",supplier).put("branch",branch).put("item",item).put("invoiceRef",newInvoiceRef.trim()).put("qty",qty).put("uom","each").put("unitCost",cost).put("total",Math.round(qty*cost*100.0)/100.0).put("status","PENDING_APPROVAL").put("created_at",java.time.Instant.now().toString()))
+   state.put("orders",rows)
+  }
+  showNewOrder=false;newSupplier="";newItem="";newInvoiceRef="";newQuantity="";newUnitCost=""
+ }
+ fun approvePurchaseOrder(order:JSONObject){
+  if(order.optString("status")!="PENDING_APPROVAL")return
+  mutateProjection("Purchase order approved. Its supplier payment voucher is awaiting administrator authorisation."){state->
+   val rows=state.optJSONArray("orders")?:org.json.JSONArray()
+   var found=false
+   for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==order.optString("id")){row.put("status","APPROVED_UNPAID");found=true}}
+   if(!found)throw IOException("This purchase order is no longer pending.")
+   val vouchers=state.optJSONArray("vouchers")?:org.json.JSONArray()
+   vouchers.put(0,JSONObject().put("id","PV-"+java.util.UUID.randomUUID().toString().replace("-","").take(8).uppercase()).put("poId",order.optString("id")).put("payee",order.optString("supplier")).put("branch",branch).put("amount",order.optDouble("total")).put("mode","CASH").put("status","PENDING_AUTHORIZATION").put("note","Payment request for "+order.optString("id")).put("invoiceRef",order.optString("invoiceRef")).put("created_at",java.time.Instant.now().toString()))
+   state.put("orders",rows).put("vouchers",vouchers)
+  }
+ }
+
+ var pendingVoucherPdf by remember{mutableStateOf<ByteArray?>(null)}
+ val voucherPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
+  val bytes=pendingVoucherPdf
+  if(uri!=null&&bytes!=null){
+   try{context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected PDF destination.");message="Payment voucher PDF saved successfully."}
+   catch(e:Exception){message=e.message?:"Could not save payment voucher PDF."}
+  }else if(uri==null)message="Payment voucher PDF export cancelled."
+  pendingVoucherPdf=null
+ }
+ fun exportVoucherPdf(v:JSONObject){
+  try{
+   val order=orders.firstOrNull{it.optString("id")==v.optString("poId")}
+   val bytes=createPaymentVoucherPdf(context,v,order)
+   pendingVoucherPdf=bytes
+   val safe=v.optString("id","payment-voucher").replace(Regex("[^A-Za-z0-9_-]"),"_")
+   voucherPdfLauncher.launch("Wimbrooke-Payment-Voucher-"+safe+".pdf")
+  }catch(e:Exception){message=e.message?:"Could not prepare payment voucher PDF."}
+ }
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){
+   cached=readAdminOrdersVouchersCache(context,branch)
+   val saved=cached
+   orders=(0 until (saved?.optJSONArray("orders")?.length()?:0)).mapNotNull{saved?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+   vouchers=(0 until (saved?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{saved?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+   val stamp=saved?.optLong("savedAt",0L)?:0L
+   message=if(saved==null) "OFFLINE: no saved purchase-order or voucher records for this branch yet." else "OFFLINE · showing last saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+". These may be outdated; actions require internet."
+   return
+  }
+  if(branch.isBlank()){message="No branch is available.";return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val state=data.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+    fun rows(root:String,projectedKey:String):List<JSONObject>{val map=state.optJSONObject(root)?:JSONObject();val a=map.optJSONArray(branch)?:state.optJSONArray(projectedKey)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
+    orders=rows("branchOrders","orders");vouchers=rows("branchVouchers","vouchers")
+    saveAdminOrdersVouchersCache(context,branch,orders,vouchers)
+    cached=readAdminOrdersVouchersCache(context,branch)
+    message="Loaded "+orders.size+" purchase orders and "+vouchers.size+" payment vouchers for "+branch+"."
+   }catch(e:Exception){
+    cached=readAdminOrdersVouchersCache(context,branch)
+    if(cached!=null){
+     orders=(0 until (cached?.optJSONArray("orders")?.length()?:0)).mapNotNull{cached?.optJSONArray("orders")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+     vouchers=(0 until (cached?.optJSONArray("vouchers")?.length()?:0)).mapNotNull{cached?.optJSONArray("vouchers")?.optJSONObject(it)?.let{row->JSONObject(row.toString())}}
+     val stamp=cached?.optLong("savedAt",0L)?:0L
+     message=(e.message?:"Could not refresh.")+" Showing saved records from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+"; actions remain unavailable offline."
+    }else message=e.message?:"Could not load orders and vouchers."
+   }
+   finally{busy=false}
+  }
+ }
+ fun updateVoucherMode(voucher:JSONObject,mode:String){
+  if(user.role!="admin"){message="Only an administrator can select the payment method.";return}
+  if(!hasValidatedNetwork(context)){message="Connect before changing a payment voucher.";return}
+  if(mode !in listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT"))return
+  scope.launch{busy=true;try{
+   val url=BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+   val get=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val state=root.optJSONObject("state")?:throw IOException("The production branch state is unavailable.")
+   val baseline=JSONObject(state.toString())
+   val map=state.optJSONObject("branchVouchers")?:JSONObject()
+   val rows=map.optJSONArray(branch)?:state.optJSONArray("vouchers")?:org.json.JSONArray()
+   var found=false
+   for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==voucher.optString("id")&&row.optString("status")=="PENDING_AUTHORIZATION"){row.put("mode",mode);found=true}}
+   if(!found)throw IOException("This voucher is no longer pending. Refresh the authorisation queue.")
+   val payload=JSONObject().put("state",state).put("expectedUpdatedAt",root.optString("updatedAt")).put("baselineState",baseline)
+   val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   message="Payment method updated to "+mode+". The payment has not yet been authorised."
+   refresh()
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Voucher data changed on another device. Refresh before changing the payment method." else e.message?:"Could not update the payment method."}
+  catch(e:Exception){message=e.message?:"Could not update the payment method."}
+  finally{busy=false}}
+ }
+ fun postAction(path:String,payload:JSONObject,success:String){
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before making this financial or stock change.";return}
+  scope.launch{
+   busy=true;message=""
+   try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+path).header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=success
+    refresh()
+   }catch(e:Exception){message=e.message?: "The server rejected this action."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text(if(user.role=="admin")"‹ BACK TO ADMINISTRATOR DASHBOARD" else "‹ BACK TO MANAGER WORKSPACE")}
+  Text("ORDERS & VOUCHERS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text(if(user.role=="admin")"Administrator · Review and process server records" else "Manager · Receive paid purchase orders for your assigned branch",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}
+  }
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
+   OutlinedButton(onClick={tab="ORDERS"}){Text("ORDERS ("+orders.size+")")}
+   if(user.role=="admin"){
+    OutlinedButton(onClick={tab="AUTHORISATIONS"}){Text("PAYMENT AUTHORISATIONS ("+vouchers.count{it.optString("status")=="PENDING_AUTHORIZATION"}+")")}
+    OutlinedButton(onClick={tab="VOUCHERS"}){Text("ALL VOUCHERS ("+vouchers.size+")")}
+   }
+   OutlinedButton(onClick={refresh()},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(tab=="ORDERS"){
+   if(user.role=="admin"){
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)){
+     Button(onClick={showNewOrder=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("+ CREATE PURCHASE ORDER")}
+     OutlinedButton(onClick={clearTarget="ORDERS"},enabled=!busy&&orders.any{it.optString("status").equals("PENDING_APPROVAL",true)}&&hasValidatedNetwork(context)){Text("CLEAR PENDING")}
+    }
+   }
+   orders.forEach{o->
+    val status=o.optString("status").uppercase()
+    val remaining=(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0)
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(o.optString("item","Purchase order"),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(o.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("Quantity: "+o.optDouble("qty")+" · Received: "+o.optDouble("receivedQty")+" · Remaining: "+remaining+" · Unit cost: "+o.optDouble("unitCost"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text("Supplier: "+o.optString("supplier")+" · "+o.optString("created_at"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(user.role=="admin"){
+      Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+       OutlinedButton(onClick={invoiceTarget=o;invoiceReference=o.optString("invoiceRef")},enabled=!busy&&hasValidatedNetwork(context)){Text("INVOICE REF")}
+       if(status=="PENDING_APPROVAL"){
+        Button(onClick={approvePurchaseOrder(o)},enabled=!busy&&hasValidatedNetwork(context)){Text("APPROVE")}
+        TextButton(onClick={deleteKind="ORDER";deleteTarget=o},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE")}
+       }
+      }
+     }
+     if(status=="PAID"||status=="PARTIALLY_RECEIVED"){
+      OutlinedButton(onClick={receiveTarget=o;receiveQuantity=remaining.toString()},enabled=!busy&&remaining>0&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){Text("RECEIVE GOODS")}
+     }
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  } else {
+   if(user.role=="admin"&&tab=="VOUCHERS"){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){OutlinedButton(onClick={clearTarget="VOUCHERS"},enabled=!busy&&vouchers.any{it.optString("status").equals("PENDING_AUTHORIZATION",true)}&&hasValidatedNetwork(context)){Text("CLEAR PENDING")}}
+   }
+   val visibleVouchers=if(tab=="AUTHORISATIONS")vouchers.filter{it.optString("status").uppercase() in listOf("PENDING_AUTHORIZATION","PAID")} else vouchers
+   visibleVouchers.forEach{v->
+    val status=v.optString("status").uppercase()
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(v.optString("payee","Payment voucher"),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(v.optString("id")+" · "+status,color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(v.optString("currency","USD")+" "+v.optDouble("amount")+" · "+v.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text("Branch: "+branch+" · PO: "+v.optString("poId"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(v.optString("requested_by").isNotBlank())Text("Requested by: "+v.optString("requested_by"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     if(user.role=="admin"){
+      Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+       OutlinedButton(onClick={exportVoucherPdf(v)},enabled=!busy){Text("DOWNLOAD VOUCHER PDF")}
+       if(status=="PENDING_AUTHORIZATION")TextButton(onClick={deleteKind="VOUCHER";deleteTarget=v},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE PENDING")}
+      }
+     }
+     if(status=="PENDING_AUTHORIZATION"&&user.role=="admin"){
+      var modeExpanded by remember(v.optString("id")){mutableStateOf(false)}
+      OutlinedButton(onClick={modeExpanded=true},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.padding(top=6.dp)){
+       Text("PAYMENT METHOD · "+v.optString("mode","CASH"))
+      }
+      DropdownMenu(expanded=modeExpanded,onDismissRequest={modeExpanded=false}){
+       listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT").forEach{mode->
+        DropdownMenuItem(text={Text(mode)},onClick={modeExpanded=false;updateVoucherMode(v,mode)})
+       }
+      }
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=6.dp)){
+       Button(onClick={voucherTarget=v;voucherAction="AUTHORIZE"},enabled=!busy&&hasValidatedNetwork(context)){Text("AUTHORISE")}
+       OutlinedButton(onClick={voucherTarget=v;voucherAction="REJECT";rejectionReason=""},enabled=!busy&&hasValidatedNetwork(context)){Text("REJECT")}
+      }
+     }
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  }
+ }
+ if(showNewOrder){
+  AlertDialog(onDismissRequest={if(!busy)showNewOrder=false},title={Text("Create Purchase Order")},text={
+   Column(Modifier.verticalScroll(rememberScrollState())){
+    Text("Branch: "+branch+" · New orders await administrator approval.",fontSize=11.sp,color=Color(0xFF9EABC2))
+    OutlinedTextField(value=newSupplier,onValueChange={newSupplier=it},label={Text("Supplier name *")},enabled=!busy)
+    OutlinedTextField(value=newItem,onValueChange={newItem=it},label={Text("Item / product name *")},enabled=!busy)
+    OutlinedTextField(value=newInvoiceRef,onValueChange={newInvoiceRef=it},label={Text("Supplier invoice / reference")},enabled=!busy)
+    OutlinedTextField(value=newQuantity,onValueChange={newQuantity=it},label={Text("Quantity *")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=newUnitCost,onValueChange={newUnitCost=it},label={Text("Unit cost (USD) *")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    val q=newQuantity.toDoubleOrNull()?:0.0;val c=newUnitCost.toDoubleOrNull()?:0.0
+    Text("Order total: USD "+String.format(java.util.Locale.US,"%.2f",q*c),fontWeight=FontWeight.Bold,color=Color.White)
+   }
+  },confirmButton={TextButton(enabled=!busy&&newSupplier.isNotBlank()&&newItem.isNotBlank()&&(newQuantity.toDoubleOrNull()?:0.0)>0&&(newUnitCost.toDoubleOrNull()?:0.0)>0&&hasValidatedNetwork(context),onClick={createPurchaseOrder()}){Text("RAISE PURCHASE ORDER")}},dismissButton={TextButton(onClick={showNewOrder=false},enabled=!busy){Text("CANCEL")}})
+ }
+ if(invoiceTarget!=null){
+  val target=invoiceTarget!!
+  AlertDialog(onDismissRequest={if(!busy)invoiceTarget=null},title={Text("Edit supplier invoice reference")},text={
+   Column{
+    Text("Purchase order "+target.optString("id"))
+    OutlinedTextField(value=invoiceReference,onValueChange={invoiceReference=it},label={Text("Invoice / reference number")},enabled=!busy)
+   }
+  },confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val id=target.optString("id");val value=invoiceReference.trim()
+   mutateProjection("Invoice reference saved for "+id+"."){state->
+    val rows=state.optJSONArray("orders")?:org.json.JSONArray()
+    for(i in 0 until rows.length()){val row=rows.optJSONObject(i);if(row?.optString("id")==id)row.put("invoiceRef",value)}
+    val pay=state.optJSONArray("vouchers")?:org.json.JSONArray()
+    for(i in 0 until pay.length()){val row=pay.optJSONObject(i);if(row?.optString("poId")==id)row.put("invoiceRef",value)}
+    state.put("orders",rows).put("vouchers",pay)
+   }
+   invoiceTarget=null
+  }){Text("SAVE REFERENCE")}},dismissButton={TextButton(onClick={invoiceTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+ if(deleteTarget!=null){
+  val target=deleteTarget!!
+  val kind=deleteKind
+  AlertDialog(onDismissRequest={if(!busy){deleteTarget=null;deleteKind=""}},title={Text(if(kind=="ORDER")"Delete pending purchase order?" else "Delete pending payment voucher?")},text={Text(if(kind=="ORDER")"Delete "+target.optString("id")+"? Only orders awaiting approval can be deleted. Approved, paid or received orders are retained." else "Delete pending voucher "+target.optString("id")+"? This will not move money or change any account balance.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val id=target.optString("id")
+   mutateProjection(if(kind=="ORDER")"Pending purchase order deleted." else "Pending payment voucher deleted. No balance was changed."){state->
+    val key=if(kind=="ORDER")"orders" else "vouchers"
+    val old=state.optJSONArray(key)?:org.json.JSONArray();val next=org.json.JSONArray();var found=false
+    for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null){if(row.optString("id")==id){if(kind=="ORDER"&&row.optString("status")!="PENDING_APPROVAL")throw IOException("Only pending purchase orders can be deleted.");if(kind=="VOUCHER"&&row.optString("status")!="PENDING_AUTHORIZATION")throw IOException("Only pending payment vouchers can be deleted.");found=true}else next.put(row)}}
+    if(!found)throw IOException("This record no longer exists. Refresh the register.")
+    state.put(key,next)
+   }
+   deleteTarget=null;deleteKind=""
+  }){Text("DELETE")}},dismissButton={TextButton(onClick={deleteTarget=null;deleteKind=""},enabled=!busy){Text("CANCEL")}})
+ }
+ if(clearTarget.isNotBlank()){
+  val kind=clearTarget
+  val count=if(kind=="ORDERS")orders.count{it.optString("status").equals("PENDING_APPROVAL",true)} else vouchers.count{it.optString("status").equals("PENDING_AUTHORIZATION",true)}
+  AlertDialog(onDismissRequest={if(!busy)clearTarget=""},title={Text(if(kind=="ORDERS")"Clear pending purchase orders?" else "Clear pending payment vouchers?")},text={Text(if(kind=="ORDERS")"Remove only the "+count+" purchase orders still awaiting approval from "+branch+"? Approved, paid and received order history will be retained." else "Remove only the "+count+" vouchers still awaiting authorisation from "+branch+"? Paid and rejected voucher history will be retained. No account balance will change.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   mutateProjection(if(kind=="ORDERS")"Pending purchase orders cleared. Approved and received history was retained." else "Pending payment vouchers cleared. Paid and rejected history was retained."){state->
+    val key=if(kind=="ORDERS")"orders" else "vouchers";val old=state.optJSONArray(key)?:org.json.JSONArray();val kept=org.json.JSONArray()
+    for(i in 0 until old.length()){val row=old.optJSONObject(i)?:continue;val pending=if(kind=="ORDERS")row.optString("status").equals("PENDING_APPROVAL",true) else row.optString("status").equals("PENDING_AUTHORIZATION",true);if(!pending)kept.put(row)}
+    state.put(key,kept)
+   }
+   clearTarget=""
+  }){Text("CLEAR REGISTER")}},dismissButton={TextButton(onClick={clearTarget=""},enabled=!busy){Text("CANCEL")}})
+ }
+ receiveTarget?.let{o->
+  AlertDialog(onDismissRequest={if(!busy)receiveTarget=null},title={Text("Receive purchase order goods")},text={
+   Column{
+    Text(o.optString("item")+" · Remaining "+(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0))
+    OutlinedTextField(value=receiveQuantity,onValueChange={receiveQuantity=it},label={Text("Quantity physically received")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+    Text("The server will update the branch stock and received quantity.",fontSize=12.sp)
+   }
+  },confirmButton={TextButton(enabled=!busy,onClick={
+   val qty=receiveQuantity.toDoubleOrNull()
+   val remaining=(o.optDouble("qty")-o.optDouble("receivedQty")).coerceAtLeast(0.0)
+   if(qty==null||!qty.isFinite()||qty<=0||qty>remaining)message="Enter a quantity greater than zero and no more than the remaining quantity."
+   else{receiveTarget=null;postAction("api/admin/orders/"+java.net.URLEncoder.encode(o.optString("id"),"UTF-8")+"/receive",JSONObject().put("branch",branch).put("quantity",qty),"Goods received. The server has updated branch stock.")}
+  }){Text("CONFIRM RECEIPT")}},dismissButton={TextButton(onClick={receiveTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+ voucherTarget?.let{v->
+  AlertDialog(onDismissRequest={if(!busy){voucherTarget=null;voucherAction=""}},title={Text(if(voucherAction=="AUTHORIZE")"Authorise payment voucher" else "Reject payment request")},text={
+   Column{
+    Text(v.optString("payee")+" · "+v.optString("currency","USD")+" "+v.optDouble("amount"))
+    if(voucherAction=="AUTHORIZE")Text("The server checks the branch wallet balance, records the payment, updates a linked purchase order and creates the accounting journal.")
+    else OutlinedTextField(value=rejectionReason,onValueChange={rejectionReason=it},label={Text("Reason for rejection")},minLines=2)
+   }
+  },confirmButton={TextButton(enabled=!busy,onClick={
+   val action=voucherAction
+   if(action=="AUTHORIZE"){
+    voucherTarget=null;voucherAction=""
+    postAction("api/admin/vouchers/"+java.net.URLEncoder.encode(v.optString("id"),"UTF-8")+"/authorize",JSONObject().put("branch",branch),"Voucher authorised and payment processed by the server.")
+   }else{
+    voucherTarget=null;voucherAction=""
+    postAction("api/admin/vouchers/"+java.net.URLEncoder.encode(v.optString("id"),"UTF-8")+"/reject",JSONObject().put("branch",branch).put("reason",rejectionReason.trim()),"Payment request rejected.")
+   }
+  }){Text(if(voucherAction=="AUTHORIZE")"AUTHORISE PAYMENT" else "CONFIRM REJECTION")}},dismissButton={TextButton(onClick={voucherTarget=null;voucherAction=""},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
+private fun NativeStaffActivityScreen(token:String,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var staff by remember{mutableStateOf(listOf<JSONObject>())}
+ var activities by remember{mutableStateOf(listOf<JSONObject>())}
+ var tab by remember{mutableStateOf("STAFF")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var showingOfflineCache by remember{mutableStateOf(false)}
+ var newUsername by remember{mutableStateOf("")}
+ var newFullName by remember{mutableStateOf("")}
+ var newEmail by remember{mutableStateOf("")}
+ var newPassword by remember{mutableStateOf("")}
+ var newBranch by remember{mutableStateOf("")}
+ var newRole by remember{mutableStateOf("worker")}
+ var creatingStaff by remember{mutableStateOf(false)}
+ var editingStaffId by remember{mutableStateOf("")}
+ var editFullName by remember{mutableStateOf("")}
+ var editBranch by remember{mutableStateOf("")}
+ var editRole by remember{mutableStateOf("worker")}
+ var editPassword by remember{mutableStateOf("")}
+ var savingStaffEdit by remember{mutableStateOf(false)}
+ var confirmStaffAction by remember{mutableStateOf("")}
+ var confirmStaffId by remember{mutableStateOf("")}
+ var confirmStaffName by remember{mutableStateOf("")}
+ var staffActionBusy by remember{mutableStateOf(false)}
+ val scope=rememberCoroutineScope()
+ fun cachedRows(key:String):List<JSONObject> = try {
+  val a=org.json.JSONArray(offlineCachePrefs(context).getString(key,"[]")?:"[]")
+  (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+ }catch(_:Exception){emptyList()}
+ fun loadCache(){
+  staff=cachedRows("admin-staff-cache")
+  activities=cachedRows("admin-activity-cache")
+  showingOfflineCache=true
+  message=if(staff.isEmpty()&&activities.isEmpty()) "OFFLINE: no saved staff or audit records are available on this device yet." else "OFFLINE · Showing encrypted saved records. These may be out of date; no changes can be made here."
+ }
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){loadCache();return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val staffReq=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff").header("Authorization","Bearer "+token).get().build()
+    val activityReq=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/activity").header("Authorization","Bearer "+token).get().build()
+    val results=withContext(Dispatchers.IO){listOf(request(staffReq){JSONObject(it)},request(activityReq){JSONObject(it)})}
+    fun rows(data:JSONObject,key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}}
+    staff=rows(results[0],"staff");activities=rows(results[1],"activities")
+    offlineCachePrefs(context).edit()
+     .putString("admin-staff-cache",org.json.JSONArray(staff).toString())
+     .putString("admin-activity-cache",org.json.JSONArray(activities).toString()).apply()
+    showingOfflineCache=false
+    message="Loaded "+staff.size+" staff accounts and "+activities.size+" recent audit events."
+   }catch(e:Exception){
+    loadCache()
+    if(staff.isEmpty()&&activities.isEmpty())message=e.message?:"Could not load staff activity."
+   }
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("STAFF & ACTIVITY",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only staff register and audit history.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(showingOfflineCache) Text("OFFLINE · SAVED DEVICE COPY",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=12.dp)){
+   OutlinedButton(onClick={tab="STAFF"}){Text("STAFF ("+staff.size+")")}
+   OutlinedButton(onClick={tab="ACTIVITY"}){Text("ACTIVITY ("+activities.size+")")}
+   OutlinedButton(onClick={refresh()},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(tab=="STAFF"){
+   Text("CREATE STAFF ACCOUNT",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+   Text("The server creates the account ID and securely stores the password. Account creation requires internet.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+   OutlinedTextField(value=newUsername,onValueChange={newUsername=it.lowercase().filter{c->c.isLetterOrDigit()||c=='.'||c=='_'||c=='-'}.take(32)},label={Text("Username")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newFullName,onValueChange={newFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newEmail,onValueChange={newEmail=it.take(160)},label={Text("Email (optional)")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newPassword,onValueChange={newPassword=it.take(4096)},label={Text("Temporary password")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(value=newBranch,onValueChange={newBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!creatingStaff,modifier=Modifier.fillMaxWidth())
+   Text("ROLE",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+    listOf("worker","manager","accountant","admin").forEach{r->OutlinedButton(onClick={newRole=r},enabled=!creatingStaff){Text(if(newRole==r)"✓ "+r.uppercase() else r.uppercase())}}
+   }
+   OutlinedButton(onClick={
+    val username=newUsername.trim();val fullName=newFullName.trim();val branch=newBranch.trim();val password=newPassword
+    if(!username.matches(Regex("[a-z0-9._-]{3,32}")))message="Username must be 3–32 lowercase letters, numbers, dots, underscores or hyphens."
+    else if(fullName.length !in 2..100)message="Enter the staff member's full name."
+    else if(password.isEmpty())message="Enter a temporary password."
+    else if(branch.isBlank())message="Enter the staff member's assigned branch."
+    else if(!hasValidatedNetwork(context))message="OFFLINE: staff accounts can only be created by the production server."
+    else scope.launch {
+     creatingStaff=true;message=""
+     try {
+      val payload=JSONObject().put("username",username).put("fullName",fullName).put("password",password).put("role",newRole).put("branch",branch)
+      if(newEmail.trim().isNotBlank())payload.put("email",newEmail.trim())
+      val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+      withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      newUsername="";newFullName="";newEmail="";newPassword="";newBranch="";newRole="worker"
+      message="The production server created the staff account. Refreshing the staff register."
+      refresh()
+     }catch(e:ApiHttpException){message=if(e.statusCode==409)"That username or email is already in use. Choose different details." else e.message?:"The server rejected the staff account."}
+     catch(e:Exception){message=e.message?:"Could not confirm account creation. Refresh the staff register before trying again."}
+     finally{creatingStaff=false}
+    }
+   },enabled=!creatingStaff&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(creatingStaff)"CREATING ACCOUNT…" else "CREATE STAFF ACCOUNT")}
+   Divider(color=Color(0xFF334155),modifier=Modifier.padding(vertical=12.dp))
+   staff.forEach{u->
+    val uid=u.optString("id")
+    val isActive=u.opt("active")?.toString() in listOf("true","1")
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(u.optString("full_name",u.optString("username")),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text("@"+u.optString("username")+" · "+u.optString("role").uppercase()+" · "+u.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text((if(isActive)"ACTIVE" else "INACTIVE")+" · "+u.optString("email"),color=if(isActive)Color(0xFF77D6A0) else Color(0xFFFF9A9A),fontSize=11.sp)
+     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+      TextButton(onClick={editingStaffId=uid;editFullName=u.optString("full_name");editBranch=u.optString("branch");editRole=u.optString("role").ifBlank{"worker"};editPassword=""},enabled=!showingOfflineCache&&!staffActionBusy){Text("EDIT")}
+      TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction=if(isActive)"DEACTIVATE" else "ACTIVATE"},enabled=!showingOfflineCache&&!staffActionBusy){Text(if(isActive)"DEACTIVATE" else "ACTIVATE")}
+      TextButton(onClick={confirmStaffId=uid;confirmStaffName=u.optString("full_name",u.optString("username"));confirmStaffAction="DELETE"},enabled=!showingOfflineCache&&!staffActionBusy){Text("PERMANENT DELETE",color=Color(0xFFFF9A9A))}
+     }
+     if(editingStaffId==uid){
+      Divider(color=Color(0xFF334155))
+      Text("EDIT STAFF ACCOUNT",color=Color.White,fontWeight=FontWeight.Bold)
+      OutlinedTextField(value=editFullName,onValueChange={editFullName=it.take(100)},label={Text("Full name")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(value=editBranch,onValueChange={editBranch=it.take(100)},label={Text("Assigned branch")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
+      Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+       listOf("worker","manager","accountant","admin").forEach{r->OutlinedButton(onClick={editRole=r},enabled=!savingStaffEdit){Text(if(editRole==r)"✓ "+r.uppercase() else r.uppercase())}}
+      }
+      OutlinedTextField(value=editPassword,onValueChange={editPassword=it.take(4096)},label={Text("New password (leave blank to keep current)")},singleLine=true,enabled=!savingStaffEdit,modifier=Modifier.fillMaxWidth())
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       OutlinedButton(onClick={editingStaffId=""},enabled=!savingStaffEdit){Text("CANCEL")}
+       Button(onClick={
+        val full=editFullName.trim();val branch=editBranch.trim()
+        if(full.length !in 2..100)message="Full name must be 2–100 characters."
+        else if(branch.isBlank())message="Assigned branch is required."
+        else if(!hasValidatedNetwork(context))message="OFFLINE: staff changes require the production server."
+        else scope.launch {
+         savingStaffEdit=true;message=""
+         try{
+          val payload=JSONObject().put("fullName",full).put("branch",branch).put("role",editRole)
+          if(editPassword.isNotEmpty())payload.put("password",editPassword)
+          val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff/"+java.net.URLEncoder.encode(uid,"UTF-8")).header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+          withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+          editingStaffId="";editPassword="";message="Staff account updated by the server.";refresh()
+         }catch(e:ApiHttpException){message=if(e.statusCode==409)"The server blocked this change to protect the last active administrator." else e.message?:"The server rejected the staff update."}
+         catch(e:Exception){message=e.message?:"Could not confirm the staff update. Refresh before retrying."}
+         finally{savingStaffEdit=false}
+        }
+       },enabled=!savingStaffEdit&&hasValidatedNetwork(context)){Text(if(savingStaffEdit)"SAVING…" else "SAVE CHANGES")}
+      }
+     }
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  } else {
+   activities.forEach{a->
+    Column(Modifier.fillMaxWidth().padding(vertical=9.dp)){
+     Text(a.optString("action").replace('_',' ').uppercase(),color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text(a.optString("full_name",a.optString("username"))+" · "+a.optString("branch"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text(a.optString("record_type")+" · "+a.optString("record_id"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text(a.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     if(a.optString("details").isNotBlank())Text(a.optString("details"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  }
+ }
+ if(confirmStaffAction.isNotBlank()){
+  val action=confirmStaffAction
+  AlertDialog(
+   onDismissRequest={if(!staffActionBusy)confirmStaffAction=""},
+   title={Text(if(action=="DELETE")"Permanently delete staff account?" else if(action=="DEACTIVATE")"Deactivate staff account?" else "Activate staff account?")},
+   text={Text(if(action=="DELETE")"This permanently removes "+confirmStaffName+"'s login and sessions. Financial transactions and audit history are retained. This cannot be undone." else if(action=="DEACTIVATE")"This disables "+confirmStaffName+"'s login and revokes their sessions." else "This reactivates "+confirmStaffName+"'s account.")},
+   confirmButton={TextButton(enabled=!staffActionBusy,onClick={
+    val idToChange=confirmStaffId
+    scope.launch {
+     staffActionBusy=true
+     try{
+      if(!hasValidatedNetwork(context))throw IllegalStateException("OFFLINE: staff account changes require the production server.")
+      val req=if(action=="DELETE") Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff/"+java.net.URLEncoder.encode(idToChange,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+       else Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff/"+java.net.URLEncoder.encode(idToChange,"UTF-8")).header("Authorization","Bearer "+token).put(JSONObject().put("active",action=="ACTIVATE").toString().toRequestBody(jsonType)).build()
+      withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      confirmStaffAction="";message=if(action=="DELETE")"Staff account permanently deleted by the server. Historical records are retained." else if(action=="DEACTIVATE")"Staff account deactivated; server sessions revoked." else "Staff account activated by the server."
+      refresh()
+     }catch(e:ApiHttpException){message=if(e.statusCode==409)"The server blocked this action: you cannot remove or deactivate yourself or the last active administrator." else e.message?:"The server rejected the staff action."}
+     catch(e:Exception){message=e.message?:"Could not confirm the staff action. Refresh the register before retrying."}
+     finally{staffActionBusy=false}
+    }
+   }){Text(if(staffActionBusy)"PLEASE WAIT…" else if(action=="DELETE")"PERMANENTLY DELETE" else "CONFIRM")}},
+   dismissButton={TextButton(enabled=!staffActionBusy,onClick={confirmStaffAction=""}){Text("CANCEL")}}
+  )
+ }
+}
+
+private fun adminAccountingCacheKey(branch:String)="admin-accounting:"+branch.trim().lowercase()
+private fun saveAdminAccountingCache(context:android.content.Context,branch:String,data:JSONObject){
+ val saved=JSONObject(data.toString()).put("_savedAt",System.currentTimeMillis())
+ offlineCachePrefs(context).edit().putString(adminAccountingCacheKey(branch),saved.toString()).apply()
+}
+private fun readAdminAccountingCache(context:android.content.Context,branch:String):JSONObject?=try{
+ offlineCachePrefs(context).getString(adminAccountingCacheKey(branch),null)?.let{JSONObject(it)}
+}catch(_:Exception){null}
+
+@Composable
+private fun NativeAccountingOverviewScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var branch by remember{mutableStateOf("ALL")}
+ var accounts by remember{mutableStateOf(listOf<JSONObject>())}
+ var journals by remember{mutableStateOf(listOf<JSONObject>())}
+ var trial by remember{mutableStateOf(listOf<JSONObject>())}
+ var accountCount by remember{mutableStateOf(0)}
+ var postedCount by remember{mutableStateOf(0)}
+ var draftCount by remember{mutableStateOf(0)}
+ var showingCachedAccounting by remember{mutableStateOf(false)}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var newAccountCode by remember{mutableStateOf("")}
+ var newAccountName by remember{mutableStateOf("")}
+ var newAccountType by remember{mutableStateOf("ASSET")}
+ var savingAccount by remember{mutableStateOf(false)}
+ var journalDate by remember{mutableStateOf(java.time.LocalDate.now().toString())}
+ var journalBranch by remember(branch,branches){mutableStateOf(if(branch!="ALL")branch else branches.firstOrNull().orEmpty())}
+ var journalCurrency by remember{mutableStateOf("USD")}
+ var journalRate by remember{mutableStateOf("1")}
+ var journalDescription by remember{mutableStateOf("")}
+ var journalLines by remember{mutableStateOf(listOf(JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""),JSONObject().put("accountId","").put("debit","").put("credit","").put("memo","")))}
+ var savingJournal by remember{mutableStateOf(false)}
+ var trialDeleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var clearTrialConfirm by remember{mutableStateOf(false)}
+ val scope=rememberCoroutineScope()
+ fun applyAccountingData(data:JSONObject){
+  fun rows(key:String):List<JSONObject>{val a=data.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{row->JSONObject(row.toString())}}}
+  accounts=rows("accounts");journals=rows("journals");trial=rows("trialBalance")
+  val summary=data.optJSONObject("summary")?:JSONObject()
+  accountCount=summary.optInt("accountCount",accounts.size);postedCount=summary.optInt("postedCount");draftCount=summary.optInt("draftCount")
+ }
+ fun loadAccountingCache(){
+  val saved=readAdminAccountingCache(context,branch)
+  if(saved==null){showingCachedAccounting=false;message="OFFLINE: no saved accounting overview for this branch scope yet.";return}
+  applyAccountingData(saved);showingCachedAccounting=true
+  val stamp=saved.optLong("_savedAt",0L)
+  message="OFFLINE · Showing saved accounting data from "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))+". Figures may be outdated. Draft creation remains unavailable offline."
+ }
+ fun refresh() {
+  if(!hasValidatedNetwork(context)){loadAccountingCache();return}
+  scope.launch {
+   busy=true;message=""
+   try {
+    val suffix="?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/bootstrap"+suffix).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    applyAccountingData(data)
+    saveAdminAccountingCache(context,branch,data)
+    showingCachedAccounting=false
+    message="Accounting data loaded from the production server and saved securely for offline viewing."
+   } catch(e:Exception){
+    val saved=readAdminAccountingCache(context,branch)
+    if(saved!=null){loadAccountingCache();message=(e.message?:"Could not refresh accounting records.")+" "+message}
+    else message=e.message?:"Could not load accounting records."
+   }
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("LEDGERS & ACCOUNTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Read-only accounting overview · Administrator",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(showingCachedAccounting) Text("OFFLINE · SAVED DEVICE COPY · NOT LIVE SERVER FIGURES",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+  Spacer(Modifier.height(12.dp))
+  Text("BRANCH SCOPE",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
+   (listOf("ALL")+branches).distinct().forEach { name ->
+    OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}
+   }
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   listOf("Accounts" to accountCount,"Posted" to postedCount,"Drafts" to draftCount).forEach{(label,count)->
+    Surface(color=Color(0xFF18243A),shape=RoundedCornerShape(10.dp),modifier=Modifier.weight(1f).padding(top=10.dp)){Column(Modifier.padding(10.dp)){Text(label,color=Color(0xFF9EABC2),fontSize=11.sp);Text(count.toString(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)}}
+   }
+  }
+  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(busy)"REFRESHING…" else "REFRESH ACCOUNTING DATA")}
+  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("CHART OF ACCOUNTS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  Text("ADD ACCOUNT",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  OutlinedTextField(value=newAccountCode,onValueChange={newAccountCode=it.uppercase().take(20)},label={Text("Account code")},singleLine=true,enabled=!savingAccount,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=newAccountName,onValueChange={newAccountName=it.take(100)},label={Text("Account name")},singleLine=true,enabled=!savingAccount,modifier=Modifier.fillMaxWidth())
+  Text("ACCOUNT TYPE",color=Color(0xFF9EABC2),fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+   listOf("ASSET","LIABILITY","EQUITY","INCOME","EXPENSE").forEach{kind->
+    OutlinedButton(onClick={newAccountType=kind},enabled=!savingAccount){Text(if(newAccountType==kind)"✓ $kind" else kind)}
+   }
+  }
+  OutlinedButton(onClick={
+   val code=newAccountCode.trim();val name=newAccountName.trim()
+   if(!code.matches(Regex("[A-Za-z0-9-]{2,20}"))||name.length !in 2..100) message="Enter a 2–20 character account code and a 2–100 character name."
+   else if(!hasValidatedNetwork(context)) message="OFFLINE: account creation requires the live server."
+   else scope.launch {
+    savingAccount=true;message=""
+    try {
+     val payload=JSONObject().put("code",code).put("name",name).put("accountType",newAccountType)
+     val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/accounts").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+     withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     newAccountCode="";newAccountName="";message="Account created by the server.";refresh()
+    } catch(e:ApiHttpException){message=if(e.statusCode==409)"That account code already exists. Refresh the chart and choose a different code." else e.message?:"The server rejected the account."}
+    catch(e:Exception){message=e.message?:"Could not create the account. Refresh before retrying."}
+    finally{savingAccount=false}
+   }
+  },enabled=!savingAccount&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(savingAccount)"SAVING ACCOUNT…" else "CREATE ACCOUNT")}
+
+  Text("CREATE JOURNAL DRAFT",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  Text("A balanced journal is saved as a draft. It does not post or change official balances.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+  OutlinedTextField(value=journalDate,onValueChange={journalDate=it.take(10)},label={Text("Entry date (YYYY-MM-DD)")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+  Text("BRANCH",color=Color(0xFF9EABC2),fontSize=10.sp)
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+   branches.distinct().forEach{b->OutlinedButton(onClick={journalBranch=b},enabled=!savingJournal){Text(if(journalBranch==b)"✓ $b" else b)}}
+  }
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   listOf("USD","ZiG").forEach{c->OutlinedButton(onClick={journalCurrency=c},enabled=!savingJournal){Text(if(journalCurrency==c)"✓ $c" else c)}}
+  }
+  OutlinedTextField(value=journalRate,onValueChange={journalRate=it},label={Text("Exchange rate")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=journalDescription,onValueChange={journalDescription=it.take(300)},label={Text("Journal description")},enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+  journalLines.forEachIndexed{idx,line->
+   Column(Modifier.fillMaxWidth().padding(vertical=7.dp).background(Color(0xFF18243A),RoundedCornerShape(8.dp)).padding(9.dp)){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("LINE ${idx+1}",color=Color.White,fontWeight=FontWeight.Bold);if(journalLines.size>2)TextButton(onClick={journalLines=journalLines.filterIndexed{n,_->n!=idx}},enabled=!savingJournal){Text("REMOVE")}}
+    Text("ACCOUNT",color=Color(0xFF9EABC2),fontSize=10.sp)
+    Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())){
+     accounts.filter{it.opt("is_active")?.toString() in listOf("true","1")}.forEach{a->
+      val id=a.optString("id")
+      TextButton(onClick={journalLines=journalLines.mapIndexed{n,v->if(n==idx)JSONObject(v.toString()).put("accountId",id) else v}},enabled=!savingJournal){
+       Text((if(line.optString("accountId")==id)"✓ " else "")+a.optString("code")+" · "+a.optString("name"),color=Color.White)
+      }
+     }
+    }
+    OutlinedTextField(value=line.optString("debit"),onValueChange={v->journalLines=journalLines.mapIndexed{n,x->if(n==idx)JSONObject(x.toString()).put("debit",v).put("credit","") else x}},label={Text("Debit")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(value=line.optString("credit"),onValueChange={v->journalLines=journalLines.mapIndexed{n,x->if(n==idx)JSONObject(x.toString()).put("credit",v).put("debit","") else x}},label={Text("Credit")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(value=line.optString("memo"),onValueChange={v->journalLines=journalLines.mapIndexed{n,x->if(n==idx)JSONObject(x.toString()).put("memo",v.take(200)) else x}},label={Text("Line memo (optional)")},singleLine=true,enabled=!savingJournal,modifier=Modifier.fillMaxWidth())
+   }
+  }
+  OutlinedButton(onClick={journalLines=journalLines+JSONObject().put("accountId","").put("debit","").put("credit","").put("memo","")},enabled=!savingJournal&&journalLines.size<20,modifier=Modifier.fillMaxWidth()){Text("ADD JOURNAL LINE")}
+  OutlinedButton(onClick={
+   val rate=journalRate.toDoubleOrNull()
+   val dateOk=runCatching{java.time.LocalDate.parse(journalDate)}.isSuccess
+   val lines=org.json.JSONArray()
+   var debitTotal=0.0;var creditTotal=0.0;var valid=true
+   journalLines.forEach{line->
+    val accountId=line.optString("accountId")
+    val debit=line.optString("debit").toDoubleOrNull()?:0.0
+    val credit=line.optString("credit").toDoubleOrNull()?:0.0
+    if(accountId.isBlank()||debit<0||credit<0||(debit>0&&credit>0)||(debit==0.0&&credit==0.0))valid=false
+    debitTotal+=debit;creditTotal+=credit
+    lines.put(JSONObject().put("accountId",accountId).put("debit",debit).put("credit",credit).put("memo",line.optString("memo")))
+   }
+   when{
+    !dateOk->message="Enter a valid journal date in YYYY-MM-DD format."
+    journalBranch.isBlank()->message="Select a branch before creating a journal."
+    journalDescription.trim().length<3->message="Enter a clear journal description."
+    rate==null||!rate.isFinite()||rate<=0->message="Enter a valid positive exchange rate."
+    !valid||debitTotal<=0||kotlin.math.abs(debitTotal-creditTotal)>0.005->message="Each line needs one account and either a debit or credit; total debits and credits must balance."
+    !hasValidatedNetwork(context)->message="OFFLINE: journal drafts must be saved to the server. No local journal was created."
+    else->scope.launch{
+     savingJournal=true;message=""
+     try{
+      val payload=JSONObject().put("entryDate",journalDate).put("branch",journalBranch).put("currency",journalCurrency).put("exchangeRate",rate).put("description",journalDescription.trim()).put("sourceType","MANUAL").put("lines",lines)
+      val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/journals").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+      val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+      journalDescription="";journalLines=listOf(JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""),JSONObject().put("accountId","").put("debit","").put("credit","").put("memo",""))
+      message="Journal draft ${result.optString("entryNo")} saved by the server. It is not posted."
+      refresh()
+     }catch(e:Exception){message=e.message?:"Could not save journal draft. Check the journal register before retrying."}
+     finally{savingJournal=false}
+    }
+   }
+  },enabled=!savingJournal&&accounts.any{it.opt("is_active")?.toString() in listOf("true","1")},modifier=Modifier.fillMaxWidth()){Text(if(savingJournal)"SAVING JOURNAL DRAFT…" else "SAVE JOURNAL DRAFT")}
+
+  if(accounts.isEmpty()) Text("No account rows loaded.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  accounts.forEach{a->Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){Text(a.optString("code")+" · "+a.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(a.optString("account_type")+" · "+a.optString("normal_balance")+" · "+if(a.opt("is_active")?.toString() in listOf("true","1"))"ACTIVE" else "INACTIVE",color=Color(0xFF9EABC2),fontSize=11.sp)};Divider(color=Color(0xFF334155))}
+  Text("TRIAL BALANCE · POSTED JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  if(trial.isNotEmpty())OutlinedButton(onClick={clearTrialConfirm=true},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("CLEAR ALL POSTED TRIAL BALANCE ENTRIES")}
+  trial.forEach{t->
+   Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Text(t.optString("code")+" · "+t.optString("name")+" ("+t.optString("currency")+")",color=Color.White)
+    Text("Debit "+t.optDouble("debit")+"   Credit "+t.optDouble("credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+    TextButton(onClick={trialDeleteTarget=t},enabled=!busy&&!showingCachedAccounting&&hasValidatedNetwork(context)){Text("DELETE JOURNAL ENTRIES FOR THIS ACCOUNT / CURRENCY",color=Color(0xFFFF8A80),fontSize=10.sp)}
+   };Divider(color=Color(0xFF334155))
+  }
+  Text("RECENT JOURNALS",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  journals.forEach{j->Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){Text(j.optString("entry_no")+" · "+j.optString("description"),color=Color.White,fontWeight=FontWeight.SemiBold);Text(j.optString("entry_date")+" · "+j.optString("branch")+" · "+j.optString("currency")+" · "+j.optString("status"),color=Color(0xFF9EABC2),fontSize=11.sp);Text("Debit "+j.optDouble("total_debit")+"   Credit "+j.optDouble("total_credit"),color=Color(0xFFB8C2D4),fontSize=12.sp)};Divider(color=Color(0xFF334155))}
+ }
+ if(trialDeleteTarget!=null){
+  val target=trialDeleteTarget!!
+  AlertDialog(onDismissRequest={if(!busy)trialDeleteTarget=null},title={Text("Delete trial balance entries?")},text={Text("This permanently deletes complete posted journal entries affecting account "+target.optString("code")+" in "+target.optString("currency")+". Other account balances in those journals will also be removed to preserve double-entry integrity.")},confirmButton={TextButton(enabled=!busy,onClick={
+   val query="code="+java.net.URLEncoder.encode(target.optString("code"),"UTF-8")+"&currency="+java.net.URLEncoder.encode(target.optString("currency"),"UTF-8")+"&branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+   scope.launch{busy=true;try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/trial-balance?"+query).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=result.optInt("deletedCount").toString()+" complete posted journal entries deleted.";trialDeleteTarget=null;refresh()
+   }catch(e:Exception){message=e.message?:"Could not delete trial balance entries."}finally{busy=false}}
+  }){Text("DELETE COMPLETE JOURNALS")}},dismissButton={TextButton(onClick={trialDeleteTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+ if(clearTrialConfirm){
+  AlertDialog(onDismissRequest={if(!busy)clearTrialConfirm=false},title={Text("Clear posted trial balance?")},text={Text("Permanently delete all posted journal entries in "+(if(branch=="ALL")"all branches" else branch)+". Draft journals are not included.")},confirmButton={TextButton(enabled=!busy,onClick={
+   scope.launch{busy=true;try{
+    val query="all=1&branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/trial-balance?"+query).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=result.optInt("deletedCount").toString()+" posted journal entries deleted.";clearTrialConfirm=false;refresh()
+   }catch(e:Exception){message=e.message?:"Could not clear the trial balance."}finally{busy=false}}
+  }){Text("CLEAR POSTED ENTRIES")}},dismissButton={TextButton(onClick={clearTrialConfirm=false},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+private fun readPosSnapshotSavedAt(context:android.content.Context,branch:String):Long {
+ return try { val raw=offlineCachePrefs(context).getString(posCacheKey(branch),null); if(raw.isNullOrBlank()) 0L else JSONObject(raw).optLong("_savedAt",0L) } catch(_:Exception) { 0L }
+}
+
+
+@Composable
+private fun NativeCustomerSupplierDatabaseScreen(token:String,branch:String,section:String,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ val scope=rememberCoroutineScope()
+ var records by remember(section,branch){mutableStateOf<List<JSONObject>>(emptyList())}
+ var sales by remember(section,branch){mutableStateOf<List<JSONObject>>(emptyList())}
+ var search by remember{mutableStateOf("")}
+ var loading by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ var currentState by remember{mutableStateOf(JSONObject())}
+ var stateRevision by remember{mutableStateOf("")}
+ var profileDialog by remember{mutableStateOf(false)}
+ var profileId by remember{mutableStateOf("")}
+ var profileName by remember{mutableStateOf("")}
+ var profilePhone by remember{mutableStateOf("")}
+ var profileEmail by remember{mutableStateOf("")}
+ var profileAddress by remember{mutableStateOf("")}
+ var profileContact by remember{mutableStateOf("")}
+ var profileCatalogue by remember{mutableStateOf("")}
+ var profileBusy by remember{mutableStateOf(false)}
+ var profileDeleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var creditTarget by remember{mutableStateOf<JSONObject?>(null)}
+ var creditAmount by remember{mutableStateOf("")}
+ var creditMode by remember{mutableStateOf("CASH")}
+ var creditBusy by remember{mutableStateOf(false)}
+ val cacheKey=if(section=="Customer Database") "admin-customer-database:"+branch.trim().lowercase() else "admin-supplier-database"
+ fun restoreCache():Boolean {
+  return try {
+   val raw=offlineCachePrefs(context).getString(cacheKey,null) ?: return false
+   val root=JSONObject(raw);val a=root.optJSONArray("records")?:org.json.JSONArray()
+   records=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+   val sa=root.optJSONArray("sales")?:org.json.JSONArray()
+   sales=(0 until sa.length()).mapNotNull{sa.optJSONObject(it)}
+   savedAt=root.optLong("savedAt",0L);offline=true;true
+  } catch(_:Exception){false}
+ }
+ fun refresh() {
+  if(!hasValidatedNetwork(context)){if(!restoreCache())message="No saved records are available on this device yet." else message="Showing the last saved copy. It may be outdated.";return}
+  loading=true;message=""
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+  scope.launch {
+   try {
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val state=root.optJSONObject("state")?:throw IOException("The server did not return branch data.")
+    currentState=JSONObject(state.toString());stateRevision=root.optString("updatedAt")
+    val field=if(section=="Customer Database") "customers" else "suppliers"
+    val a=state.optJSONArray(field)?:org.json.JSONArray()
+    val next=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    val saleArray=state.optJSONArray("sales")?:org.json.JSONArray()
+    val nextSales=(0 until saleArray.length()).mapNotNull{saleArray.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    records=next;sales=nextSales
+    val saved=System.currentTimeMillis();savedAt=saved;offline=false
+    val recordArray=org.json.JSONArray();next.forEach{recordArray.put(it)}
+    val salesJson=org.json.JSONArray();nextSales.forEach{salesJson.put(it)}
+    offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("records",recordArray).put("sales",salesJson).put("savedAt",saved).put("branch",branch).toString()).apply()
+    message="Loaded "+next.size+" records from the server."
+   } catch(e:Exception) {
+    if(restoreCache())message="Could not refresh. Showing the last saved copy; figures may be outdated."
+    else message=e.message ?: "Could not load database records."
+   } finally {loading=false}
+  }
+ }
+ LaunchedEffect(section,branch){refresh()}
+ val filtered=records.filter { r ->
+  val haystack=listOf("name","id","phone","email","contact","address").joinToString(" "){r.optString(it)}
+  haystack.contains(search.trim(),ignoreCase=true)
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text(section.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text(if(section=="Customer Database") "Branch: "+branch+" · Customer records are branch-specific" else "Shared supplier records · Branch view: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(offline) Text(if(savedAt>0L) "OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+   OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search by name, ID, phone or email")},singleLine=true,modifier=Modifier.weight(1f))
+   Button(onClick={profileId="";profileName="";profilePhone="";profileEmail="";profileAddress="";profileContact="";profileCatalogue="";profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("+ ADD")}
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Text(filtered.size.toString()+" records",color=Color.White,fontWeight=FontWeight.SemiBold)
+   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+  }
+  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  if(section=="Customer Database"){
+   val openCredits=sales.mapNotNull{sale->
+    val payments=sale.optJSONArray("payments")?:org.json.JSONArray()
+    val history=sale.optJSONArray("paymentHistory")?:org.json.JSONArray()
+    var principal=0.0;var paid=0.0
+    for(i in 0 until payments.length()){val p=payments.optJSONObject(i);if(p?.optString("mode")=="CREDIT")principal+=p.optDouble("amount")}
+    for(i in 0 until history.length())paid+=history.optJSONObject(i)?.optDouble("amount")?:0.0
+    val due=kotlin.math.round((principal-paid)*100.0)/100.0
+    if(principal>0.0&&due>0.005)JSONObject(sale.toString()).put("_nativeCreditDue",due) else null
+   }
+   Text("OPEN CREDIT RECEIPTS · "+openCredits.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+   openCredits.forEach{sale->
+    val due=sale.optDouble("_nativeCreditDue")
+    Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+     Column(Modifier.padding(10.dp)){
+      Text(sale.optString("id")+" · "+sale.optString("customer","Customer"),color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text(sale.optString("branch")+" · "+sale.optString("date")+" · "+sale.optString("currency","USD"),color=Color(0xFF9EABC2),fontSize=10.sp)
+      Text("Outstanding: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due),color=Color(0xFFFFC66D),fontWeight=FontWeight.Bold)
+      Button(onClick={creditTarget=sale;creditAmount=due.toString();creditMode="CASH"},enabled=!offline&&!loading&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("RECEIVE CREDIT PAYMENT")}
+     }
+    }
+   }
+  }
+  filtered.forEach { r ->
+   val id=r.optString("id","—");val name=r.optString("name","Unnamed")
+   val linked=if(section=="Customer Database") sales.filter { sale ->
+    val status=sale.optString("status","").uppercase()
+    val voided=sale.optBoolean("voided")||sale.optString("voidedAt").isNotBlank()||status=="VOIDED"
+    !voided && (sale.optString("customerId")==id || sale.optString("customer").equals(name,true) || sale.optString("customerName").equals(name,true))
+   } else emptyList()
+   val total=linked.sumOf{it.optDouble("total",0.0)}
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(name,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(if(r.optBoolean("active",true)) "ACTIVE" else "INACTIVE",color=if(r.optBoolean("active",true)) Color(0xFF8ED6A5) else Color(0xFFFF9B9B),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text("ID: "+id,color=Color(0xFF9EABC2),fontSize=11.sp)
+     Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
+      TextButton(onClick={profileId=id;profileName=r.optString("name");profilePhone=r.optString("phone");profileEmail=r.optString("email");profileAddress=r.optString("address");profileContact=r.optString("contact");profileCatalogue=r.optString("catalogue");profileDialog=true},enabled=!offline&&!loading&&hasValidatedNetwork(context)){Text("EDIT")}
+      TextButton(onClick={
+       if(!hasValidatedNetwork(context))message="Reconnect before changing profile status."
+       else{
+        val next=JSONObject(currentState.toString());val key=if(section=="Customer Database")"customers" else "suppliers";val arr=next.optJSONArray(key)?:org.json.JSONArray()
+        for(i in 0 until arr.length()){val row=arr.optJSONObject(i);if(row?.optString("id")==id)row.put("active",!row.optBoolean("active",true))}
+        profileBusy=true;val body=JSONObject().put("state",next).put("expectedUpdatedAt",stateRevision).put("baselineState",currentState)
+        val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+        scope.launch{try{val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}};currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision);message="Profile status updated.";refresh()}catch(e:Exception){message=e.message?:"Could not update profile status."}finally{profileBusy=false}}
+       }
+      },enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text(if(r.optBoolean("active",true))"DEACTIVATE" else "ACTIVATE")}
+      TextButton(onClick={profileDeleteTarget=r},enabled=!offline&&!loading&&!profileBusy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+     }
+     if(section=="Customer Database") {
+      listOf("phone" to "Phone","email" to "Email","address" to "Address").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
+      Text("Balance: "+r.optString("balance","0")+" · Non-voided sales: "+linked.size+" · Sales total: "+String.format(java.util.Locale.US,"%.2f",total),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     } else {
+      listOf("contact" to "Contact","phone" to "Phone","email" to "Email","address" to "Address","catalogue" to "Catalogue").forEach{(key,label)->if(r.optString(key).isNotBlank())Text(label+": "+r.optString(key),color=Color(0xFFCFD7E5),fontSize=12.sp)}
+      Text("Balance: "+r.optString("balance","0"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     }
+    }
+   }
+  }
+  if(filtered.isEmpty()&&!loading) Text(if(search.isBlank())"No records in this saved view." else "No matching records.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  Text(if(section=="Customer Database")"Credit settlements are posted by the production server and create a draft accounting journal." else "Supplier profile changes remain separate from this read-only supplier register.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+ if(profileDialog){
+  AlertDialog(onDismissRequest={if(!profileBusy)profileDialog=false},title={Text((if(profileId.isBlank())"Add " else "Edit ")+if(section=="Customer Database")"Customer" else "Supplier")},text={
+   Column(Modifier.verticalScroll(rememberScrollState())){
+    OutlinedTextField(value=profileName,onValueChange={profileName=it},label={Text("Name")},enabled=!profileBusy)
+    if(section=="Supplier Database")OutlinedTextField(value=profileContact,onValueChange={profileContact=it},label={Text("Contact person")},enabled=!profileBusy)
+    OutlinedTextField(value=profilePhone,onValueChange={profilePhone=it},label={Text("Phone")},enabled=!profileBusy)
+    OutlinedTextField(value=profileEmail,onValueChange={profileEmail=it},label={Text("Email")},enabled=!profileBusy)
+    OutlinedTextField(value=profileAddress,onValueChange={profileAddress=it},label={Text("Address")},enabled=!profileBusy)
+    if(section=="Supplier Database")OutlinedTextField(value=profileCatalogue,onValueChange={profileCatalogue=it},label={Text("Goods / services supplied")},enabled=!profileBusy)
+   }
+  },confirmButton={TextButton(enabled=!profileBusy&&profileName.isNotBlank()&&hasValidatedNetwork(context),onClick={
+   val clean=profileName.trim();val key=if(section=="Customer Database")"customers" else "suppliers"
+   val next=JSONObject(currentState.toString());val old=next.optJSONArray(key)?:org.json.JSONArray();val arr=org.json.JSONArray();var found=false
+   for(i in 0 until old.length()){
+    val row=old.optJSONObject(i)
+    if(row!=null){
+     if(row.optString("id")==profileId&&profileId.isNotBlank()){
+      row.put("name",clean).put("phone",profilePhone.trim()).put("email",profileEmail.trim()).put("address",profileAddress.trim()).put("updatedAt",java.time.Instant.now().toString())
+      if(section=="Supplier Database")row.put("contact",profileContact.trim()).put("catalogue",profileCatalogue.trim())
+      found=true
+     }
+     arr.put(row)
+    }
+   }
+   val duplicate=section=="Customer Database"&&(0 until arr.length()).any{i->val row=arr.optJSONObject(i);row!=null&&row.optString("id")!=profileId&&row.optString("name").trim().equals(clean,true)}
+   if(duplicate)message="A customer with this name already exists."
+   else{
+    if(!found){
+     val id=(if(section=="Customer Database")"CUST-" else "SUP-")+java.util.UUID.randomUUID().toString().take(8).uppercase()
+     val row=JSONObject().put("id",id).put("name",clean).put("balance",0).put("active",true).put("createdAt",java.time.Instant.now().toString()).put("updatedAt",java.time.Instant.now().toString()).put("phone",profilePhone.trim()).put("email",profileEmail.trim()).put("address",profileAddress.trim())
+     if(section=="Supplier Database")row.put("contact",profileContact.trim()).put("catalogue",profileCatalogue.trim())
+     arr.put(row)
+    }
+    next.put(key,arr);profileBusy=true
+    val body=JSONObject().put("state",next).put("expectedUpdatedAt",stateRevision).put("baselineState",currentState)
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+    scope.launch{try{
+     val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision)
+     message=if(found)"Profile updated." else "Profile created."
+     profileDialog=false;refresh()
+    }catch(e:ApiHttpException){message=if(e.statusCode==409)"Business records changed on another device. Refresh and try again." else e.message?:"The server rejected the profile change."}
+    catch(e:Exception){message=e.message?:"Could not save the profile. Refresh before retrying."}
+    finally{profileBusy=false}}
+   }
+  }){Text("SAVE")}},dismissButton={TextButton(onClick={profileDialog=false},enabled=!profileBusy){Text("CANCEL")}})
+ }
+ if(profileDeleteTarget!=null){
+  val target=profileDeleteTarget!!
+  val targetId=target.optString("id")
+  val linkedCustomer=section=="Customer Database"&&(sales.any{it.optString("customerId")==targetId||it.optString("customer").equals(target.optString("name"),true)}||kotlin.math.abs(target.optDouble("balance"))>0.000001)
+  AlertDialog(onDismissRequest={if(!profileBusy)profileDeleteTarget=null},title={Text("Delete profile?")},text={Text(if(section=="Customer Database"&&linkedCustomer)"This customer has sales or an outstanding balance. Deactivate the customer instead; historical financial records must remain linked." else if(section=="Supplier Database")"Delete "+target.optString("name")+"? Linked purchase orders, vouchers and balances remain in their original records." else "Permanently delete this unused customer profile?")},confirmButton={TextButton(enabled=!profileBusy&&!(section=="Customer Database"&&linkedCustomer),onClick={
+   val key=if(section=="Customer Database")"customers" else "suppliers";val next=JSONObject(currentState.toString());val old=next.optJSONArray(key)?:org.json.JSONArray();val filtered=org.json.JSONArray()
+   for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null&&row.optString("id")!=targetId)filtered.put(row)}
+   next.put(key,filtered);profileBusy=true
+   val body=JSONObject().put("state",next).put("expectedUpdatedAt",stateRevision).put("baselineState",currentState)
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body.toString().toRequestBody(jsonType)).build()
+   scope.launch{try{val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}};currentState=result.optJSONObject("state")?:next;stateRevision=result.optString("updatedAt",stateRevision);profileDeleteTarget=null;message="Profile deleted. Historical transactions remain unchanged.";refresh()}catch(e:Exception){message=e.message?:"Could not delete profile."}finally{profileBusy=false}}
+  }){Text("DELETE")}},dismissButton={TextButton(onClick={profileDeleteTarget=null},enabled=!profileBusy){Text("CANCEL")}})
+ }
+ if(creditTarget!=null){
+  val sale=creditTarget!!
+  val due=sale.optDouble("_nativeCreditDue")
+  AlertDialog(onDismissRequest={if(!creditBusy)creditTarget=null},title={Text("Receive credit receipt payment")},text={
+   Column{
+    Text("Receipt "+sale.optString("id")+" · Outstanding "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",due))
+    OutlinedTextField(value=creditAmount,onValueChange={creditAmount=it},label={Text("Amount received")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+    Text("PAYMENT METHOD",fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+    listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT").forEach{mode->FilterChip(selected=creditMode==mode,onClick={creditMode=mode},enabled=!creditBusy,label={Text(mode,fontSize=10.sp)})}
+    Text("The server checks the debtor balance, updates the receipt and wallet, and creates a draft double-entry journal.",color=Color(0xFF9EABC2),fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
+   }
+  },confirmButton={TextButton(enabled=!creditBusy&&hasValidatedNetwork(context),onClick={
+   val amount=creditAmount.toDoubleOrNull()
+   if(amount==null||!amount.isFinite()||amount<=0||amount>due+0.001)message="Enter an amount up to the outstanding credit balance."
+   else{
+    creditBusy=true
+    val payload=JSONObject().put("amount",amount).put("mode",creditMode).put("requestId","native-credit-"+java.util.UUID.randomUUID().toString())
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/credit-receipts/"+java.net.URLEncoder.encode(sale.optString("id"),"UTF-8")+"/payment").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+    scope.launch{try{
+     val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+     message="Payment recorded. Remaining balance: "+sale.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%.2f",result.optDouble("balanceDue"))+". Accounting journal saved as DRAFT."
+     creditTarget=null;refresh()
+    }catch(e:Exception){message=e.message?:"Payment was not confirmed. Refresh the receipt before retrying."}
+    finally{creditBusy=false}}
+   }
+  }){Text(if(creditBusy)"PROCESSING…" else "RECORD PAYMENT")}},dismissButton={TextButton(onClick={creditTarget=null},enabled=!creditBusy){Text("CANCEL")}})
+ }
+}
+
+
+@Composable
+private fun NativeAdminStockRequestsScreen(token:String,branch:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var rows by remember(branch){mutableStateOf<List<JSONObject>>(emptyList())}
+ var loading by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ var filter by remember{mutableStateOf("ALL")}
+ var busyRequest by remember{mutableStateOf("")}
+ val cacheKey="admin-stock-requests:"+branch.trim().lowercase()
+ fun restore():Boolean {
+  return try {
+   val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+   val root=JSONObject(raw);val a=root.optJSONArray("requests")?:org.json.JSONArray()
+   rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+   savedAt=root.optLong("savedAt",0L);offline=true;true
+  }catch(_:Exception){false}
+ }
+ fun refresh() {
+  if(!hasValidatedNetwork(context)){if(!restore())message="No saved stock requests for this branch yet." else message="Showing saved requests. Statuses may have changed.";return}
+  loading=true;message=""
+  val url=BuildConfig.API_BASE_URL+"api/admin/stock-requests?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+  val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  scope.launch {
+   try {
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val a=root.optJSONArray("requests")?:org.json.JSONArray()
+    val next=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    rows=next;val stamp=System.currentTimeMillis();savedAt=stamp;offline=false
+    val array=org.json.JSONArray();next.forEach{array.put(it)}
+    offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("requests",array).put("savedAt",stamp).put("branch",branch).toString()).apply()
+    message="Loaded "+next.size+" stock requests."
+   }catch(e:Exception){if(restore())message="Refresh failed. Showing the last saved list." else message=e.message?:"Could not load stock requests."}
+   finally{loading=false}
+  }
+ }
+ fun updateRequest(id:String,payload:JSONObject) {
+  if(offline||!hasValidatedNetwork(context)){message="Reconnect to update an official stock request.";return}
+  scope.launch {
+   busyRequest=id;message=""
+   try {
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/stock-requests/"+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).patch(payload.toString().toRequestBody(jsonType)).build()
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message="Request "+id+" updated by the server."
+    refresh()
+   }catch(e:Exception){message=e.message?:"Could not update request."}
+   finally{busyRequest=""}
+  }
+ }
+ LaunchedEffect(branch){refresh()}
+ val visible=rows.filter{filter=="ALL"||it.optString("status","PENDING").uppercase()==filter}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("STOCK REQUESTS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Branch: "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(offline)Text("OFFLINE · SAVED DEVICE COPY · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth().padding(top=12.dp)) {
+   listOf("ALL","PENDING","APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{status->
+    FilterChip(selected=filter==status,onClick={filter=status},label={Text(status,fontSize=10.sp)})
+   }
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+   Text(visible.size.toString()+" requests",color=Color.White,fontWeight=FontWeight.SemiBold)
+   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=6.dp))
+  visible.forEach{r->
+   val status=r.optString("status","PENDING").uppercase()
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.padding(14.dp)){
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+      Text(r.optString("item_name","Stock item"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text(status,color=when(status){"APPROVED","SUPPLIED"->Color(0xFF8ED6A5);"REJECTED"->Color(0xFFFF8A80);else->Color(0xFFFFC66D)},fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text("Request: "+r.optString("id")+" · "+r.optString("branch"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text("Requested by: "+r.optString("requested_by_name","Staff"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     Text("Quantity: "+r.optString("quantity")+" "+r.optString("unit","each")+" · Priority: "+r.optString("priority","NORMAL"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     if(r.optString("reason").isNotBlank())Text("Reason: "+r.optString("reason"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     if(r.optString("management_note").isNotBlank())Text("Management note: "+r.optString("management_note"),color=Color(0xFFCFD7E5),fontSize=12.sp)
+     Text("Created: "+r.optString("created_at"),color=Color(0xFF8491A8),fontSize=10.sp)
+     if(!offline){
+      var qty by remember(r.optString("id"),r.optString("quantity")){mutableStateOf(r.optString("quantity"))}
+      var note by remember(r.optString("id"),r.optString("management_note")){mutableStateOf(r.optString("management_note"))}
+      OutlinedTextField(value=qty,onValueChange={qty=it},label={Text("Approved / updated quantity")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(value=note,onValueChange={note=it},label={Text("Management note")},modifier=Modifier.fillMaxWidth())
+      Button(onClick={
+       val n=qty.toDoubleOrNull()
+       if(n==null||!n.isFinite()||n<=0.0||n>1000000.0)message="Enter a quantity greater than zero."
+       else updateRequest(r.optString("id"),JSONObject().put("quantity",n).put("managementNote",note))
+      },enabled=busyRequest.isBlank(),modifier=Modifier.fillMaxWidth()){Text(if(busyRequest==r.optString("id"))"SAVING…" else "SAVE QUANTITY & NOTE")}
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+       listOf("APPROVED","REJECTED","ORDERED","SUPPLIED").forEach{next->
+        OutlinedButton(onClick={updateRequest(r.optString("id"),JSONObject().put("status",next).put("managementNote",note))},enabled=busyRequest.isBlank(),modifier=Modifier.weight(1f)){Text(next,fontSize=9.sp)}
+       }
+      }
+     }
+    }
+   }
+  }
+  if(visible.isEmpty()&&!loading)Text("No requests in this filter.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+  Text("Read-only view. Approval, rejection, fulfilment, deletion and stock movement are not performed here.",color=Color(0xFF8491A8),fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+ }
+}
+
+
+private fun createFinalAccountingReportPdf(context:android.content.Context,report:JSONObject):ByteArray {
+ val width=595;val height=842;val margin=42f;val right=width-margin
+ val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ var pageNo=0;var y=0f;lateinit var page:PdfDocument.Page;lateinit var canvas:android.graphics.Canvas
+ val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238)
+ val muted=android.graphics.Color.rgb(95,105,125);val pale=android.graphics.Color.rgb(242,245,250)
+ fun style(size:Float,bold:Boolean=false,color:Int=ink){paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=Paint.Align.LEFT}
+ fun header(){
+  pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNo).create());canvas=page.canvas;y=46f
+  try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(42,14,78,38);logo.draw(canvas)}}catch(_:Exception){}
+  style(11f,true);canvas.drawText("WIMBROOKE INVESTMENTS (PVT) LTD",88f,20f,paint)
+  style(7.5f,false,muted);canvas.drawText("FINANCE & ACCOUNTING  |  OFFICIAL REPORT",88f,32f,paint)
+  paint.color=blue;paint.strokeWidth=1.2f;canvas.drawLine(margin,48f,right,48f,paint)
+  style(7f,true,muted);canvas.drawText("CONFIDENTIAL  •  ADMINISTRATOR-FINALISED",margin,60f,paint)
+  paint.textAlign=Paint.Align.RIGHT;canvas.drawText("PAGE "+pageNo,right,60f,paint);paint.textAlign=Paint.Align.LEFT;y=88f
+ }
+ fun nextPage(){doc.finishPage(page);header()}
+ fun ensure(space:Float=20f){if(y+space>height-48f)nextPage()}
+ fun line(text:String,size:Float=8f,bold:Boolean=false,color:Int=ink,indent:Float=0f){
+  ensure(size+8f);style(size,bold,color);val maxChars=if(size<7f)118 else if(size<9f)105 else 82
+  var remaining=text
+  if(remaining.isBlank()){y+=5f;return}
+  while(remaining.isNotEmpty()){
+   ensure(size+8f);val take=minOf(maxChars,remaining.length);var end=take
+   if(take<remaining.length){val space=remaining.lastIndexOf(' ',take);if(space>take/2)end=space}
+   canvas.drawText(remaining.substring(0,end),margin+indent,y,paint);remaining=remaining.substring(end).trimStart();y+=size+5f
+  }
+ }
+ fun section(name:String){ensure(28f);paint.color=pale;canvas.drawRoundRect(margin,y-11f,right,y+3f,4f,4f,paint);line(name,8.5f,true);y+=3f}
+ fun row(leftText:String,rightText:String,bold:Boolean=false){ensure(18f);style(7.5f,bold);canvas.drawText(leftText.take(78),margin+3f,y,paint);paint.textAlign=Paint.Align.RIGHT;canvas.drawText(rightText.take(35),right-3f,y,paint);paint.textAlign=Paint.Align.LEFT;y+=13f}
+ fun money(v:Double,c:String)=c+" "+String.format(java.util.Locale.US,"%,.2f",v)
+ header()
+ line("FINANCIAL REPORT",18f,true);line("Scope: "+if(report.optString("branch")=="ALL")"All branches — consolidated" else report.optString("branch"),8.5f,false,muted)
+ line("Reporting period: "+report.optString("from")+" to "+report.optString("to"),8.5f,false,muted)
+ line("Report reference: "+report.optString("reportRef"),8.5f,false,muted)
+ line("Finalised: "+report.optString("createdAt")+"  |  By: "+report.optString("createdByName"),7.5f,false,muted)
+ ensure(24f);paint.color=android.graphics.Color.rgb(232,237,255);canvas.drawRoundRect(margin,y-10f,right,y+7f,5f,5f,paint);line("FINAL • LOCKED SNAPSHOT",8f,true,blue,8f);y+=5f
+ val groups=report.optJSONArray("currencies")?:org.json.JSONArray()
+ if(groups.length()==0){section("FINANCIAL SUMMARY");line("No posted financial balances were recorded.",8f)}
+ for(i in 0 until groups.length()){
+  val g=groups.optJSONObject(i)?:continue;val currency=g.optString("currency","USD")
+  section("FINANCIAL SUMMARY — "+currency)
+  row("Metric","Amount",true)
+  listOf("Income" to "income","Operating expenses" to "expenses","Net profit / (loss)" to "netProfit","Cash & bank movement" to "cashMovement","Total assets" to "assets","Total liabilities" to "liabilities","Equity incl. current profit" to "equityIncludingCurrentProfit").forEachIndexed{idx,pair->row(pair.first,money(g.optDouble(pair.second),currency),idx==2)}
+  section("BALANCE SHEET — AS AT "+report.optString("to")+" — "+currency)
+  val lines=g.optJSONArray("lines")?:org.json.JSONArray()
+  listOf("ASSET","LIABILITY","EQUITY").forEach{type->
+   var total=0.0;for(j in 0 until lines.length()){val x=lines.optJSONObject(j)?:continue;if(x.optString("type")==type)total+=x.optDouble("balance")}
+   row(type+" TOTAL",money(total,currency),true)
+   for(j in 0 until lines.length()){val x=lines.optJSONObject(j)?:continue;if(x.optString("type")==type)row(x.optString("code")+" · "+x.optString("name"),money(x.optDouble("balance"),currency))}
+  }
+  val check=g.optDouble("assets")-g.optDouble("liabilities")-g.optDouble("equityIncludingCurrentProfit")
+  row("Balance check (Assets − Liabilities − Equity)",money(check,currency),true)
+  section("ACCOUNT BALANCES — "+currency)
+  row("Code · Account · Type","Balance",true)
+  for(j in 0 until lines.length()){val x=lines.optJSONObject(j)?:continue;row(x.optString("code")+" · "+x.optString("name")+" · "+x.optString("type"),money(x.optDouble("balance"),currency))}
+ }
+ val tb=report.optJSONArray("trialBalance")?:org.json.JSONArray()
+ val currencies=linkedSetOf<String>();for(i in 0 until tb.length())currencies.add(tb.optJSONObject(i)?.optString("currency","USD")?:"USD")
+ for(currency in currencies){section("TRIAL BALANCE — "+currency);row("Code · Account","Debit / Credit",true);for(i in 0 until tb.length()){val x=tb.optJSONObject(i)?:continue;if(x.optString("currency")==currency)row(x.optString("code")+" · "+x.optString("name"),money(x.optDouble("debit"),currency)+" / "+money(x.optDouble("credit"),currency))}}
+ section("POSTED JOURNAL REGISTER")
+ row("Date · Entry · Branch · Currency","Debit / Credit",true)
+ val journals=report.optJSONArray("journals")?:org.json.JSONArray()
+ for(i in 0 until journals.length()){val x=journals.optJSONObject(i)?:continue;row(x.optString("entry_date")+" · "+x.optString("entry_no")+" · "+x.optString("branch")+" · "+x.optString("currency"),String.format(java.util.Locale.US,"%.2f / %.2f",x.optDouble("debit"),x.optDouble("credit")))}
+ line("This document represents the locked snapshot saved by Wimbrooke accounting. It does not recalculate or alter posted journals.",6.5f,false,muted)
+ doc.finishPage(page);val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+}
+
+private fun createPaymentVoucherPdf(context:android.content.Context,voucher:JSONObject,order:JSONObject?):ByteArray {
+ val width=595;val height=842;val left=45f;val right=550f
+ val doc=PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+ var pageNo=0;var y=0f;lateinit var page:PdfDocument.Page;lateinit var canvas:android.graphics.Canvas
+ val ink=android.graphics.Color.rgb(9,13,22);val blue=android.graphics.Color.rgb(0,34,238);val muted=android.graphics.Color.rgb(95,105,125);val pale=android.graphics.Color.rgb(242,245,250);val green=android.graphics.Color.rgb(5,125,85)
+ fun style(size:Float,bold:Boolean=false,color:Int=ink,align:Paint.Align=Paint.Align.LEFT){paint.textSize=size;paint.typeface=android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL);paint.color=color;paint.textAlign=align}
+ fun newPage(){
+  pageNo++;page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageNo).create());canvas=page.canvas
+  try{val logo=context.getDrawable(R.drawable.wimbrooke_logo);if(logo!=null){logo.setBounds(45,15,81,39);logo.draw(canvas)}}catch(_:Exception){}
+  style(13f,true);canvas.drawText("WIMBROOKE INVESTMENTS",94f,23f,paint)
+  style(8f,false,muted);canvas.drawText("PVT LTD",94f,35f,paint)
+  style(15f,true,blue,Paint.Align.RIGHT);canvas.drawText("PAYMENT VOUCHER",right,25f,paint)
+  paint.color=android.graphics.Color.rgb(220,225,233);paint.strokeWidth=1f;canvas.drawLine(left,52f,right,52f,paint);y=78f
+ }
+ fun ensure(space:Float=20f){if(y+space>height-50f){doc.finishPage(page);newPage()}}
+ fun labelValue(label:String,value:String){
+  ensure(35f);style(7.5f,true,muted);canvas.drawText(label.uppercase(),left,y,paint)
+  style(10f,false);val words=value.ifBlank{"—"};canvas.drawText(words.take(75),left,y+14f,paint);y+=34f
+ }
+ fun section(name:String){ensure(24f);paint.color=pale;canvas.drawRoundRect(left,y-11f,right,y+5f,4f,4f,paint);style(8.5f,true);canvas.drawText(name,left+8f,y,paint);y+=18f}
+ fun detail(label:String,value:String){ensure(19f);style(8f,true,muted);canvas.drawText(label.uppercase(),left,y,paint);style(9f,false);canvas.drawText(value.ifBlank{"—"}.take(90),left+160f,y,paint);y+=17f}
+ newPage()
+ style(7.5f,true,muted);canvas.drawText("VOUCHER REFERENCE",left,y,paint);y+=18f
+ style(14f,true);canvas.drawText(voucher.optString("id","—"),left,y,paint)
+ val status=voucher.optString("status","PENDING").uppercase().replace("_"," ")
+ paint.color=if(status=="PAID")android.graphics.Color.rgb(230,248,240) else android.graphics.Color.rgb(255,245,225)
+ canvas.drawRoundRect(420f,y-17f,right,y+2f,5f,5f,paint)
+ style(8.5f,true,if(status=="PAID")green else android.graphics.Color.rgb(160,95,20),Paint.Align.CENTER);canvas.drawText(status,485f,y-4f,paint);y+=30f
+ section("PAYMENT DETAILS")
+ labelValue("Payee / Supplier",voucher.optString("payee",voucher.optString("supplier",order?.optString("supplier").orEmpty())))
+ labelValue("Purchase Order",voucher.optString("poId"))
+ labelValue("Amount",voucher.optString("currency","USD")+" "+String.format(java.util.Locale.US,"%,.2f",voucher.optDouble("amount")))
+ labelValue("Payment Method",voucher.optString("mode"))
+ labelValue("Branch",voucher.optString("branch",order?.optString("branch").orEmpty()))
+ labelValue("Invoice / Reference",voucher.optString("invoiceRef",voucher.optString("invoice",order?.optString("invoiceRef").orEmpty())))
+ section("AUTHORISATION & AUDIT DETAILS")
+ detail("Requested by",voucher.optString("requested_by"))
+ detail("Requested at",voucher.optString("requested_at",voucher.optString("created_at")))
+ detail("Authorised by",voucher.optString("authorized_by"))
+ detail("Authorised at",voucher.optString("authorized_at"))
+ detail("Rejected by",voucher.optString("rejected_by"))
+ detail("Rejected at",voucher.optString("rejected_at"))
+ val note=voucher.optString("note",voucher.optString("notes",voucher.optString("description")))
+ if(note.isNotBlank()){section("NOTES");labelValue("Request note",note)}
+ ensure(30f);paint.color=android.graphics.Color.rgb(220,225,233);canvas.drawLine(left,y,right,y,paint);y+=18f
+ style(7.5f,false,muted);canvas.drawText("Generated "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),left,y,paint)
+ paint.textAlign=Paint.Align.RIGHT;canvas.drawText("Wimbrooke Investments Pvt Ltd",right,y,paint);paint.textAlign=Paint.Align.LEFT
+ doc.finishPage(page);val out=ByteArrayOutputStream();doc.writeTo(out);doc.close();return out.toByteArray()
+}
+
+@Composable
+private fun NativeAccountingFinanceReportsScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=LocalContext.current;val scope=rememberCoroutineScope()
+ val finalCacheScope=remember(token){java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString(""){(it.toInt() and 0xff).toString(16).padStart(2,'0')}}
+ val today=remember{java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())}
+ var from by remember{mutableStateOf(today.take(4)+"-01-01")}
+ var to by remember{mutableStateOf(today)}
+ var branch by remember{mutableStateOf("ALL")}
+ var report by remember{mutableStateOf(JSONObject())}
+ var details by remember{mutableStateOf<List<JSONObject>>(emptyList())}
+ var busy by remember{mutableStateOf(false)}
+ var offline by remember{mutableStateOf(false)}
+ var savedAt by remember{mutableLongStateOf(0L)}
+ var message by remember{mutableStateOf("")}
+ var finalReports by remember{mutableStateOf(listOf<JSONObject>())}
+ var finaliseConfirm by remember{mutableStateOf(false)}
+ var deleteFinalTarget by remember{mutableStateOf("")}
+ var pendingFinalPdf by remember{mutableStateOf<ByteArray?>(null)}
+ val finalPdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
+  val bytes=pendingFinalPdf
+  if(uri!=null&&bytes!=null){
+   try{context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected PDF destination.");message="Final accounting PDF saved successfully."}
+   catch(e:Exception){message=e.message?:"Could not save the final accounting PDF."}
+  }else if(uri==null)message="PDF export cancelled. The locked report remains saved."
+  pendingFinalPdf=null
+ }
+ fun exportFinalReport(id:String,reference:String){
+  scope.launch{busy=true;try{
+   val payloadKey="admin-final-accounting-payload:"+finalCacheScope+":"+id
+   val payload=if(hasValidatedNetwork(context)){
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    (root.optJSONObject("payload")?:throw IOException("The server did not return the saved report snapshot.")).also{offlineCachePrefs(context).edit().putString(payloadKey,it.toString()).apply()}
+   }else{
+    val cached=offlineCachePrefs(context).getString(payloadKey,null)?:throw IOException("This report PDF has not been cached on this device. Connect to download it once.")
+    JSONObject(cached)
+   }
+   val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,payload)}
+   pendingFinalPdf=bytes
+   val safe=reference.replace(Regex("[^A-Za-z0-9_-]"),"_").ifBlank{"Wimbrooke-Final-Report"}
+   finalPdfLauncher.launch(safe+".pdf")
+   message=if(hasValidatedNetwork(context))"Saved report retrieved. Choose where to save its PDF." else "OFFLINE: saved report PDF opened from the encrypted device cache."
+  }catch(e:Exception){message=e.message?:"Could not download the saved final report."}finally{busy=false}}
+ }
+ val cacheKey="admin-accounting-finance-reports:"+branch.trim().lowercase()+":"+from+":"+to
+ fun restore():Boolean {
+  return try{
+   val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+   val root=JSONObject(raw);report=root.optJSONObject("report")?:JSONObject()
+   val a=root.optJSONArray("details")?:org.json.JSONArray()
+   details=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+   savedAt=root.optLong("savedAt");offline=true;true
+  }catch(_:Exception){false}
+ }
+ val finalIndexCacheKey="admin-final-accounting-index:"+finalCacheScope
+ fun loadFinalReports(){
+  if(!hasValidatedNetwork(context)){
+   try{val cached=offlineCachePrefs(context).getString(finalIndexCacheKey,null);if(cached!=null){val rows=org.json.JSONArray(cached);finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="OFFLINE: showing previously saved final report index."}else message="OFFLINE: no saved final report index is available on this device."}catch(_:Exception){message="OFFLINE: saved final report index could not be opened."}
+   return
+  }
+  scope.launch{try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports").header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val rows=root.optJSONArray("reports")?:org.json.JSONArray()
+   finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+   offlineCachePrefs(context).edit().putString(finalIndexCacheKey,rows.toString()).apply()
+  }catch(e:Exception){
+   try{val cached=offlineCachePrefs(context).getString(finalIndexCacheKey,null);if(cached!=null){val rows=org.json.JSONArray(cached);finalReports=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="Refresh failed. Showing saved final reports."}else message=e.message?:"Could not load saved final reports."}catch(_:Exception){message=e.message?:"Could not load saved final reports."}
+  }}
+ }
+ fun load(){
+  if(from.length!=10||to.length!=10||from>to){message="Enter a valid date range (YYYY-MM-DD).";return}
+  if(!hasValidatedNetwork(context)){if(!restore())message="No saved financial report for this scope yet." else message="Showing saved report. It may be out of date.";return}
+  busy=true;message=""
+  val url=BuildConfig.API_BASE_URL+"api/admin/accounting/reports?branch="+java.net.URLEncoder.encode(branch,"UTF-8")+"&from="+from+"&to="+to
+  val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  scope.launch{
+   try{
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    report=root
+    val a=root.optJSONArray("details")?:org.json.JSONArray()
+    details=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+    val stamp=System.currentTimeMillis();savedAt=stamp;offline=false
+    val arr=org.json.JSONArray();details.forEach{arr.put(it)}
+    offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("report",root).put("details",arr).put("savedAt",stamp).put("from",from).put("to",to).toString()).apply()
+    message="Financial report refreshed from the server."
+   }catch(e:Exception){if(restore())message="Refresh failed. Showing the last saved report." else message=e.message?:"Could not load financial report."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){load();loadFinalReports()}
+ val currencies=report.optJSONArray("currencies")?:org.json.JSONArray()
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("ACCOUNTING & FINANCE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Profit & loss, balance sheet and financial activity",color=Color(0xFF9EABC2),fontSize=12.sp)
+  if(offline)Text("OFFLINE · SAVED REPORT · NOT LIVE",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=8.dp))
+  Text("REPORTING BRANCH",color=Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  var branchExpanded by remember{mutableStateOf(false)}
+  Box{
+   OutlinedButton(onClick={branchExpanded=true},modifier=Modifier.fillMaxWidth()){Text(if(branch=="ALL")"All branches — consolidated" else branch)}
+   DropdownMenu(expanded=branchExpanded,onDismissRequest={branchExpanded=false}){
+    (listOf("ALL")+branches).distinct().forEach{b->DropdownMenuItem(text={Text(if(b=="ALL")"All branches — consolidated" else b)},onClick={branch=b;branchExpanded=false})}
+   }
+  }
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){
+   OutlinedTextField(value=from,onValueChange={from=it},label={Text("From (YYYY-MM-DD)")},singleLine=true,modifier=Modifier.weight(1f))
+   OutlinedTextField(value=to,onValueChange={to=it},label={Text("To (YYYY-MM-DD)")},singleLine=true,modifier=Modifier.weight(1f))
+  }
+  Button(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){Text(if(busy)"LOADING…" else "APPLY DATE RANGE / REFRESH")}
+  Button(onClick={finaliseConfirm=true},enabled=!busy&&!offline&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("FINALISE & SAVE LOCKED REPORT")}
+  OutlinedButton(onClick={loadFinalReports()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("REFRESH SAVED FINAL REPORTS")}
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  if(offline&&savedAt>0)Text("Saved: "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt)),color=Color(0xFFFFC66D),fontSize=11.sp)
+  if(currencies.length()==0)Text("No financial summary is available for this saved report.",color=Color(0xFF9EABC2),modifier=Modifier.padding(top=12.dp))
+  for(i in 0 until currencies.length()){
+   val g=currencies.optJSONObject(i)?:continue;val currency=g.optString("currency","USD")
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+    Column(Modifier.padding(14.dp)){
+     Text(currency+" FINANCIAL SUMMARY",color=Color.White,fontWeight=FontWeight.Bold)
+     val labels=listOf("Income" to "income","Expenses" to "expenses","Net Profit / Loss" to "netProfit","Cash & Bank Movement" to "cashMovement","Assets" to "assets","Liabilities" to "liabilities","Equity incl. Current Profit" to "equityIncludingCurrentProfit")
+     labels.forEach{(label,key)->Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(label,color=Color(0xFFB8C2D4),fontSize=12.sp);Text(currency+" "+String.format(java.util.Locale.US,"%,.2f",g.optDouble(key)),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold)}}
+     val lines=g.optJSONArray("lines")?:org.json.JSONArray()
+     if(lines.length()>0){Divider(color=Color(0xFF344054),modifier=Modifier.padding(vertical=8.dp));Text("ACCOUNT BALANCES",color=Color(0xFF9EABC2),fontSize=10.sp,fontWeight=FontWeight.Bold)}
+     for(j in 0 until lines.length()){val line=lines.optJSONObject(j)?:continue;Row(Modifier.fillMaxWidth().padding(vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){Text(line.optString("code")+" · "+line.optString("name"),color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.weight(1f));Text(String.format(java.util.Locale.US,"%,.2f",line.optDouble("balance")),color=Color.White,fontSize=11.sp)}}
+    }
+   }
+  }
+  Text("DETAILED FINANCIAL ACTIVITY · "+details.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+  details.take(200).forEach{d->
+   Surface(color=Card,shape=RoundedCornerShape(9.dp),modifier=Modifier.fillMaxWidth().padding(vertical=3.dp)){
+    Column(Modifier.padding(10.dp)){
+     Text(d.optString("date")+" · "+d.optString("entryNo"),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+     Text(d.optString("description"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text(d.optString("branch")+" · "+d.optString("currency")+" · "+d.optString("accountCode")+" "+d.optString("accountName"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     Text(d.optString("type")+" · "+d.optString("memo")+" · "+d.optString("amount"),color=Color(0xFFB8C2D4),fontSize=10.sp)
+    }
+   }
+  }
+  if(details.size>200)Text("Showing first 200 detail rows.",color=Color(0xFF9EABC2),fontSize=10.sp)
+  Text("SAVED FINAL FINANCIAL REPORTS · "+finalReports.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=20.dp))
+  Text("Finalising creates a locked server snapshot. Deleting a saved snapshot does not delete accounting journals.",color=Color(0xFF9EABC2),fontSize=11.sp)
+  finalReports.forEach{saved->
+   Surface(color=Card,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+    Column(Modifier.padding(10.dp)){
+     Text(saved.optString("report_ref"),color=Color.White,fontWeight=FontWeight.Bold)
+     Text((if(saved.optString("branch")=="ALL")"All branches — consolidated" else saved.optString("branch"))+" · "+saved.optString("date_from")+" to "+saved.optString("date_to"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text("Finalised by "+saved.optString("created_by_name")+" · "+saved.optString("created_at"),color=Color(0xFF9EABC2),fontSize=10.sp)
+     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+      OutlinedButton(onClick={exportFinalReport(saved.optString("id"),saved.optString("report_ref"))},enabled=!busy&&hasValidatedNetwork(context)){Text(if(busy)"PLEASE WAIT…" else "DOWNLOAD PDF")}
+      TextButton(onClick={deleteFinalTarget=saved.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+     }
+    }
+   }
+  }
+ }
+ if(finaliseConfirm){
+  AlertDialog(onDismissRequest={if(!busy)finaliseConfirm=false},title={Text("Finalise financial report?")},text={Text("Save a locked "+(if(branch=="ALL")"consolidated company report" else branch+" report")+" for "+from+" to "+to+". The snapshot is based on posted accounting journals.")},confirmButton={TextButton(enabled=!busy,onClick={
+   if(from.length!=10||to.length!=10||from>to)message="Choose a valid reporting date range."
+   else scope.launch{busy=true;try{
+    val payload=JSONObject().put("branch",branch).put("from",from).put("to",to)
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports").header("Authorization","Bearer "+token).post(payload.toString().toRequestBody(jsonType)).build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val savedReport=result.optJSONObject("report")?:throw IOException("The server saved no report payload.")
+    val reportId=savedReport.optString("id")
+    val reportRef=savedReport.optString("reportRef")
+    offlineCachePrefs(context).edit().putString("admin-final-accounting-payload:"+finalCacheScope+":"+reportId,savedReport.toString()).apply()
+    val bytes=withContext(Dispatchers.Default){createFinalAccountingReportPdf(context,savedReport)}
+    pendingFinalPdf=bytes
+    message="Final report saved: "+reportRef
+    finaliseConfirm=false;loadFinalReports()
+    finalPdfLauncher.launch(reportRef+".pdf")
+   }catch(e:Exception){message=e.message?:"Could not finalise the financial report."}finally{busy=false}}
+  }){Text("FINALISE REPORT")}},dismissButton={TextButton(onClick={finaliseConfirm=false},enabled=!busy){Text("CANCEL")}})
+ }
+ if(deleteFinalTarget.isNotBlank()){
+  AlertDialog(onDismissRequest={if(!busy)deleteFinalTarget=""},title={Text("Delete saved report?")},text={Text("This deletes only the saved final statement snapshot. Underlying accounting entries remain unchanged.")},confirmButton={TextButton(enabled=!busy,onClick={
+   val id=deleteFinalTarget
+   scope.launch{busy=true;try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/accounting/final-reports?id="+java.net.URLEncoder.encode(id,"UTF-8")).header("Authorization","Bearer "+token).delete().build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    message=result.optInt("deletedCount").toString()+" saved financial report deleted.";deleteFinalTarget="";loadFinalReports()
+   }catch(e:Exception){message=e.message?:"Could not delete the saved report."}finally{busy=false}}
+  }){Text("DELETE SNAPSHOT")}},dismissButton={TextButton(onClick={deleteFinalTarget=""},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
+private fun NativeCatalogueManagementScreen(token:String,branch:String,onBack:()->Unit){
+ val context=LocalContext.current;val scope=rememberCoroutineScope()
+ var state by remember{mutableStateOf(JSONObject())}
+ var revision by remember{mutableStateOf("")}
+ var items by remember{mutableStateOf(listOf<JSONObject>())}
+ var sales by remember{mutableStateOf(listOf<JSONObject>())}
+ var orders by remember{mutableStateOf(listOf<JSONObject>())}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var showForm by remember{mutableStateOf(false)}
+ var editingId by remember{mutableStateOf("")}
+ var name by remember{mutableStateOf("")}
+ var description by remember{mutableStateOf("")}
+ var type by remember{mutableStateOf("STOCK")}
+ var uom by remember{mutableStateOf("each")}
+ var price by remember{mutableStateOf("0")}
+ var stock by remember{mutableStateOf("50")}
+ var minStock by remember{mutableStateOf("5")}
+ var maxStock by remember{mutableStateOf("0")}
+ var reorderQty by remember{mutableStateOf("5")}
+ var itemClass by remember{mutableStateOf("SALEABLE")}
+ var deleteTarget by remember{mutableStateOf<JSONObject?>(null)}
+ val cacheKey="admin-catalogue:"+branch.trim().lowercase()
+ fun applyProjection(root:JSONObject,saveCache:Boolean=true){
+  state=root.optJSONObject("state")?:JSONObject();revision=root.optString("updatedAt")
+  fun rows(key:String):List<JSONObject>{val a=state.optJSONArray(key)?:org.json.JSONArray();return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}}
+  items=rows("items");sales=rows("sales");orders=rows("orders")
+  if(saveCache)offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
+ }
+ fun restoreCache():Boolean=try{
+  val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+  applyProjection(JSONObject(raw),false);true
+ }catch(_:Exception){false}
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){if(restoreCache())message="OFFLINE MODE · Showing the last saved catalogue for "+branch+". Catalogue changes require the live server." else message="OFFLINE: no saved catalogue is available for this branch yet.";return}
+  scope.launch{busy=true;try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+   applyProjection(withContext(Dispatchers.IO){request(req){JSONObject(it)}});message="Loaded "+items.size+" catalogue records for "+branch+"."
+  }catch(e:Exception){message=e.message?:"Could not load catalogue records."}finally{busy=false}}
+ }
+ fun saveChange(success:String,change:(JSONObject)->Unit){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing the catalogue.";return}
+  scope.launch{busy=true;try{
+   val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+   val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+   val live=latest.optJSONObject("state")?:throw IOException("The current branch catalogue is unavailable.")
+   val baseline=JSONObject(live.toString())
+   change(live)
+   val payload=JSONObject().put("state",live).put("expectedUpdatedAt",latest.optString("updatedAt")).put("baselineState",baseline)
+   val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   applyProjection(withContext(Dispatchers.IO){request(get){JSONObject(it)}})
+   message=success;showForm=false;deleteTarget=null
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Catalogue changed on another device. Refresh before editing again." else e.message?:"The server rejected the catalogue change."}
+  catch(e:Exception){message=e.message?:"Could not save catalogue changes."}
+  finally{busy=false}}
+ }
+ fun openAdd(){
+  editingId="";name="";description="";type="STOCK";uom="each";price="0";stock="50";minStock="5";maxStock="0";reorderQty="5";itemClass="SALEABLE";showForm=true
+ }
+ fun openEdit(item:JSONObject){
+  editingId=item.optString("id");name=item.optString("name");description=item.optString("description");type=item.optString("type","STOCK");uom=item.optString("uom","each");price=item.optDouble("price").toString();stock=item.optDouble("stock").toString();minStock=item.optDouble("minStock",5.0).toString();maxStock=item.optDouble("maxStock").toString();reorderQty=item.optDouble("reorderQty",5.0).toString();itemClass=if(item.optBoolean("internalUse")||!item.optBoolean("saleable",true))"INTERNAL" else "SALEABLE";showForm=true
+ }
+ fun commitItem(){
+  val clean=name.trim();val p=price.toDoubleOrNull();val q=stock.toDoubleOrNull();val mn=minStock.toDoubleOrNull();val mx=maxStock.toDoubleOrNull();val rq=reorderQty.toDoubleOrNull()
+  if(clean.isBlank()||p==null||!p.isFinite()||p<0||q==null||!q.isFinite()||q<0||mn==null||!mn.isFinite()||mn<0||mx==null||!mx.isFinite()||mx<0||rq==null||!rq.isFinite()||rq<0||(mx>0&&mx<mn)){message="Enter valid catalogue details. Maximum stock must be zero or at least the minimum.";return}
+  val id=editingId.ifBlank{"ITEM-"+java.util.UUID.randomUUID().toString().replace("-","").take(8).uppercase()}
+  saveChange(if(editingId.isBlank())"Catalogue item added." else "Catalogue item updated."){live->
+   val old=live.optJSONArray("items")?:org.json.JSONArray();val next=org.json.JSONArray();var found=false
+   for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null){if(row.optString("id")==id){row.put("name",clean).put("description",description.trim()).put("type",type).put("uom",uom).put("price",p).put("stock",q).put("minStock",mn).put("maxStock",mx).put("reorderQty",rq).put("internalUse",itemClass=="INTERNAL").put("saleable",itemClass!="INTERNAL");if(!row.has("active"))row.put("active",true);found=true};next.put(row)}}
+   if(!found)next.put(JSONObject().put("id",id).put("name",clean).put("description",description.trim()).put("type",type).put("uom",uom).put("price",p).put("stock",q).put("minStock",mn).put("maxStock",mx).put("reorderQty",rq).put("active",true).put("internalUse",itemClass=="INTERNAL").put("saleable",itemClass!="INTERNAL"))
+   live.put("items",next)
+  }
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO POS & CATALOGUE")}
+  Text("CATALOGUE MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · "+branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(vertical=10.dp)){
+   Button(onClick={openAdd()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("+ STOCK / SERVICE")}
+   OutlinedButton(onClick={refresh()},enabled=!busy){Text(if(busy)"…" else "REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(bottom=8.dp))
+  items.forEach{item->
+   val id=item.optString("id");val inactive=item.optBoolean("active",true).not();val internal=item.optBoolean("internalUse")||!item.optBoolean("saleable",true)
+   val used=sales.any{sale->val lines=sale.optJSONArray("lines")?:sale.optJSONArray("items")?:org.json.JSONArray();(0 until lines.length()).any{idx->val line=lines.optJSONObject(idx);line!=null&&(line.optString("itemId")==id||line.optString("id")==id||line.optString("name").equals(item.optString("name"),true))}}||orders.any{it.optString("itemId")==id}
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.padding(12.dp)){
+     Text(item.optString("name"),color=Color.White,fontWeight=FontWeight.Bold)
+     Text(item.optString("type")+" · "+item.optString("uom")+" · USD "+String.format(java.util.Locale.US,"%.2f",item.optDouble("price"))+" · "+if(internal)"Internal use" else "Saleable",color=Color(0xFF9EABC2),fontSize=11.sp)
+     Text((if(inactive)"INACTIVE" else "ACTIVE")+" · Stock "+item.optDouble("stock")+" · Minimum "+item.optDouble("minStock",5.0)+" · Maximum "+item.optDouble("maxStock")+" · Reorder "+item.optDouble("reorderQty",5.0),color=if(inactive)Color(0xFFFF9B9B) else Color(0xFFB8C2D4),fontSize=11.sp)
+     Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+      OutlinedButton(onClick={openEdit(item)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text("EDIT")}
+      OutlinedButton(onClick={saveChange(if(inactive)"Item activated." else "Item deactivated."){live->
+       val arr=live.optJSONArray("items")?:org.json.JSONArray()
+       for(i in 0 until arr.length()){val row=arr.optJSONObject(i);if(row?.optString("id")==id)row.put("active",inactive)}
+      }},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.weight(1f)){Text(if(inactive)"ACTIVATE" else "DEACTIVATE")}
+      TextButton(onClick={deleteTarget=item},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE",color=Color(0xFFFF8A80))}
+     }
+     if(used||item.optDouble("stock")>0)Text("Historical sales / orders or current stock exist. Deletion removes only the catalogue profile; historical records and stock balances remain in their original records.",color=Color(0xFFFFD180),fontSize=10.sp)
+    }
+   }
+  }
+ }
+ if(showForm){
+  AlertDialog(onDismissRequest={if(!busy)showForm=false},title={Text(if(editingId.isBlank())"Add Stock or Service" else "Edit Catalogue Item")},text={
+   Column(Modifier.verticalScroll(rememberScrollState())){
+    OutlinedTextField(value=name,onValueChange={name=it},label={Text("Item name")},enabled=!busy)
+    OutlinedTextField(value=description,onValueChange={description=it},label={Text("Description")},enabled=!busy)
+    Text("TYPE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("STOCK","SERVICE").forEach{v->FilterChip(selected=type==v,onClick={type=v},enabled=!busy,label={Text(v)})}}
+    Text("UNIT OF MEASURE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("each","kgs","pair","service").forEach{v->FilterChip(selected=uom==v,onClick={uom=v},enabled=!busy,label={Text(v,fontSize=10.sp)})}}
+    Text("CLASSIFICATION",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color(0xFF9EABC2))
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("SALEABLE","INTERNAL").forEach{v->FilterChip(selected=itemClass==v,onClick={itemClass=v},enabled=!busy,label={Text(v)})}}
+    OutlinedTextField(value=price,onValueChange={price=it},label={Text("Selling price (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=stock,onValueChange={stock=it},label={Text("Opening / current quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=minStock,onValueChange={minStock=it},label={Text("Minimum stock")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=maxStock,onValueChange={maxStock=it},label={Text("Maximum stock (0 = no cap)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+    OutlinedTextField(value=reorderQty,onValueChange={reorderQty=it},label={Text("Reorder quantity")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy)
+   }
+  },confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={commitItem()}){Text("SAVE ITEM")}},dismissButton={TextButton(onClick={showForm=false},enabled=!busy){Text("CANCEL")}})
+ }
+ deleteTarget?.let{item->
+  val used=sales.any{sale->val lines=sale.optJSONArray("lines")?:sale.optJSONArray("items")?:org.json.JSONArray();(0 until lines.length()).any{idx->val line=lines.optJSONObject(idx);line!=null&&(line.optString("itemId")==item.optString("id")||line.optString("id")==item.optString("id")||line.optString("name").equals(item.optString("name"),true))}}||orders.any{it.optString("itemId")==item.optString("id")}
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=null},title={Text("Delete catalogue item?")},text={Text("Permanently remove "+item.optString("name")+" from the catalogue?"+if(used||item.optDouble("stock")>0)" Current stock and historical sales or purchase orders remain in their original records. Only the catalogue profile is removed." else " This cannot be undone.")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val id=item.optString("id")
+   saveChange("Catalogue item deleted. Historical transactions and branch stock records retained."){live->
+    val old=live.optJSONArray("items")?:org.json.JSONArray();val next=org.json.JSONArray()
+    for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row!=null&&row.optString("id")!=id)next.put(row)}
+    live.put("items",next)
+   }
+   deleteTarget=null
+  }){Text("DELETE")}},dismissButton={TextButton(onClick={deleteTarget=null},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
+private fun NativeBranchManagementScreen(token:String,branches:List<String>,onBack:()->Unit,onBranchesChanged:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var name by remember{mutableStateOf("")}
+ var currentBranches by remember{mutableStateOf(branches)}
+ var state by remember{mutableStateOf(JSONObject())}
+ var revision by remember{mutableStateOf("")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var deleteTarget by remember{mutableStateOf("")}
+ fun hasLinkedRecords(branchName:String):Boolean {
+  fun matches(value:Any?):Boolean=when(value){
+   is JSONObject -> {
+    if(value.optString("branch").equals(branchName,true)||value.optString("branchName").equals(branchName,true)) true
+    else {val keys=value.keys();var found=false;while(keys.hasNext()&&!found){found=matches(value.opt(keys.next()))};found}
+   }
+   is org.json.JSONArray -> (0 until value.length()).any{matches(value.opt(it))}
+   else -> false
+  }
+  val keys=state.keys()
+  while(keys.hasNext()){
+   val key=keys.next()
+   if(key !in listOf("receiptSettings","branchReceiptSettings") && matches(state.opt(key)))return true
+  }
+  return false
+ }
+ fun load(){
+  if(!hasValidatedNetwork(context)){message="Branch management requires an online connection. No changes can be made from cached data.";return}
+  scope.launch{
+   busy=true
+   try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).get().build()
+    val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    state=root.optJSONObject("state")?:throw IOException("The company state was not returned.")
+    revision=root.optString("updatedAt")
+    val a=state.optJSONArray("branches")?:org.json.JSONArray()
+    currentBranches=(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}
+    message="Loaded the live branch register. Changes are saved with revision protection."
+   }catch(e:Exception){message=e.message?:"Could not load branch records."}
+   finally{busy=false}
+  }
+ }
+ fun save(next:JSONObject,success:String){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing branch records.";return}
+  scope.launch{
+   busy=true
+   try{
+    val payload=JSONObject().put("state",next).put("expectedUpdatedAt",revision).put("baselineState",state)
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+    val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    state=result.optJSONObject("state")?:next
+    revision=result.optString("updatedAt",revision)
+    val a=state.optJSONArray("branches")?:org.json.JSONArray()
+    currentBranches=(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}
+    message=success
+    onBranchesChanged()
+   }catch(e:ApiHttpException){message=if(e.statusCode==409)"Branch data changed on another device. Refresh and review before trying again." else e.message?:"The server rejected the branch change."}
+   catch(e:Exception){message=e.message?:"Could not save branch changes. Refresh to check the server state."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(Unit){load()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("BRANCH MANAGEMENT",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · Existing branch history is protected.",color=Color(0xFF9EABC2),fontSize=12.sp)
+  OutlinedTextField(value=name,onValueChange={name=it},label={Text("New branch name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=12.dp))
+  Button(onClick={
+   val clean=name.trim().replace(Regex("\\s+")," ")
+   if(clean.isBlank()||clean.length>60)message="Enter a branch name of 1–60 characters."
+   else if(currentBranches.any{it.equals(clean,true)})message="That branch already exists."
+   else{
+    val next=JSONObject(state.toString())
+    val list=next.optJSONArray("branches")?:org.json.JSONArray()
+    list.put(clean);next.put("branches",list)
+    val company=next.optJSONObject("company")?:JSONObject()
+    val receipts=next.optJSONObject("receiptSettings")?:JSONObject()
+    receipts.put(clean,JSONObject().put("name",company.optString("name")).put("address","").put("phone",company.optString("phone")).put("tin",company.optString("tin")).put("paperWidth","80").put("footer","Thank you for choosing Wimbrooke Investments. We appreciate your business!"))
+    next.put("receiptSettings",receipts).put("activeBranch",clean)
+    name=""
+    save(next,"Branch "+clean+" added.")
+   }
+  },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"SAVING…" else "ADD BRANCH")}
+  OutlinedButton(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("REFRESH BRANCH REGISTER")}
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("EXISTING BRANCHES · "+currentBranches.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  currentBranches.forEach{b->
+   val used=hasLinkedRecords(b)
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+    Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+     Column(Modifier.weight(1f)){Text(b,color=Color.White,fontWeight=FontWeight.SemiBold);Text(if(used)"Has linked records — protected" else "No linked sales, orders, vouchers or assets",color=Color(0xFF9EABC2),fontSize=10.sp)}
+     OutlinedButton(onClick={deleteTarget=b},enabled=!busy&&!used&&currentBranches.size>1&&hasValidatedNetwork(context)){Text("DELETE")}
+    }
+   }
+  }
+ }
+ if(deleteTarget.isNotBlank()){
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text("Delete unused branch?")},text={Text("Delete "+deleteTarget+"? This removes only the unused branch setup. At least one branch must remain.")},confirmButton={TextButton(enabled=!busy,onClick={
+   val target=deleteTarget
+   val used=hasLinkedRecords(target)
+   if(used||currentBranches.size<=1){message="This branch is protected or is the last remaining branch.";deleteTarget=""}
+   else{
+    val next=JSONObject(state.toString());val old=next.optJSONArray("branches")?:org.json.JSONArray();val filtered=org.json.JSONArray()
+    for(i in 0 until old.length())if(old.optString(i)!=target)filtered.put(old.optString(i))
+    next.put("branches",filtered)
+    next.optJSONObject("receiptSettings")?.remove(target)
+    if(next.optString("activeBranch")==target)next.put("activeBranch",filtered.optString(0))
+    deleteTarget=""
+    save(next,"Unused branch "+target+" deleted.")
+   }
+  }){Text("DELETE BRANCH")}},dismissButton={TextButton(onClick={deleteTarget=""},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
+private fun NativeFixedAssetsScreen(token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var state by remember{mutableStateOf(JSONObject())}
+ var revision by remember{mutableStateOf("")}
+ var assets by remember{mutableStateOf(listOf<JSONObject>())}
+ var name by remember{mutableStateOf("")}
+ var cost by remember{mutableStateOf("")}
+ var method by remember{mutableStateOf("STRAIGHT_LINE")}
+ var editingAssetId by remember{mutableStateOf<String?>(null)}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var deleteTarget by remember{mutableStateOf("")}
+ val cacheKey="fixed-assets-register"
+ fun apply(root:JSONObject,saveCache:Boolean=true){
+  state=root.optJSONObject("state")?:JSONObject()
+  revision=root.optString("updatedAt")
+  val a=state.optJSONArray("assets")?:org.json.JSONArray()
+  assets=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+  if(saveCache)offlineCachePrefs(context).edit().putString(cacheKey,root.toString()).putLong(cacheKey+":savedAt",System.currentTimeMillis()).apply()
+ }
+ fun restoreCache():Boolean=try{
+  val raw=offlineCachePrefs(context).getString(cacheKey,null)?:return false
+  apply(JSONObject(raw),false);true
+ }catch(_:Exception){false}
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){if(restoreCache())message="OFFLINE MODE · Showing the last saved fixed-asset register. Changes require the live server." else message="OFFLINE: no saved fixed-asset register is available yet.";return}
+  scope.launch{busy=true;try{
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).get().build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}};apply(root);message="Loaded "+assets.size+" fixed assets from the company register."
+  }catch(e:Exception){message=e.message?:"Could not load the fixed asset register."}finally{busy=false}}
+ }
+ fun save(next:JSONObject,success:String){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing the fixed asset register.";return}
+  scope.launch{busy=true;try{
+   val payload=JSONObject().put("state",next).put("expectedUpdatedAt",revision).put("baselineState",state)
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}};apply(root);message=success
+  }catch(e:ApiHttpException){message=if(e.statusCode==409)"Company records changed on another device. Refresh before editing assets." else e.message?:"The server rejected the asset change."}
+  catch(e:Exception){message=e.message?:"Could not save the asset. Refresh to check its status."}finally{busy=false}}
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO LEDGERS & ACCOUNTS")}
+  Text("FIXED ASSETS & DEPRECIATION",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Company asset register · Straight-line and reducing-balance depreciation",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text(if(editingAssetId==null)"ADD FIXED ASSET" else "EDIT FIXED ASSET",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  OutlinedTextField(value=name,onValueChange={name=it},label={Text("Asset name")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=cost,onValueChange={cost=it},label={Text("Cost (USD)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=8.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){
+   listOf("STRAIGHT_LINE","REDUCING_BALANCE").forEach{v->FilterChip(selected=method==v,onClick={method=v},enabled=!busy,label={Text(if(v=="STRAIGHT_LINE")"Straight Line" else "Reducing Balance")})}
+  }
+  Button(onClick={
+   val amount=cost.toDoubleOrNull()
+   if(name.isBlank()||amount==null||!amount.isFinite()||amount<=0)message="Enter an asset name and a valid positive cost."
+   else{
+     val next=JSONObject(state.toString());val current=next.optJSONArray("assets")?:org.json.JSONArray();val updated=org.json.JSONArray()
+     var found=false
+     for(i in 0 until current.length()){
+      val existing=current.optJSONObject(i)?:continue
+      if(editingAssetId!=null&&existing.optString("id")==editingAssetId){updated.put(JSONObject(existing.toString()).put("name",name.trim()).put("cost",amount).put("method",method));found=true}
+      else updated.put(existing)
+     }
+     if(editingAssetId==null)updated.put(JSONObject().put("id","AST-"+System.currentTimeMillis()).put("name",name.trim()).put("category","Fixed Asset").put("cost",amount).put("residual",kotlin.math.round(amount*0.1*100)/100.0).put("rate",20).put("method",method).put("acquiredYear",java.time.LocalDate.now().year))
+     else if(!found){message="This asset is no longer in the register. Refresh before editing.";return@Button}
+     next.put("assets",updated);name="";cost="";editingAssetId=null;method="STRAIGHT_LINE"
+     save(next,if(found)"Fixed asset updated." else "Fixed asset added to the company register.")
+    }
+   },enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){Text(if(editingAssetId==null)"SAVE ASSET" else "SAVE CHANGES")}
+   if(editingAssetId!=null)TextButton(onClick={editingAssetId=null;name="";cost="";method="STRAIGHT_LINE"},enabled=!busy){Text("CANCEL EDIT")}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+   Text("REGISTER · "+assets.size,color=Color.White,fontWeight=FontWeight.Bold)
+   TextButton(onClick={refresh()},enabled=!busy){Text("REFRESH")}
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  assets.forEach{a->
+   val assetCost=a.optDouble("cost");val residual=a.optDouble("residual");val rate=a.optDouble("rate",20.0)/100.0
+   val years=(java.time.LocalDate.now().year-a.optInt("acquiredYear",java.time.LocalDate.now().year)).coerceAtLeast(0)
+   val depreciation=if(a.optString("method")=="STRAIGHT_LINE")minOf(assetCost-residual,(assetCost-residual)*rate*years) else minOf(assetCost-residual,assetCost*(1.0-Math.pow(1.0-rate,years.toDouble())))
+   val nbv=maxOf(residual,assetCost-depreciation)
+   Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=5.dp)){
+    Column(Modifier.padding(12.dp)){
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(a.optString("name"),color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("NBV $"+String.format(java.util.Locale.US,"%.2f",nbv),color=Accent,fontWeight=FontWeight.Bold)}
+     Text(a.optString("method")+" · "+a.optDouble("rate",20.0)+"% · Cost $"+String.format(java.util.Locale.US,"%.2f",assetCost),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text("Accumulated depreciation: $"+String.format(java.util.Locale.US,"%.2f",depreciation)+" · Residual: $"+String.format(java.util.Locale.US,"%.2f",residual),color=Color(0xFF9EABC2),fontSize=11.sp)
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       TextButton(onClick={editingAssetId=a.optString("id");name=a.optString("name");cost=a.optDouble("cost").toString();method=a.optString("method","STRAIGHT_LINE");message="Editing "+a.optString("name")},enabled=!busy&&hasValidatedNetwork(context)){Text("EDIT ASSET")}
+       TextButton(onClick={deleteTarget=a.optString("id")},enabled=!busy&&hasValidatedNetwork(context)){Text("DELETE ASSET",color=Color(0xFFFF8A80))}
+      }
+    }
+   }
+  }
+  if(assets.isNotEmpty())OutlinedButton(onClick={deleteTarget="__ALL__"},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CLEAR ASSET REGISTER")}
+ }
+ if(deleteTarget.isNotBlank()){
+  val all=deleteTarget=="__ALL__"
+  AlertDialog(onDismissRequest={if(!busy)deleteTarget=""},title={Text(if(all)"Clear fixed asset register?" else "Delete fixed asset?")},text={Text(if(all)"Permanently clear all "+assets.size+" fixed asset records?" else "Permanently delete this fixed asset record?")},confirmButton={TextButton(enabled=!busy&&hasValidatedNetwork(context),onClick={
+   val next=JSONObject(state.toString())
+   if(all)next.put("assets",org.json.JSONArray()) else{
+    val old=next.optJSONArray("assets")?:org.json.JSONArray();val filtered=org.json.JSONArray()
+    for(i in 0 until old.length()){val row=old.optJSONObject(i);if(row?.optString("id")!=deleteTarget)row?.let{filtered.put(it)}}
+    next.put("assets",filtered)
+   }
+   deleteTarget="";save(next,if(all)"Fixed asset register cleared." else "Fixed asset deleted.")
+  }){Text(if(all)"CLEAR ALL" else "DELETE")}},dismissButton={TextButton(onClick={deleteTarget=""},enabled=!busy){Text("CANCEL")}})
+ }
+}
+
+@Composable
+private fun NativeExchangeRateScreen(snapshot:PosSnapshot,token:String,onBack:()->Unit,onRefresh:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var value by remember(snapshot.exchangeRate){mutableStateOf(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf(if(!hasValidatedNetwork(context)) "OFFLINE: rate changes require a live server connection." else "")}
+ val scope=rememberCoroutineScope()
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("CURRENCY & EXCHANGE RATE",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Active branch: "+snapshot.branch,color=Color(0xFF9EABC2),fontSize=13.sp)
+  if(!hasValidatedNetwork(context)) {
+   val savedAt=readPosSnapshotSavedAt(context,snapshot.branch)
+   Text(if(savedAt>0L) "OFFLINE · SAVED RATE FROM "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(savedAt))+" · NOT LIVE" else "OFFLINE · RATE NOT VERIFIED",color=Color(0xFFFFC66D),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp))
+  }
+  Spacer(Modifier.height(18.dp))
+  Text("Current ZiG per USD rate",color=Color(0xFFB8C2D4),fontSize=13.sp)
+  Text(if(snapshot.exchangeRate>0.0) snapshot.exchangeRate.toString() else "Not available",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+  Spacer(Modifier.height(16.dp))
+  OutlinedTextField(value=value,onValueChange={value=it;message=""},label={Text("New rate (ZiG for 1 USD)")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!busy)
+  Text("Allowed range: 0.01 to 100,000,000. Changes are saved by the production server and apply to POS currency calculations.",color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
+  Button(onClick={
+   val rate=value.trim().toDoubleOrNull()
+   if(rate==null || !rate.isFinite() || rate !in 0.01..100000000.0){message="Enter a valid rate between 0.01 and 100,000,000."}
+   else if(!hasValidatedNetwork(context)){message="You are offline. Reconnect before saving the exchange rate."}
+   else scope.launch {
+    busy=true;message=""
+    try { updateProductionExchangeRate(token,rate);message="The production server accepted the exchange rate.";onRefresh() }
+    catch(e:ApiHttpException){message=if(e.statusCode==409) "The rate changed elsewhere. Refresh the POS state and review the current rate before trying again." else e.message ?: "The server rejected the rate."}
+    catch(e:Exception){message=e.message ?: "Could not save the exchange rate. Check the current server rate before retrying."}
+    finally{busy=false}
+   }
+  },enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=18.dp)){Text(if(busy)"SAVING…" else "SAVE EXCHANGE RATE")}
+  if(message.isNotBlank()) Text(message,color=Color(0xFFB8C2D4),fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
+ }
+}
+
+@Composable
+private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
+ val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
+ val modules=when(user.role) {
+  "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Notifications")
+  "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications")
+  "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Branch Transfers","Notifications")
+  else->emptyList()
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp)) {
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)){Text("Wimbrooke Investments",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold);Text(role,color=Color(0xFF9EABC2),fontSize=13.sp)}
+   TextButton(onClick={onOpen("Notifications")}){Text("🔔")}
+   TextButton(onClick=onSignOut){Text("SIGN OUT")}
+  }
+  Spacer(Modifier.height(18.dp))
+  Text(user.fullName.ifBlank{user.username},color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+  if(user.branch.isNotBlank()) Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Spacer(Modifier.height(20.dp))
+  if(activeModule==null) {
+   if(user.role=="manager") {
+    Text("MANAGER DASHBOARD",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    Text("Branch Operations",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
+    Text("Manage activity for your assigned branch.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    Spacer(Modifier.height(12.dp))
+    listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications").forEach { module ->
+     Surface(onClick={onOpen(module)},modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp)) {
+      Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+       Text(module,color=Color.White,fontWeight=FontWeight.Medium)
+       Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+      }
+     }
+    }
+   } else {
+    Text(if(user.role=="admin") "ADMINISTRATOR DASHBOARD" else "WORKSPACE",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+    if(user.role=="admin") Text("Manage company operations and administration.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    modules.forEach { module ->
+     Surface(onClick={onOpen(module)},modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),color=Card,shape=RoundedCornerShape(12.dp)) {
+      Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+       Text(module,color=Color.White,fontWeight=FontWeight.Medium)
+       Text("OPEN  ›",color=Color(0xFF9EABC2),fontSize=11.sp,fontWeight=FontWeight.Bold)
+      }
+     }
+    }
+   }
+  } else {
+   TextButton(onClick=onBack){Text("‹ BACK TO WORKSPACE")}
+   Text(activeModule.uppercase(),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+   Spacer(Modifier.height(12.dp))
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp)) {
+     Text("Section not yet mapped",color=Color.White,fontWeight=FontWeight.SemiBold)
+     Spacer(Modifier.height(6.dp))
+     Text("This menu item does not have a verified native screen yet. Return to the workspace; no production records were changed.",color=Color(0xFFB8C2D4),fontSize=13.sp)
+    }
+   }
+  }
+ }
+}
+
+@Composable
+private fun StatusScreen(message:String) {
+ Box(Modifier.fillMaxSize().background(Ink)) {
+  Image(
+   painterResource(zw.co.wimbrooke.nativeapp.R.drawable.wimbrooke_logo),
+   contentDescription="Wimbrooke Investments logo",
+   modifier=Modifier.size(width=190.dp,height=127.dp).align(Alignment.Center),
+   contentScale=ContentScale.Fit
+  )
+  Row(
+   modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=36.dp),
+   verticalAlignment=Alignment.CenterVertically,
+   horizontalArrangement=Arrangement.Center
+  ) {
+   CircularProgressIndicator(color=Accent,modifier=Modifier.size(18.dp),strokeWidth=2.dp)
+   Spacer(Modifier.width(10.dp))
+   Text(message,color=Color(0xFF9EABC2))
+  }
+ }
+}
+
+private val payrollEditableFields=listOf("empNo","position","phone","email","basicSalary","ot15Hours","ot20Hours","bonus","cashIn","paye","nssa","medicalAid","funeralPolicy","leaveAccrued","leaveTaken","payPeriod","period")
+private fun payrollCacheKey(branch:String)="payroll-state:"+branch.trim().lowercase()
+private fun payrollPendingKey(branch:String)="payroll-pending:"+branch.trim().lowercase()
+private fun savePayrollCache(context:android.content.Context,branch:String,employees:List<JSONObject>){
+ val a=org.json.JSONArray();employees.forEach{a.put(JSONObject(it.toString()))}
+ offlineCachePrefs(context).edit().putString(payrollCacheKey(branch),a.toString()).apply()
+}
+private fun readPayrollCache(context:android.content.Context,branch:String):List<JSONObject> = try{
+ val a=org.json.JSONArray(offlineCachePrefs(context).getString(payrollCacheKey(branch),"[]")?:"[]")
+ (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{e->JSONObject(e.toString())}}
+}catch(_:Exception){emptyList()}
+private fun readPayrollPending(context:android.content.Context,branch:String):org.json.JSONArray = try{
+ org.json.JSONArray(offlineCachePrefs(context).getString(payrollPendingKey(branch),"[]")?:"[]")
+}catch(_:Exception){org.json.JSONArray()}
+private fun savePayrollPending(context:android.content.Context,branch:String,pending:org.json.JSONArray){
+ offlineCachePrefs(context).edit().putString(payrollPendingKey(branch),pending.toString()).apply()
+}
+private fun payrollDraftKey(draft:JSONObject)=draft.optString("ownerId")+":"+draft.optString("employeeId")+":"+draft.optLong("createdAt",0L)
+private fun mergePayrollPendingAfterSync(context:android.content.Context,branch:String,original:org.json.JSONArray,retained:org.json.JSONArray){
+ val originalByKey=mutableMapOf<String,String>()
+ for(i in 0 until original.length())original.optJSONObject(i)?.let{originalByKey[payrollDraftKey(it)]=it.toString()}
+ val merged=linkedMapOf<String,JSONObject>()
+ for(i in 0 until retained.length())retained.optJSONObject(i)?.let{merged[payrollDraftKey(it)]=JSONObject(it.toString())}
+ val latest=readPayrollPending(context,branch)
+ for(i in 0 until latest.length()){
+  val current=latest.optJSONObject(i)?:continue
+  val key=payrollDraftKey(current)
+  if(!originalByKey.containsKey(key) || originalByKey[key]!=current.toString())merged[key]=JSONObject(current.toString())
+ }
+ val result=org.json.JSONArray()
+ merged.values.forEach{result.put(it)}
+ savePayrollPending(context,branch,result)
+}
+
+
+private fun enqueuePayrollDraftSync(context:android.content.Context,branch:String,userId:String){
+ val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+ val work=OneTimeWorkRequestBuilder<OfflinePayrollDraftSyncWorker>().setInputData(androidx.work.workDataOf("branch" to branch,"userId" to userId)).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
+ WorkManager.getInstance(context).enqueueUniqueWork("wimbrooke-payroll-drafts-"+userId+"-"+branch.trim().lowercase(),ExistingWorkPolicy.REPLACE,work)
+}
+class OfflinePayrollDraftSyncWorker(appContext:android.content.Context,params:WorkerParameters):CoroutineWorker(appContext,params){
+ override suspend fun doWork():Result{
+  val key=try{MasterKey.Builder(applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()}catch(_:Exception){return Result.retry()}
+  val token=try{EncryptedSharedPreferences.create(applicationContext,"wimbrooke_session",key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).getString("token",null)}catch(_:Exception){null}?:return Result.retry()
+  val expectedUserId=inputData.getString("userId")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val branch=inputData.getString("branch")?.takeIf{it.isNotBlank()}?:return Result.failure()
+  val authenticated=try{getCurrentUser(token)}catch(e:Exception){return if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) Result.failure() else Result.retry()}
+  if(authenticated.role!="admin" || authenticated.id!=expectedUserId)return Result.retry()
+  val staff=readCachedStaffUser(applicationContext)?:return Result.retry()
+  if(staff.role!="admin" || staff.id!=expectedUserId)return Result.retry()
+  val queue=readPayrollPending(applicationContext,branch)
+  if(queue.length()==0)return Result.success()
+  val retained=org.json.JSONArray()
+  for(i in 0 until queue.length()){
+   val draft=queue.optJSONObject(i)?:continue
+   if(draft.optString("ownerId")!=expectedUserId){if(!draft.has("ownerId"))draft.put("status","REVIEW").put("lastError","Saved before account-bound sync was introduced. Kept for administrator review; not submitted automatically.");retained.put(draft);continue}
+   if(draft.optString("status")=="CONFLICT"){retained.put(draft);continue}
+   try{
+    val id=draft.optString("employeeId")
+    val baseline=draft.optJSONObject("baseline")?:throw IOException("Missing payroll baseline")
+    val proposed=draft.optJSONObject("proposed")?:throw IOException("Missing proposed payroll data")
+    val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+    val state=latest.optJSONObject("state")?:throw IOException("Branch state unavailable")
+    if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch")
+    val employees=state.optJSONArray("employees")?:org.json.JSONArray()
+    val index=(0 until employees.length()).firstOrNull{employees.optJSONObject(it)?.optString("id")==id}?:throw IOException("Employee no longer exists on server")
+    val current=employees.getJSONObject(index)
+    val changed=payrollEditableFields.any{field->current.optString(field,"")!=baseline.optString(field,"")}
+    if(changed){draft.put("status","CONFLICT").put("conflictReason","Server payroll changed after this offline edit was created.");retained.put(draft);continue}
+    payrollEditableFields.forEach{field->if(proposed.has(field))current.put(field,proposed.get(field))else current.remove(field)}
+    val body=JSONObject().put("state",state).put("expectedUpdatedAt",latest.optString("updatedAt")).toString().toRequestBody(jsonType)
+    val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body).build()
+    withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+   }catch(e:ApiHttpException){
+    if(e.statusCode==409){draft.put("status","CONFLICT").put("conflictReason","Server revision changed. Refresh and review this payroll edit.");retained.put(draft)}
+    else if(e.statusCode in 400..499 && e.statusCode !in listOf(408,429)){draft.put("status","REVIEW").put("lastError",e.message?: "Server rejected the edit.");retained.put(draft)}
+    else {retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};mergePayrollPendingAfterSync(applicationContext,branch,queue,retained);return Result.retry()}
+   }catch(e:Exception){retained.put(draft);for(j in i+1 until queue.length())queue.optJSONObject(j)?.let{retained.put(it)};savePayrollPending(applicationContext,branch,retained);return Result.retry()}
+  }
+  mergePayrollPendingAfterSync(applicationContext,branch,queue,retained)
+  return Result.success()
+ }
+}
+
+@Composable
+private fun PayrollEditField(label:String,value:String,onChange:(String)->Unit){
+ OutlinedTextField(value=value,onValueChange=onChange,label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun NativePayrollScreen(token:String,userId:String,branches:List<String>,onBack:()->Unit) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
+ var employees by remember{mutableStateOf(readPayrollCache(context,branch))}
+ var pendingCount by remember{mutableIntStateOf(readPayrollPending(context,branch).length())}
+ var selectedId by remember{mutableStateOf<String?>(null)}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var period by remember{mutableStateOf(java.time.LocalDate.now().toString().take(7))}
+ var basic by remember{mutableStateOf("")};var ot15 by remember{mutableStateOf("")};var ot20 by remember{mutableStateOf("")}
+ var bonus by remember{mutableStateOf("")};var allowance by remember{mutableStateOf("")}
+ var paye by remember{mutableStateOf("")};var nssa by remember{mutableStateOf("")};var medical by remember{mutableStateOf("")};var funeral by remember{mutableStateOf("")}
+ var leaveAccrued by remember{mutableStateOf("")};var leaveTaken by remember{mutableStateOf("")}
+ var empNo by remember{mutableStateOf("")};var position by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ fun loadEditor(e:JSONObject){
+  selectedId=e.optString("id");basic=e.optString("basicSalary","0");ot15=e.optString("ot15Hours","0");ot20=e.optString("ot20Hours","0")
+  bonus=e.optString("bonus","0");allowance=e.optString("cashIn","0");paye=e.optString("paye","0");nssa=e.optString("nssa","0")
+  medical=e.optString("medicalAid","0");funeral=e.optString("funeralPolicy","0");leaveAccrued=e.optString("leaveAccrued","0");leaveTaken=e.optString("leaveTaken","0")
+  empNo=e.optString("empNo");position=e.optString("position");phone=e.optString("phone");email=e.optString("email")
+  period=e.optString("payPeriod").ifBlank{period}
+ }
+ fun refresh(){
+  if(!hasValidatedNetwork(context)){employees=readPayrollCache(context,branch);pendingCount=readPayrollPending(context,branch).length();message="OFFLINE MODE · Showing last saved payroll records. Pending changes remain on this device.";return}
+  if(branch.isBlank())return
+  scope.launch{busy=true;message=""
+   try{
+    val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val state=data.optJSONObject("state")?:throw IOException("Branch payroll data is unavailable.")
+    if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch. Refresh and select again.")
+    val a=state.optJSONArray("employees")?:org.json.JSONArray()
+    employees=(0 until a.length()).mapNotNull{a.optJSONObject(it)}
+    savePayrollCache(context,branch,employees)
+    pendingCount=readPayrollPending(context,branch).length()
+    message="Loaded "+employees.size+" employees · "+branch
+   }catch(e:Exception){message=e.message?:"Could not load payroll."}
+   finally{busy=false}
+  }
+ }
+
+ fun syncPending(){
+  if(!hasValidatedNetwork(context)){message="Connect to the internet before syncing payroll drafts.";return}
+  scope.launch{busy=true;message="Checking pending payroll edits against the latest server records…"
+   try{
+    var queue=readPayrollPending(context,branch)
+    var synced=0
+    var conflicts=0
+    var retained=org.json.JSONArray()
+    for(i in 0 until queue.length()){
+     val draft=queue.optJSONObject(i)?:continue
+     if(draft.optString("ownerId")!=userId){if(!draft.has("ownerId"))draft.put("status","REVIEW").put("lastError","Saved before account-bound sync was introduced. Kept for administrator review; not submitted automatically.");retained.put(draft);continue}
+     val id=draft.optString("employeeId")
+     val baseline=draft.optJSONObject("baseline")?:JSONObject()
+     val proposed=draft.optJSONObject("proposed")?:JSONObject()
+     try{
+      val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+      val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+      val state=latest.optJSONObject("state")?:throw IOException("Branch state unavailable")
+      if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch mismatch")
+      val arr=state.optJSONArray("employees")?:org.json.JSONArray()
+      val idx=(0 until arr.length()).firstOrNull{arr.optJSONObject(it)?.optString("id")==id}?:throw IOException("Employee missing on server")
+      val current=arr.getJSONObject(idx)
+      val changed=payrollEditableFields.any{key->current.optString(key,"")!=baseline.optString(key,"")}
+      if(changed){draft.put("status","CONFLICT");draft.put("conflictReason","Server employee fields changed since this offline draft was created.");retained.put(draft);conflicts++;continue}
+      payrollEditableFields.forEach{key->if(proposed.has(key))current.put(key,proposed.get(key)) else current.remove(key)}
+      val body=JSONObject().put("state",state).put("expectedUpdatedAt",latest.optString("updatedAt")).toString().toRequestBody(jsonType)
+      val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body).build()
+      withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+      synced++
+     }catch(e:Exception){draft.put("status","PENDING_SYNC");draft.put("lastError",e.message?: "Sync failed");retained.put(draft)}
+    }
+    mergePayrollPendingAfterSync(context,branch,queue,retained);pendingCount=readPayrollPending(context,branch).length()
+    refresh()
+    message="Synced "+synced+" payroll edit(s). Conflicts or failed edits retained: "+(retained.length())+". Review them before retrying."
+   }finally{busy=false}
+  }
+ }
+
+ fun save(){
+  val id=selectedId?:return
+  
+  if(!hasValidatedNetwork(context)){
+   val original=employees.firstOrNull{it.optString("id")==id}
+   if(original==null){message="No saved employee baseline exists. Connect and refresh first.";return}
+   val values=listOf(basic,ot15,ot20,bonus,allowance,paye,nssa,medical,funeral,leaveAccrued,leaveTaken)
+   val nums=values.map{it.toDoubleOrNull()}
+   if(nums.any{it==null||!it.isFinite()||it<0.0}||nums[0]!!<=0.0||empNo.isBlank()||!period.matches(Regex("\\d{4}-\\d{2}"))){message="Check employee number, YYYY-MM pay period and all non-negative amounts.";return}
+   if(nums[10]!!>nums[9]!!){message="Leave taken cannot exceed leave accrued.";return}
+   val proposed=JSONObject(original.toString()).put("empNo",empNo.trim()).put("position",position.trim()).put("phone",phone.trim()).put("email",email.trim())
+    .put("basicSalary",nums[0]!!).put("ot15Hours",nums[1]!!).put("ot20Hours",nums[2]!!).put("bonus",nums[3]!!).put("cashIn",nums[4]!!)
+    .put("paye",nums[5]!!).put("nssa",nums[6]!!).put("medicalAid",nums[7]!!).put("funeralPolicy",nums[8]!!)
+    .put("leaveAccrued",nums[9]!!).put("leaveTaken",nums[10]!!).put("payPeriod",period)
+   val month=java.time.YearMonth.parse(period)
+   proposed.put("period",month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+month.year)
+   val queue=readPayrollPending(context,branch)
+   val existing=(0 until queue.length()).firstOrNull{queue.optJSONObject(it)?.let{draft->draft.optString("employeeId")==id && draft.optString("ownerId")==userId}==true}
+   val draft=JSONObject().put("employeeId",id).put("ownerId",userId).put("baseline",original).put("proposed",proposed).put("status","PENDING_SYNC").put("createdAt",System.currentTimeMillis())
+   if(existing!=null)queue.put(existing,draft) else queue.put(draft)
+   savePayrollPending(context,branch,queue);pendingCount=queue.length();enqueuePayrollDraftSync(context,branch,userId);selectedId=null
+   message="Saved securely on this device · PENDING SYNC. Not yet saved to the server."
+   return
+  }
+
+  val values=listOf(basic,ot15,ot20,bonus,allowance,paye,nssa,medical,funeral,leaveAccrued,leaveTaken)
+  val nums=values.map{it.toDoubleOrNull()}
+  if(nums.any{it==null||!it.isFinite()||it<0.0}||nums[0]!!<=0.0||empNo.isBlank()||period.length!=7){message="Check employee number, pay period and all non-negative amounts.";return}
+  if(nums[10]!!>nums[9]!!){message="Leave taken cannot exceed leave accrued.";return}
+  scope.launch{busy=true;message=""
+   try{
+    val get=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state?branch="+java.net.URLEncoder.encode(branch,"UTF-8")).header("Authorization","Bearer "+token).get().build()
+    val latest=withContext(Dispatchers.IO){request(get){JSONObject(it)}}
+    val state=latest.optJSONObject("state")?:throw IOException("Latest branch state is unavailable.")
+    if(!state.optString("activeBranch",branch).equals(branch,true))throw IOException("Branch changed. Refresh before saving.")
+    val arr=state.optJSONArray("employees")?:org.json.JSONArray()
+    val idx=(0 until arr.length()).firstOrNull{arr.optJSONObject(it)?.optString("id")==id}?:throw IOException("Employee no longer exists. Refresh the list.")
+    val emp=arr.getJSONObject(idx)
+    emp.put("empNo",empNo.trim()).put("position",position.trim()).put("phone",phone.trim()).put("email",email.trim())
+     .put("basicSalary",nums[0]!!).put("ot15Hours",nums[1]!!).put("ot20Hours",nums[2]!!).put("bonus",nums[3]!!).put("cashIn",nums[4]!!)
+     .put("paye",nums[5]!!).put("nssa",nums[6]!!).put("medicalAid",nums[7]!!).put("funeralPolicy",nums[8]!!)
+     .put("leaveAccrued",nums[9]!!).put("leaveTaken",nums[10]!!).put("payPeriod",period)
+    val month=java.time.YearMonth.parse(period)
+    emp.put("period",month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+month.year)
+    val body=JSONObject().put("state",state).put("expectedUpdatedAt",latest.optString("updatedAt")).toString().toRequestBody(jsonType)
+    val put=Request.Builder().url(BuildConfig.API_BASE_URL+"api/pos/state").header("Authorization","Bearer "+token).put(body).build()
+    withContext(Dispatchers.IO){request(put){JSONObject(it)}}
+    selectedId=null;message="Payroll saved on the server. Audit history recorded."
+    refresh()
+   }catch(e:Exception){message=e.message?:"Payroll save failed. Refresh before trying again."}
+   finally{busy=false}
+  }
+ }
+ LaunchedEffect(branch){selectedId=null;refresh()}
+ val visible=employees.filter{e->
+  val stored=e.optString("payPeriod")
+  if(stored.matches(Regex("\\d{4}-\\d{2}"))) stored==period
+  else try { java.time.YearMonth.parse(period).let{ym->e.optString("period").equals(ym.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)+" "+ym.year,true)} } catch(_:Exception){false}
+ }
+ val totalNet=visible.sumOf{e->e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("PAYROLL",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator-only · Edit and save official branch payroll",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){branches.forEach{name->OutlinedButton(onClick={branch=name},enabled=!busy){Text(name)}}}
+  OutlinedTextField(value=period,onValueChange={period=it},label={Text("Pay period (YYYY-MM)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+  OutlinedButton(onClick={refresh()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "REFRESH PAYROLL")}
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text(if(hasValidatedNetwork(context))"ONLINE MODE" else "OFFLINE MODE · LOCAL SAVED DATA",color=if(hasValidatedNetwork(context))Color(0xFF8BE0B2) else Color(0xFFFFC978),fontWeight=FontWeight.Bold)
+  Text("Pending sync: "+pendingCount+" · Changes are not official until server confirmation.",color=Color(0xFFFFC978),fontSize=12.sp)
+  if(pendingCount>0) OutlinedButton(onClick={syncPending()},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text("CHECK & SYNC PENDING PAYROLL")}
+  Text("MONTHLY OVERVIEW",color=Color.White,fontWeight=FontWeight.Bold)
+  Text("Employees: "+visible.size+" · Calculated net payroll: "+String.format(java.util.Locale.US,"%.2f",totalNet),color=Color(0xFFB8C2D4),fontSize=12.sp)
+
+  val pendingRows=readPayrollPending(context,branch)
+  if(pendingRows.length()>0){
+   Text("OFFLINE EDITS · REVIEW",color=Color(0xFFFFC978),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   Text("These records are still on this device. A conflict means the server record changed after the offline edit was made. Nothing here is treated as official payroll.",color=Color(0xFFB8C2D4),fontSize=11.sp)
+   for(pendingIndex in 0 until pendingRows.length()){
+    val draft=pendingRows.optJSONObject(pendingIndex)?:continue
+    val proposed=draft.optJSONObject("proposed")?:JSONObject()
+    val baseline=draft.optJSONObject("baseline")?:JSONObject()
+    val displayName=proposed.optString("fullName",proposed.optString("name",draft.optString("employeeId")))
+    val stateLabel=draft.optString("status","PENDING_SYNC")
+    Column(Modifier.fillMaxWidth().padding(vertical=7.dp)){
+     Text(displayName+" · "+stateLabel.replace("_"," "),color=if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Color(0xFFFFC978) else Color.White,fontWeight=FontWeight.SemiBold)
+     Text("Employee no. "+proposed.optString("empNo")+" · Period "+proposed.optString("payPeriod"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     Text("Basic: "+proposed.optString("basicSalary")+" · PAYE: "+proposed.optString("paye")+" · NSSA: "+proposed.optString("nssa"),color=Color(0xFFB8C2D4),fontSize=11.sp)
+     if(stateLabel=="CONFLICT"||stateLabel=="REVIEW")Text(draft.optString("conflictReason",draft.optString("lastError","Needs administrator review.")),color=Color(0xFFFFC978),fontSize=11.sp)
+     Text("Saved locally; not server-confirmed.",color=Color(0xFF9EABC2),fontSize=10.sp)
+    }
+    Divider(color=Color(0xFF334155))
+   }
+  }
+  Text("EMPLOYEES",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=14.dp))
+  visible.forEach{e->
+   val net=e.optDouble("basicSalary")+e.optDouble("ot15Hours")*6.5+e.optDouble("ot20Hours")*9+e.optDouble("bonus")+e.optDouble("cashIn")-e.optDouble("paye")-e.optDouble("nssa")-e.optDouble("medicalAid")-e.optDouble("funeralPolicy")
+   Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){
+    Text(e.optString("fullName",e.optString("name","Employee")),color=Color.White,fontWeight=FontWeight.SemiBold)
+    Text(e.optString("empNo")+" · "+e.optString("position")+" · "+e.optString("period"),color=Color(0xFF9EABC2),fontSize=11.sp)
+    Text("Net "+String.format(java.util.Locale.US,"%.2f",net)+" · Leave remaining "+(e.optDouble("leaveAccrued")-e.optDouble("leaveTaken"))+" days",color=Color(0xFFB8C2D4),fontSize=12.sp)
+    OutlinedButton(onClick={loadEditor(e)},enabled=!busy){Text(if(selectedId==e.optString("id"))"EDITING" else "EDIT PAYROLL")}
+   }
+   Divider(color=Color(0xFF334155))
+  }
+  val editing=employees.firstOrNull{it.optString("id")==selectedId}
+  if(editing!=null){
+   Text("EDIT EMPLOYEE & PAYROLL",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp))
+   PayrollEditField("Employee number",empNo){empNo=it};PayrollEditField("Position",position){position=it};PayrollEditField("Phone",phone){phone=it};PayrollEditField("Email",email){email=it}
+   PayrollEditField("Basic salary",basic){basic=it};PayrollEditField("Overtime 1.5x hours",ot15){ot15=it};PayrollEditField("Overtime 2x hours",ot20){ot20=it}
+   PayrollEditField("Bonus",bonus){bonus=it};PayrollEditField("Allowance / cash-in",allowance){allowance=it}
+   PayrollEditField("PAYE",paye){paye=it};PayrollEditField("NSSA",nssa){nssa=it};PayrollEditField("Medical aid",medical){medical=it};PayrollEditField("Funeral policy",funeral){funeral=it}
+   PayrollEditField("Leave accrued (days)",leaveAccrued){leaveAccrued=it};PayrollEditField("Leave taken (days)",leaveTaken){leaveTaken=it}
+   Button(onClick={save()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(hasValidatedNetwork(context))"SAVE PAYROLL CHANGES" else "SAVE OFFLINE DRAFT")}
+   TextButton(onClick={selectedId=null}){Text("CANCEL")}
+  }
+  Text("Saving requires internet. The server checks the latest branch revision to prevent overwriting another device's changes. Calculated pay is not payment confirmation.",color=Color(0xFFFFC978),fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
+ }
+}
+
+
+
+
+@Composable
+private fun NativePaymentVerificationScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val scope=rememberCoroutineScope()
+ val context=LocalContext.current
+ var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+ var references by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+ var loading by remember { mutableStateOf(false) }
+ var busyKey by remember { mutableStateOf("") }
+ var message by remember { mutableStateOf("") }
+ var queued by remember(user.id){mutableStateOf(readPaymentVerificationQueue(context,user.id))}
+ var confirming by remember { mutableStateOf<Pair<String,Int>?>(null) }
+ fun key(id:String,index:Int)=id+":"+index
+ fun refresh() {
+  queued=readPaymentVerificationQueue(context,user.id)
+  if(!hasValidatedNetwork(context)){
+   val cacheKey="pending-payment-verification-index:"+user.id+":"+if(user.role=="manager")user.branch else "ALL"
+   try{val raw=offlineCachePrefs(context).getString(cacheKey,null);if(raw!=null){val a=org.json.JSONArray(raw);rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}};message="OFFLINE: showing the last saved pending payment list. Queued references are not yet verified."}else message="OFFLINE: no saved pending payment list is available. Connect once to load payment proofs."}catch(_:Exception){message="OFFLINE: saved pending payments could not be opened."}
+   loading=false;return
+  }
+  loading=true;message=""
+  val branch=if(user.role=="manager") user.branch else "ALL"
+  val url=BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications?branch="+java.net.URLEncoder.encode(branch,"UTF-8")
+  val req=Request.Builder().url(url).header("Authorization","Bearer "+token).get().build()
+  scope.launch {
+   try {
+    val data=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val a=data.optJSONArray("sales")?:org.json.JSONArray()
+    rows=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+    val cacheKey="pending-payment-verification-index:"+user.id+":"+if(user.role=="manager")user.branch else "ALL"
+    offlineCachePrefs(context).edit().putString(cacheKey,a.toString()).apply()
+    queued=readPaymentVerificationQueue(context,user.id)
+    if(queued.isNotEmpty())schedulePaymentVerificationSync(context,user)
+    message=if(rows.isEmpty()) "There are no payments awaiting verification." else "Loaded "+rows.size+" receipt(s) awaiting verification."
+   } catch(e:Exception) { message=e.message ?: "Could not load pending payment verifications." }
+   finally { loading=false }
+  }
+ }
+ fun verify(id:String,index:Int) {
+  val ref=references[key(id,index)].orEmpty().ifBlank{queued.firstOrNull{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}?.optString("reference").orEmpty()}.trim()
+  if(ref.length<3){message="Enter a transaction reference of at least 3 characters.";return}
+  if(!hasValidatedNetwork(context)){
+   enqueuePaymentVerification(context,user,id,index,ref);queued=readPaymentVerificationQueue(context,user.id);references=references+(key(id,index) to ref);schedulePaymentVerificationSync(context,user);confirming=null
+   message="SAVED OFFLINE: this payment reference is queued. It is NOT verified and no balance has changed. Wimbrooke will submit it securely when internet returns."
+   return
+  }
+  busyKey=key(id,index);message=""
+  val body=JSONObject().put("paymentIndex",index).put("reference",ref).toString().toRequestBody(jsonType)
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/pending-payment-verifications/"+java.net.URLEncoder.encode(id,"UTF-8")+"/verify").header("Authorization","Bearer "+token).post(body).build()
+  scope.launch {
+   try {
+    withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+    val remaining=readPaymentVerificationQueue(context,user.id).filterNot{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}
+    writePaymentVerificationQueue(context,user.id,remaining);queued=remaining
+    message="Payment verified successfully. The server updated the branch balance and accounting record."
+    confirming=null
+    refresh()
+   } catch(e:Exception) { message=e.message ?: "Payment verification failed." }
+   finally { busyKey="" }
+  }
+ }
+ LaunchedEffect(user.id,user.branch){
+  refresh()
+  if(readPaymentVerificationQueue(context,user.id).isNotEmpty())schedulePaymentVerificationSync(context,user)
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(16.dp)) {
+  TextButton(onClick=onBack){Text("‹ BACK")}
+  Text("PAYMENT VERIFICATION",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+  Text(if(user.role=="manager") "Assigned branch: "+user.branch else "All branches · Administrator review",color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Check the payment proof and enter its transaction reference before confirming. Only the selected payment leg is verified.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(top=8.dp,bottom=12.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+   Text(rows.size.toString()+" pending receipt(s)",color=Color.White,fontWeight=FontWeight.SemiBold)
+   TextButton(onClick={refresh()},enabled=!loading){Text(if(loading)"LOADING…" else "REFRESH")}
+  }
+  if(message.isNotBlank()) Text(message,color=if(message.contains("successfully"))Color(0xFF8ED6A5) else Color(0xFFFFC66D),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  rows.forEach { sale ->
+   val id=sale.optString("id")
+   Surface(color=Card,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+    Column(Modifier.padding(14.dp)) {
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text(id,color=Color.White,fontWeight=FontWeight.Bold)
+      Text("PENDING",color=Color(0xFFFFC66D),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+     Text(sale.optString("branch")+" · "+sale.optString("customer","Walk-in Customer"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+     Text("Cashier: "+sale.optString("cashierName")+" · "+sale.optString("date"),color=Color(0xFF9EABC2),fontSize=11.sp)
+     val payments=sale.optJSONArray("payments")?:org.json.JSONArray()
+     (0 until payments.length()).forEach { n ->
+      val leg=payments.optJSONObject(n)?:return@forEach
+      val index=leg.optInt("paymentIndex",n)
+      val mode=leg.optString("mode")
+      val amount=leg.optDouble("amount",0.0)
+      Column(Modifier.fillMaxWidth().padding(top=10.dp)) {
+       Text(mode+" · "+sale.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",amount),color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+       val queuedItem=queued.firstOrNull{it.optString("saleId")==id&&it.optInt("paymentIndex",-1)==index}
+       if(queuedItem!=null)Text("QUEUED OFFLINE · NOT VERIFIED",color=Color(0xFFFFC66D),fontSize=10.sp,fontWeight=FontWeight.Bold)
+       OutlinedTextField(value=references[key(id,index)].orEmpty().ifBlank{queuedItem?.optString("reference").orEmpty()},onValueChange={v->references=references+(key(id,index) to v)},label={Text("Transaction reference")},singleLine=true,modifier=Modifier.fillMaxWidth())
+       Button(onClick={confirming=id to index},enabled=busyKey.isBlank()&&(references[key(id,index)].orEmpty().ifBlank{queuedItem?.optString("reference").orEmpty()}).trim().length>=3,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
+        Text(if(busyKey==key(id,index))"VERIFYING…" else if(queuedItem!=null)"UPDATE / SUBMIT QUEUED REFERENCE" else "VERIFY THIS PAYMENT")
+       }
+      }
+     }
+    }
+   }
+  }
+  if(rows.isEmpty()&&!loading) Text("No pending electronic payments.",color=Color(0xFF9EABC2),modifier=Modifier.padding(12.dp))
+ }
+ val pending=confirming
+ if(pending!=null) {
+  val sale=rows.firstOrNull{it.optString("id")==pending.first}
+  val legs=sale?.optJSONArray("payments")
+  val legIndex=if(legs==null) -1 else (0 until legs.length()).firstOrNull{legs.optJSONObject(it)?.optInt("paymentIndex",it)==pending.second}?:-1
+  val leg=if(legIndex>=0) legs?.optJSONObject(legIndex) else null
+  AlertDialog(onDismissRequest={if(busyKey.isBlank())confirming=null},title={Text(if(hasValidatedNetwork(context))"Confirm payment verification?" else "Queue payment verification offline?")},text={Text(if(hasValidatedNetwork(context))"Verify only "+(leg?.optString("mode")?:"selected payment")+" for receipt "+pending.first+"? The production server will update the matching virtual balance and accounting entry." else "Save the transaction reference securely on this device and submit it when internet returns? This does not verify the payment now and will not change any balance until the server confirms it.")},confirmButton={TextButton(onClick={verify(pending.first,pending.second)},enabled=busyKey.isBlank()){Text(if(hasValidatedNetwork(context))"CONFIRM VERIFICATION" else "SAVE OFFLINE")}},dismissButton={TextButton(onClick={confirming=null},enabled=busyKey.isBlank()){Text("CANCEL")}})
+ }
+}
+
+
+
+
+@Composable
+private fun NativeDocumentSettingsScreen(token:String,branches:List<String>,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var branch by remember{mutableStateOf(branches.firstOrNull().orEmpty())}
+ var settings by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var bank by remember{mutableStateOf<Map<String,String>>(emptyMap())}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ val fields=listOf("phone" to "Branch telephone","tin" to "TIN","address" to "Branch address","accountName" to "Bank account name","bankName" to "Bank name","usdBankName" to "USD bank name","zigBankName" to "ZiG bank name","usdAccount" to "USD account number","zwgAccount" to "ZiG account number","branchCode" to "Branch code")
+ fun load(){
+  if(branch.isBlank()){message="No active branch is available.";return}
+  val cacheKey="admin-document-settings:"+branch.trim().lowercase()
+  if(!hasValidatedNetwork(context)){
+   try{
+    val saved=offlineCachePrefs(context).getString(cacheKey,null)?:throw IOException("No saved document settings are available for this branch.")
+    val cached=JSONObject(saved)
+    val cachedSettings=cached.optJSONObject("settings")?:JSONObject()
+    val cachedBank=cached.optJSONObject("banking")?:JSONObject()
+    settings=fields.take(3).associate{it.first to cachedSettings.optString(it.first)}
+    bank=fields.drop(3).associate{it.first to cachedBank.optString(it.first)}
+    message="OFFLINE MODE · Showing the last saved official document and banking details for "+branch+". Changes require the live server."
+   }catch(e:Exception){message=e.message?:"No saved document settings are available offline."}
+   return
+  }
+  busy=true
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/document-settings").header("Authorization","Bearer "+token).get().build()
+  scope.launch{try{
+   val root=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val a=root.optJSONArray("settings")?:org.json.JSONArray()
+   val row=(0 until a.length()).mapNotNull{a.optJSONObject(it)}.firstOrNull{it.optString("branch")==branch}?:JSONObject()
+   val b=root.optJSONArray("banking")?:org.json.JSONArray()
+   val br=(0 until b.length()).mapNotNull{b.optJSONObject(it)}.firstOrNull{it.optString("branch")==branch}?:JSONObject()
+   settings=fields.take(3).associate{it.first to row.optString(it.first)}
+   bank=mapOf("accountName" to br.optString("account_name"),"bankName" to br.optString("bank_name"),"usdBankName" to br.optString("usd_bank_name"),"zigBankName" to br.optString("zig_bank_name"),"usdAccount" to br.optString("usd_account"),"zwgAccount" to br.optString("zwg_account"),"branchCode" to br.optString("branch_code"))
+   val cachedSettings=JSONObject();settings.forEach{(k,v)->cachedSettings.put(k,v)}
+   val cachedBank=JSONObject();bank.forEach{(k,v)->cachedBank.put(k,v)}
+   offlineCachePrefs(context).edit().putString(cacheKey,JSONObject().put("settings",cachedSettings).put("banking",cachedBank).put("savedAt",System.currentTimeMillis()).toString()).apply()
+   message="Loaded official document and banking details for "+branch+"."
+  }catch(e:Exception){message=e.message?:"Could not load document settings."}finally{busy=false}}
+ }
+ fun save(){
+  if(!hasValidatedNetwork(context)){message="Reconnect before changing official document or banking details.";return}
+  if(branch.isBlank()){message="Choose a branch.";return}
+  val payload=JSONObject().put("branch",branch)
+  fields.forEach{(key,_)->payload.put(key,(settings[key]?:bank[key]).orEmpty().trim())}
+  busy=true;message=""
+  val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/document-settings").header("Authorization","Bearer "+token).put(payload.toString().toRequestBody(jsonType)).build()
+  scope.launch{try{
+   withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   message="Branch document and banking settings saved on the Wimbrooke server."
+   load()
+  }catch(e:Exception){message=e.message?:"Could not save document settings."}finally{busy=false}}
+ }
+ LaunchedEffect(branch){load()}
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO ADMINISTRATOR DASHBOARD")}
+  Text("BRANCH DOCUMENT SETTINGS",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Administrator only · These details appear on official business documents.",color=Color(0xFF9EABC2),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Text("SELECT BRANCH",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold)
+  branches.forEach{b->FilterChip(selected=branch==b,onClick={branch=b},label={Text(b)},modifier=Modifier.padding(end=5.dp))}
+  fields.forEach{(key,label)->
+   val value=if(key in fields.take(3).map{it.first}) settings[key].orEmpty() else bank[key].orEmpty()
+   OutlinedTextField(value=value,onValueChange={v->if(key in fields.take(3).map{it.first})settings=settings+(key to v) else bank=bank+(key to v)},label={Text(label)},enabled=!busy&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=if(key=="address")2 else 1)
+  }
+  if(message.isNotBlank())Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=8.dp))
+  Button(onClick={save()},enabled=!busy&&branch.isNotBlank()&&hasValidatedNetwork(context),modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else "SAVE BRANCH SETTINGS")}
+  OutlinedButton(onClick={load()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("RELOAD FROM SERVER")}
+ }
+}
+
+
+
+
+@Composable
+private fun NativeSupplierPaymentRequestScreen(user:StaffUser,token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var payee by remember{mutableStateOf("")}
+ var reference by remember{mutableStateOf("")}
+ var note by remember{mutableStateOf("")}
+ var amount by remember{mutableStateOf("")}
+ var currency by remember{mutableStateOf("USD")}
+ var mode by remember{mutableStateOf("CASH")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("Requests go to management for authorisation. They do not make a payment or reduce a balance.") }
+ val draftKey="supplier-payment-request-drafts:"+user.id+":"+user.branch.trim().lowercase()
+ fun readDrafts():List<JSONObject> = try {
+  val a=org.json.JSONArray(offlineCachePrefs(context).getString(draftKey,"[]")?:"[]")
+  (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+ }catch(_:Exception){emptyList()}
+ fun saveDrafts(rows:List<JSONObject>){
+  val a=org.json.JSONArray();rows.forEach{a.put(JSONObject(it.toString()))}
+  offlineCachePrefs(context).edit().putString(draftKey,a.toString()).apply()
+ }
+ var drafts by remember(user.id,user.branch){mutableStateOf(readDrafts())}
+ fun clearForm(){payee="";reference="";note="";amount=""}
+ fun sendRequest(payload:JSONObject,localId:String?){
+  if(!hasValidatedNetwork(context)){message="OFFLINE: save this request on the device first. It has not been sent.";return}
+  busy=true;message="Submitting request securely…"
+  scope.launch{try{
+   val apiPayload=JSONObject().put("payee",payload.optString("payee")).put("reference",payload.optString("reference")).put("note",payload.optString("note")).put("amount",payload.optDouble("amount")).put("currency",payload.optString("currency")).put("mode",payload.optString("mode"))
+   val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/worker/payment-requests").header("Authorization","Bearer "+token).post(apiPayload.toString().toRequestBody(jsonType)).build()
+   val result=withContext(Dispatchers.IO){request(req){JSONObject(it)}}
+   val voucher=result.optJSONObject("voucher")
+   if(localId!=null){drafts=drafts.filterNot{it.optString("localId")==localId};saveDrafts(drafts)}
+   message="Request "+voucher?.optString("id").orEmpty()+" submitted to management for authorisation. No payment has been made."
+   if(localId==null)clearForm()
+  }catch(e:Exception){
+   if(localId==null){
+    val uncertain=JSONObject(payload.toString()).put("localId",java.util.UUID.randomUUID().toString()).put("branch",user.branch).put("createdAt",java.time.OffsetDateTime.now().toString()).put("status","CHECK_REQUIRED")
+    drafts=drafts+uncertain;saveDrafts(drafts);clearForm()
+   }else{
+    drafts=drafts.map{if(it.optString("localId")==localId)JSONObject(it.toString()).put("status","CHECK_REQUIRED") else it};saveDrafts(drafts)
+   }
+   message=(e.message?:"The submission outcome is uncertain.")+" The draft was retained. Check the official payment-authorisation queue before trying again; do not submit it twice."
+  }finally{busy=false}}
+ }
+ fun submit(){
+  val value=amount.toDoubleOrNull()
+  if(payee.trim().isBlank()||value==null||!value.isFinite()||value<=0){message="Enter a supplier name and a valid positive amount.";return}
+  val payload=JSONObject().put("payee",payee.trim()).put("reference",reference.trim()).put("note",note.trim()).put("amount",value).put("currency",currency).put("mode",mode)
+  if(!hasValidatedNetwork(context)){
+   val saved=JSONObject(payload.toString()).put("localId",java.util.UUID.randomUUID().toString()).put("branch",user.branch).put("createdAt",java.time.OffsetDateTime.now().toString()).put("status","PENDING_LOCAL")
+   drafts=drafts+saved;saveDrafts(drafts);clearForm()
+   message="Saved securely on this device. NOT SUBMITTED — no voucher or payment has been created."
+  }else sendRequest(payload,null)
+ }
+ fun submitSaved(draft:JSONObject){
+  if(draft.optString("status")=="CHECK_REQUIRED"){message="Check the official payment-authorisation queue first. This request may already have reached the server.";return}
+  sendRequest(draft,draft.optString("localId"))
+ }
+ Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(18.dp)){
+  TextButton(onClick=onBack){Text("‹ BACK TO CASHIER WORKSPACE")}
+  Text("SUPPLIER PAYMENT REQUEST",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Assigned branch: "+user.branch,color=Color(0xFF9EABC2),fontSize=12.sp)
+  Text("Submit a request for management approval. Cashiers cannot authorise or pay their own requests.",color=Color(0xFFCFD7E5),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  OutlinedTextField(value=payee,onValueChange={payee=it},label={Text("Supplier / payee")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+  OutlinedTextField(value=reference,onValueChange={reference=it},label={Text("Purchase order / reference (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy)
+  OutlinedTextField(value=amount,onValueChange={amount=it},label={Text("Amount")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=8.dp)){listOf("USD","ZWG").forEach{FilterChip(selected=currency==it,onClick={currency=it},enabled=!busy,label={Text(it)})}}
+  Text("PAYMENT METHOD",color=Color(0xFFB8C2D4),fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp))
+  Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("CASH","BANK / SWIPE","ECOCASH").forEach{FilterChip(selected=mode==it,onClick={mode=it},enabled=!busy,label={Text(it,fontSize=10.sp)})}}
+  OutlinedTextField(value=note,onValueChange={note=it},label={Text("Reason / note (optional)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),minLines=2,enabled=!busy)
+  Text(message,color=Color(0xFFB8C2D4),fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
+  Button(onClick={submit()},enabled=!busy&&payee.isNotBlank()&&amount.toDoubleOrNull()?.let{it.isFinite()&&it>0}==true,modifier=Modifier.fillMaxWidth()){Text(if(busy)"PLEASE WAIT…" else if(!hasValidatedNetwork(context))"SAVE REQUEST OFFLINE" else "SUBMIT FOR AUTHORISATION")}
+  if(drafts.isNotEmpty()){
+   Text("SAVED REQUEST DRAFTS · "+drafts.size,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=18.dp))
+   Text("Local drafts are not official vouchers. Requests marked CHECK REQUIRED must be checked in the official queue before any retry.",color=Color(0xFFFFD180),fontSize=11.sp,modifier=Modifier.padding(vertical=6.dp))
+   drafts.forEach{draft->
+    Surface(color=Card,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=4.dp)){
+     Column(Modifier.padding(12.dp)){
+      Text(draft.optString("payee"),color=Color.White,fontWeight=FontWeight.Bold)
+      Text(draft.optString("currency")+" "+String.format(java.util.Locale.US,"%.2f",draft.optDouble("amount"))+" · "+draft.optString("mode"),color=Color(0xFFB8C2D4),fontSize=12.sp)
+      Text(draft.optString("branch")+" · "+draft.optString("createdAt")+" · "+draft.optString("status"),color=Color(0xFFFFD180),fontSize=10.sp)
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       Button(onClick={submitSaved(draft)},enabled=!busy&&hasValidatedNetwork(context)&&draft.optString("status")!="CHECK_REQUIRED",modifier=Modifier.weight(1f)){Text("SUBMIT SAVED REQUEST")}
+       TextButton(onClick={drafts=drafts.filterNot{it.optString("localId")==draft.optString("localId")};saveDrafts(drafts);message="Local draft removed. No server record was changed."},enabled=!busy){Text("DELETE")}
+      }
+     }
+    }
+   }
+  }
+ }
+}
