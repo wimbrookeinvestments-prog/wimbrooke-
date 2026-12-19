@@ -29,6 +29,59 @@ if((p==="/"||p==="/index.html")&&req.method==="GET")return new Response(HTML,{he
  if(p==="/api/auth/me"&&req.method==="GET"){const u=await sessionUser(req,env);return u?json({user:{id:u.id,username:u.username,email:u.email,fullName:u.full_name,role:u.role,title:u.title,branch:u.branch}}):json({user:null},401);}
  if(p==="/api/auth/logout"&&req.method==="POST"){const auth=req.headers.get("Authorization")||"";const raw=auth.startsWith("Bearer ")?auth.slice(7):cookies(req)[cookieName];if(raw)await env.DB.prepare("DELETE FROM sessions WHERE id_hash=?").bind(await digest(raw)).run();return json({ok:true});}
  
+
+ if(p==="/api/admin/system-backup"&&req.method==="GET"){
+  const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);if(u.role!=="admin")return json({error:"Administrator access required."},403);
+  const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
+  const backup={format:"wimbrooke-system-backup-v1",createdAt:new Date().toISOString(),tables:{}};
+  for(const row of tables.results||[]){const name=String(row.name||"");if(!/^[A-Za-z0-9_]+$/.test(name))continue;const data=await env.DB.prepare("SELECT * FROM \""+name+"\"").all();backup.tables[name]=data.results||[];}
+  return json(backup,200,{"Content-Disposition":'attachment; filename="wimbrooke-system-backup-'+new Date().toISOString().slice(0,10)+'.json"'});
+ }
+ if(p==="/api/admin/system-reset"&&req.method==="POST"){
+  const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);if(u.role!=="admin")return json({error:"Administrator access required."},403);
+  const d=await body(req);if(!d)return json({error:"Invalid request."},400);
+  if(String(d.confirmation||"")!=="RESET WIMBROOKE")return json({error:"Final confirmation phrase does not match."},400);
+  const admin=await env.DB.prepare("SELECT password_hash FROM staff WHERE id=? AND role='admin' AND active=1").bind(u.id).first();
+  if(!admin||typeof admin.password_hash!=="string"||!admin.password_hash.includes(":"))return json({error:"Administrator password could not be verified."},403);
+  const [salt,stored]=admin.password_hash.split(":");const supplied=await hash(String(d.password||""),salt);
+  if(!d.password||supplied!==stored)return json({error:"Administrator password is incorrect."},403);
+  const posRow=await env.DB.prepare("SELECT payload FROM app_records WHERE record_type='pos_state' AND record_id='main'").first();
+  const settingsRow=await env.DB.prepare("SELECT setting_value FROM app_settings WHERE setting_key='application_state'").first();
+  if(!posRow||!settingsRow)return json({error:"Required system state is missing; reset was not performed."},500);
+  let pos,legacy;try{pos=JSON.parse(posRow.payload);legacy=JSON.parse(settingsRow.setting_value);}catch{return json({error:"System state could not be read; reset was not performed."},500);}
+  const branches=Array.isArray(pos.branches)?pos.branches:[];
+  const zeroTree=value=>{if(Array.isArray(value))return value.map(zeroTree);if(value&&typeof value==="object"){const out={};for(const [k,v] of Object.entries(value))out[k]=zeroTree(v);return out;}return typeof value==="number"?0:value;};
+  const emptyByBranch=value=>{const out={};for(const b of branches)out[b]=[];return out;};
+  for(const key of ["items","cart","customers","suppliers","sales","assets","orders","vouchers","journal","employees"])pos[key]=[];
+  for(const key of ["branchCustomers","branchJournal","branchOrders","branchVouchers","branchEmployees","branchStock"])pos[key]=emptyByBranch(pos[key]);
+  for(const key of ["wallets","branchWallets","walletsByCurrency","branchWalletsByCurrency"])if(pos[key]&&typeof pos[key]==="object")pos[key]=zeroTree(pos[key]);
+  pos.lastReceipt=null;pos.selectedCustomerId="";pos.selectedDocType=pos.selectedDocType||"INVOICE";pos.catalogFilter="ALL";pos.searchQuery="";pos.salesPeriod="DAY";pos.activeTab="pos";pos.cart=[];
+  const adminStaff=(Array.isArray(legacy.staff)?legacy.staff:[]).filter(x=>x&&String(x.role).toLowerCase()==="admin");
+  const walkIn=(Array.isArray(legacy.customers)?legacy.customers:[]).filter(x=>x&&String(x.id)==="C-0").slice(0,1);
+  legacy.staff=adminStaff;legacy.products=[];legacy.customers=walkIn;legacy.suppliers=[];legacy.grns=[];legacy.deliveryNotes=[];legacy.auditLog=[];legacy.quotes=[];legacy.expenses=[];legacy.returns=[];legacy.sales=[];legacy.shift={isOpen:false,openedAt:null,openedBy:null,openingFloat:0,cashDrops:0};legacy.session=null;
+  const now=new Date().toISOString(),auditId=crypto.randomUUID();
+  const statements=[
+   env.DB.prepare("UPDATE app_records SET payload=?,updated_at=CURRENT_TIMESTAMP WHERE record_type='pos_state' AND record_id='main'").bind(JSON.stringify(pos)),
+   env.DB.prepare("UPDATE app_settings SET setting_value=?,updated_at=CURRENT_TIMESTAMP WHERE setting_key='application_state'").bind(JSON.stringify(legacy)),
+   env.DB.prepare("DELETE FROM accounting_journal_lines"),
+   env.DB.prepare("DELETE FROM accounting_journals"),
+   env.DB.prepare("DELETE FROM accounting_final_reports"),
+   env.DB.prepare("DELETE FROM business_documents"),
+   env.DB.prepare("DELETE FROM branch_transfers"),
+   env.DB.prepare("DELETE FROM branch_transfer_archives"),
+   env.DB.prepare("DELETE FROM stock_movements"),
+   env.DB.prepare("DELETE FROM stock_requests"),
+   env.DB.prepare("DELETE FROM app_records WHERE record_type='cashier_sale_idempotency'"),
+   env.DB.prepare("DELETE FROM device_tokens WHERE user_id IN (SELECT id FROM staff WHERE role<>'admin')"),
+   env.DB.prepare("DELETE FROM staff WHERE role<>'admin'"),
+   env.DB.prepare("DELETE FROM login_attempts"),
+   env.DB.prepare("DELETE FROM notification_reads"),
+   env.DB.prepare("DELETE FROM audit_logs"),
+   env.DB.prepare("INSERT INTO audit_logs(id,staff_id,username,action,record_type,record_id,details,created_at) VALUES(?,?,?,'SYSTEM_DATA_RESET','system','all','Operational data reset by Administrator; protected settings, chart of accounts and document/receipt counters retained.',?)").bind(auditId,u.id,u.username,now)
+  ];
+  try{await env.DB.batch(statements);}catch(error){console.error("Wimbrooke system reset failed",error?.message||error);return json({error:"Reset failed and the database transaction was rolled back. No success was reported."},500);}
+  return json({ok:true,message:"System data reset completed. Administrator accounts, system configuration and numbering sequences were preserved."});
+ }
  if(p==="/api/admin/staff"&&req.method==="GET"){const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);if(u.role!=="admin")return json({error:"Administrator access required."},403);const r=await env.DB.prepare("SELECT id,username,email,full_name,role,title,active,branch,created_at,updated_at FROM staff ORDER BY created_at ASC").all();return json({staff:r.results||[]});}
  if(p==="/api/admin/staff"&&req.method==="POST"){const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);if(u.role!=="admin")return json({error:"Administrator access required."},403);const d=await body(req);if(!d)return json({error:"Invalid request."},400);const username=String(d.username||"").trim().toLowerCase(),fullName=String(d.fullName||"").trim(),password=String(d.password||""),role=String(d.role||"worker"),branch=String(d.branch||"").trim(),email=String(d.email||"").trim().toLowerCase();if(!/^[a-z0-9._-]{3,32}$/.test(username)||fullName.length<2||fullName.length>100||!password||password.length>4096||!branch||branch.length>100||!["worker","manager","accountant","admin"].includes(role))return json({error:"Enter a valid username, full name, password, role and branch."},400);const salt=token(16),ph=salt+":"+await hash(password,salt),id=crypto.randomUUID(),title=role==="worker"?"Cashier":role==="admin"?"Administrator":role==="accountant"?"Accountant":"Manager";try{await env.DB.prepare("INSERT INTO staff(id,username,email,full_name,role,title,password_hash,active,branch) VALUES(?,?,?,?,?,?,?,1,?)").bind(id,username,email,fullName,role,title,ph,branch).run()}catch{return json({error:"Could not create account. Username/email may already be in use."},409)}await audit(env,u,"staff.created",JSON.stringify({staffId:id,username,role,branch}));return json({ok:true,staff:{id,username,email,full_name:fullName,role,title,active:1,branch}},201);}
  if(p.startsWith("/api/admin/staff/")&&req.method==="DELETE"){const u=await sessionUser(req,env);if(!u)return json({error:"Authentication required."},401);if(u.role!=="admin")return json({error:"Administrator access required."},403);const id=decodeURIComponent(p.slice(17));if(!id||id.includes("/")||id===String(u.id))return json({error:"You cannot delete your own signed-in administrator account."},400);const cur=await env.DB.prepare("SELECT id,role,active,username FROM staff WHERE id=?").bind(id).first();if(!cur)return json({error:"Staff account not found."},404);if(cur.role==="admin"&&Number(cur.active)===1){const n=await env.DB.prepare("SELECT COUNT(*) count FROM staff WHERE role='admin' AND active=1").first();if(Number(n?.count||0)<=1)return json({error:"The last active administrator cannot be deleted."},409);}await env.DB.prepare("DELETE FROM sessions WHERE staff_id=?").bind(id).run();await env.DB.prepare("DELETE FROM staff WHERE id=?").bind(id).run();await audit(env,u,"staff.deleted",JSON.stringify({staffId:id,username:cur.username,role:cur.role,historyRetained:true}));return json({ok:true,deleted:true,historyRetained:true});}
