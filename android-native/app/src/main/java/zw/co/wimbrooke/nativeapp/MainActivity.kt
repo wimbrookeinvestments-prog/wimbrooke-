@@ -28,6 +28,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -931,6 +933,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var selectedCategory by remember { mutableStateOf("ALL") }
  var displayedItemLimit by remember { mutableStateOf(4) }
+ var showAllProducts by remember { mutableStateOf(false) }
  var query by remember { mutableStateOf("") }
  var cart by remember { mutableStateOf(listOf<Pair<CatalogueItem,Double>>()) }
  var cartExpanded by remember { mutableStateOf(false) }
@@ -1075,7 +1078,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
      }
     }
    }
-   if(visible.size>4) OutlinedButton(onClick={displayedItemLimit=if(displayedItemLimit>=visible.size)4 else visible.size},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text(if(displayedItemLimit>=visible.size)"SHOW FEWER PRODUCTS  ↑" else "SHOW ALL "+visible.size+" PRODUCTS  ↓",fontWeight=FontWeight.Bold,fontSize=12.sp)}
+   if(visible.size>4) OutlinedButton(onClick={showAllProducts=true},modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent,containerColor=Color(0xFFEAF1FF))){Text("BROWSE ALL "+visible.size+" PRODUCTS  →",fontWeight=FontWeight.Bold,fontSize=12.sp)}
   }
   }
   Spacer(Modifier.height(18.dp))
@@ -1288,7 +1291,47 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
      }
     }
    }
+  } if(showAllProducts) Dialog(onDismissRequest={showAllProducts=false},properties=DialogProperties(usePlatformDefaultWidth=false)) {
+  Surface(modifier=Modifier.fillMaxSize().padding(10.dp),color=LightPage,shape=RoundedCornerShape(18.dp)) {
+   Column(Modifier.fillMaxSize().padding(14.dp)) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+     Column(Modifier.weight(1f)) {
+      Text("ALL PRODUCTS & SERVICES",color=TextPrimary,fontSize=17.sp,fontWeight=FontWeight.Bold)
+      Text("Search or choose a category to narrow the products shown.",color=TextSecondary,fontSize=11.sp)
+     }
+     TextButton(onClick={showAllProducts=false}) { Text("CLOSE",color=Accent,fontWeight=FontWeight.Bold) }
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(12.dp),label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+     catalogueCategories.forEach { category -> FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category},label={Text(if(category=="ALL")"All items" else category)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Accent,selectedLabelColor=Color.White,containerColor=Color(0xFFE5ECF6),labelColor=TextPrimary)) }
+    }
+    Text(visible.size.toString()+" matching items",color=TextSecondary,fontSize=11.sp,modifier=Modifier.padding(vertical=8.dp))
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+     if(visible.isEmpty()) Text("No active items match this search or category.",color=TextSecondary,modifier=Modifier.padding(16.dp))
+     visible.forEach { item ->
+      Surface(color=LightCard,shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth(),onClick={
+       if(user.role=="worker") cart=if(cart.any{it.first.id==item.id}) cart.map{if(it.first.id==item.id) it.first to (it.second+1.0) else it} else cart+(item to 1.0)
+      }) {
+       Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(38.dp).background(Color(0xFFE5EEFF),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){Text(item.name.trim().take(1).uppercase().ifBlank{"W"},color=Accent,fontSize=15.sp,fontWeight=FontWeight.Bold)}
+        Column(Modifier.weight(1f)) {
+         Text(item.name,color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Bold)
+         Text(item.type+" · "+item.uom+(if(item.type=="STOCK")" · Stock "+String.format(java.util.Locale.US,"%.0f",item.stock) else ""),color=TextSecondary,fontSize=10.sp)
+        }
+        Column(horizontalAlignment=Alignment.End) {
+         Text(String.format(java.util.Locale.US,"%.2f",item.price),color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Bold)
+         Text(if(user.role=="worker")"ADD +" else "VIEW",color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold)
+        }
+       }
+      }
+     }
+    }
+   }
   }
+ }
+
  }
 }
 @Composable
