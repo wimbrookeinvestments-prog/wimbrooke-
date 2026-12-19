@@ -324,6 +324,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   user!=null && token!=null && posSnapshot!=null && activeModule=="Saved Offline Sales" && user!!.role=="worker" -> NativeSavedOfflineSalesScreen(user!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role=="admin" -> NativeDocumentsScreen(user!!.copy(branch=posSnapshot!!.branch),token!!,{activeModule="Administrator Dashboard"})
+  user!=null && token!=null && activeModule=="Cashier Sales Report" && user!!.role=="admin" -> NativeCashierSalesReportScreen(token!!,{activeModule="Administrator Dashboard"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Payment Verification" && user!!.role in listOf("admin","manager") -> NativePaymentVerificationScreen(user!!,token!!,{ scope.launch { val destination=if(user!!.role=="admin")"Administrator Dashboard" else null;try{posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)}}catch(_:Exception){};activeModule=destination } })
   user!=null && token!=null && posSnapshot!=null && activeModule=="Notifications" -> NativeNotificationsScreen(user!!,token!!,{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Accountant Dashboard" && user!!.role=="accountant" -> NativeAccountantDashboardScreen(user!!,{activeModule="Branch Transfers"},{activeModule="Reports & Analytics"})
@@ -876,6 +877,193 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
  val paperMm=receiptPaperWidthMm(settings)
  val media=if(paperMm==210)android.print.PrintAttributes.MediaSize.ISO_A4 else android.print.PrintAttributes.MediaSize("WIMBROOKE_"+paperMm,"Wimbrooke "+paperMm+"mm",((paperMm/25.4f)*1000).toInt(),((220f/25.4f)*1000).toInt())
  manager.print("Wimbrooke Receipt "+receipt.id,adapter,android.print.PrintAttributes.Builder().setMediaSize(media).setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR).build())
+}
+
+private data class AdminCashierOption(val id:String,val name:String,val username:String,val branch:String)
+private data class AdminCashierSale(val id:String,val date:String,val currency:String,val total:Double,val paymentMethods:String,val status:String)
+
+private suspend fun loadAdminCashiers(token:String):List<AdminCashierOption> = withContext(Dispatchers.IO) {
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/staff").header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val arr=JSONObject(raw).optJSONArray("staff")?:org.json.JSONArray()
+  (0 until arr.length()).mapNotNull { i ->
+   val o=arr.optJSONObject(i)?:return@mapNotNull null
+   if(o.optString("role")!="worker")return@mapNotNull null
+   AdminCashierOption(o.optString("id"),o.optString("full_name",o.optString("username")),o.optString("username"),o.optString("branch"))
+  }.sortedBy { it.name.lowercase() }
+ }
+}
+
+private suspend fun loadAdminCashierSales(token:String,cashierId:String,from:String,to:String):List<AdminCashierSale> = withContext(Dispatchers.IO) {
+ val encoded=java.net.URLEncoder.encode(cashierId,"UTF-8")
+ val req=Request.Builder().url(BuildConfig.API_BASE_URL+"api/admin/cashier-sales?cashierId="+encoded+"&from="+from+"&to="+to).header("Authorization","Bearer "+token).get().build()
+ request(req) { raw ->
+  val arr=JSONObject(raw).optJSONArray("sales")?:org.json.JSONArray()
+  (0 until arr.length()).mapNotNull { i ->
+   val o=arr.optJSONObject(i)?:return@mapNotNull null
+   val payments=o.optJSONArray("payments")?:org.json.JSONArray()
+   val methods=(0 until payments.length()).mapNotNull { p -> payments.optJSONObject(p)?.optString("mode")?.takeIf { it.isNotBlank() } }.distinct().joinToString(" + ")
+   AdminCashierSale(o.optString("id"),o.optString("date"),o.optString("currency","USD"),o.optDouble("total"),methods,o.optString("status","PAID"))
+  }
+ }
+}
+
+private fun buildAdminCashierSalesPdf(cashier:AdminCashierOption,from:String,to:String,sales:List<AdminCashierSale>):ByteArray {
+ val doc=PdfDocument()
+ val output=ByteArrayOutputStream()
+ val width=595
+ val height=842
+ val pageSize=24
+ val pages=maxOf(1,(sales.size+pageSize-1)/pageSize)
+ val totals=sales.groupBy { it.currency.ifBlank{"USD"} }.mapValues { entry -> entry.value.sumOf { it.total } }
+ val ink=android.graphics.Color.rgb(24,39,62)
+ val muted=android.graphics.Color.rgb(85,101,124)
+ val line=android.graphics.Color.rgb(218,226,237)
+ fun money(value:Double)=String.format(java.util.Locale.US,"%,.2f",value)
+ try {
+  for(pageIndex in 0 until pages) {
+   val page=doc.startPage(PdfDocument.PageInfo.Builder(width,height,pageIndex+1).create())
+   val canvas=page.canvas
+   val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+   fun draw(value:String,x:Float,y:Float,size:Float,bold:Boolean=false,color:Int=ink) {
+    paint.color=color;paint.textSize=size;paint.typeface=if(bold)android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD) else android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.NORMAL);paint.textAlign=Paint.Align.LEFT
+    canvas.drawText(value,x,y,paint)
+   }
+   fun rule(y:Float){paint.color=line;paint.strokeWidth=1f;canvas.drawLine(34f,y,561f,y,paint)}
+   var y=46f
+   draw("WIMBROOKE INVESTMENTS",34f,y,17f,true);y+=25f
+   draw("CASHIER SALES REPORT",34f,y,13f,true);y+=19f
+   draw("Cashier: "+cashier.name+" ("+cashier.username+")",34f,y,10f,true);y+=15f
+   draw("Branch: "+cashier.branch+"     Period: "+from+" to "+to,34f,y,9f,false,muted);y+=18f
+   if(pageIndex==0) {
+    rule(y);y+=17f
+    draw("OVERALL SUMMARY",34f,y,10f,true);y+=16f
+    draw("Sales count: "+sales.size,34f,y,9f,false)
+    var x=180f
+    listOf("USD","ZiG").forEach { c -> if(totals.containsKey(c)){draw(c+": "+money(totals[c]?:0.0),x,y,9f,true);x+=150f} }
+    y+=20f
+   } else { y+=8f }
+   rule(y);y+=17f
+   draw("DATE / TIME",34f,y,8f,true)
+   draw("RECEIPT NO.",155f,y,8f,true)
+   draw("PAYMENT METHOD",290f,y,8f,true)
+   draw("TOTAL",490f,y,8f,true)
+   y+=9f;rule(y);y+=16f
+   val start=pageIndex*pageSize
+   val end=minOf(sales.size,start+pageSize)
+   if(start==end) draw("No sales found for this cashier and date range.",34f,y,10f,false,muted)
+   for(index in start until end) {
+    val sale=sales[index]
+    val date=sale.date.replace("T"," ").take(16)
+    val receipt=if(sale.id.length>20)sale.id.take(20) else sale.id
+    val method=if(sale.paymentMethods.length>26)sale.paymentMethods.take(23)+"..." else sale.paymentMethods.ifBlank{"Not recorded"}
+    draw(date,34f,y,8f)
+    draw(receipt,155f,y,8f)
+    draw(method,290f,y,8f)
+    val totalText=(sale.currency.ifBlank{"USD"})+" "+money(sale.total)
+    paint.textSize=8f;paint.typeface=android.graphics.Typeface.DEFAULT_BOLD
+    val totalWidth=paint.measureText(totalText)
+    draw(totalText,561f-totalWidth,y,8f,true)
+    y+=18f
+    draw("Status: "+sale.status,155f,y-3f,7f,false,muted)
+    rule(y+4f);y+=12f
+   }
+   draw("Generated by Wimbrooke Native App",34f,817f,7f,false,muted)
+   draw("Page "+(pageIndex+1)+" of "+pages,500f,817f,7f,false,muted)
+   doc.finishPage(page)
+  }
+  doc.writeTo(output)
+  return output.toByteArray()
+ } finally { doc.close() }
+}
+
+@Composable
+private fun NativeCashierSalesReportScreen(token:String,onBack:()->Unit) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var cashiers by remember { mutableStateOf(emptyList<AdminCashierOption>()) }
+ var selectedCashierId by remember { mutableStateOf("") }
+ var cashierMenu by remember { mutableStateOf(false) }
+ var preset by remember { mutableStateOf("LAST_3") }
+ var from by remember { mutableStateOf(java.time.LocalDate.now().minusDays(2).toString()) }
+ var to by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
+ var sales by remember { mutableStateOf(emptyList<AdminCashierSale>()) }
+ var busy by remember { mutableStateOf(false) }
+ var message by remember { mutableStateOf<String?>(null) }
+ var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
+ val pdfLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri:Uri? ->
+  val bytes=pendingPdf;pendingPdf=null
+  if(uri!=null&&bytes!=null) scope.launch {
+   try { withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:throw IOException("Could not open the selected file location.")};message="Cashier sales PDF saved." }
+   catch(e:Exception){message=e.message?:"Cashier sales PDF could not be saved."}
+  }
+ }
+ LaunchedEffect(token) {
+  try { cashiers=loadAdminCashiers(token);if(selectedCashierId.isBlank())selectedCashierId=cashiers.firstOrNull()?.id.orEmpty();if(cashiers.isEmpty())message="No cashier accounts were found." }
+  catch(e:Exception){message=e.message?:"Could not load cashier accounts."}
+ }
+ val selected=cashiers.firstOrNull{it.id==selectedCashierId}
+ fun setPreset(value:String) {
+  preset=value
+  val today=java.time.LocalDate.now()
+  if(value=="LAST_3"){from=today.minusDays(2).toString();to=today.toString()}
+  if(value=="LAST_7"){from=today.minusDays(6).toString();to=today.toString()}
+ }
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().padding(horizontal=PageGutter)) {
+  NativeBackButton("Administrator Dashboard",onBack)
+  Text("CASHIER SALES REPORT",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp))
+  Text("Choose one cashier and a date range. The PDF lists each receipt, payment method and total.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=4.dp,bottom=12.dp))
+  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+   Text("CASHIER",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Box {
+    OutlinedButton(onClick={cashierMenu=true},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)) { Text(selected?.let{it.name+" · "+it.branch}?:if(cashiers.isEmpty())"Loading cashiers…" else "Choose cashier",maxLines=1,overflow=TextOverflow.Ellipsis) }
+    DropdownMenu(expanded=cashierMenu,onDismissRequest={cashierMenu=false},modifier=Modifier.heightIn(max=300.dp)) {
+     cashiers.forEach { cashier -> DropdownMenuItem(text={Column{Text(cashier.name,fontWeight=FontWeight.SemiBold);Text(cashier.branch,color=TextSecondary,fontSize=10.sp)}},onClick={selectedCashierId=cashier.id;cashierMenu=false;sales=emptyList()}) }
+    }
+   }
+   Text("DATE RANGE",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+    FilterChip(selected=preset=="LAST_3",onClick={setPreset("LAST_3")},label={Text("Last 3 days")})
+    FilterChip(selected=preset=="LAST_7",onClick={setPreset("LAST_7")},label={Text("Last 7 days")})
+    FilterChip(selected=preset=="CUSTOM",onClick={preset="CUSTOM"},label={Text("Custom")})
+   }
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    OutlinedTextField(from,{from=it;preset="CUSTOM"},Modifier.weight(1f),singleLine=true,label={Text("From (YYYY-MM-DD)")})
+    OutlinedTextField(to,{to=it;preset="CUSTOM"},Modifier.weight(1f),singleLine=true,label={Text("To (YYYY-MM-DD)")})
+   }
+   Button(onClick={
+    val valid=runCatching{java.time.LocalDate.parse(from);java.time.LocalDate.parse(to);from<=to}.getOrDefault(false)
+    if(!valid)message="Enter valid dates in YYYY-MM-DD format, with From not after To."
+    else if(selected==null)message="Choose a cashier first."
+    else scope.launch {
+     busy=true;message=null
+     try {
+      val loaded=loadAdminCashierSales(token,selected.id,from,to)
+      sales=loaded
+      val bytes=buildAdminCashierSalesPdf(selected,from,to,loaded)
+      pendingPdf=bytes
+      val safeName=selected.username.replace(Regex("[^A-Za-z0-9_-]"),"_")
+      pdfLauncher.launch("Cashier_Sales_"+safeName+"_"+from+"_to_"+to+".pdf")
+      message="Report generated: "+loaded.size+" sales."
+     } catch(e:Exception){message=e.message?:"Could not generate the cashier sales report."}
+     finally{busy=false}
+    }
+   },enabled=!busy&&selected!=null,modifier=Modifier.fillMaxWidth()) { if(busy)CircularProgressIndicator(Modifier.size(18.dp),color=Color.White,strokeWidth=2.dp) else Text("GENERATE & DOWNLOAD PDF",fontWeight=FontWeight.Bold) }
+   message?.let{Text(it,color=if(it.contains("could not",true)||it.contains("valid",true))Color(0xFFB42318)else Accent,fontSize=11.sp)}
+   if(sales.isNotEmpty()) {
+    Text("REPORT PREVIEW · "+sales.size+" SALES",color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+    sales.forEach { sale ->
+     Surface(color=LightCard,shape=RoundedCornerShape(12.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+       Text(sale.id,color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+       Text(sale.date.replace("T"," ").take(16)+" · "+sale.paymentMethods.ifBlank{"Payment not recorded"},color=TextSecondary,fontSize=10.sp)
+       Text((sale.currency.ifBlank{"USD"})+" "+String.format(java.util.Locale.US,"%,.2f",sale.total),color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Bold)
+      }
+     }
+    }
+   } else if(message?.contains("0 sales")==true) Text("No sales in this date range.",color=TextSecondary,fontSize=12.sp)
+  }
+ }
 }
 
 @Composable
@@ -5500,6 +5688,7 @@ private fun workspaceGlyph(module:String):String = when(module) {
  "Quotations & Invoices","Document Settings" -> "▧"
  "Accounting & Finance","Reports","Reports & Analytics" -> "∑"
  "Payment Verification" -> "✓"
+ "Cashier Sales Report" -> "▤"
  "Orders & Vouchers" -> "▣"
  "Payroll" -> "▤"
  "Staff & Activity" -> "♙"
@@ -5517,7 +5706,7 @@ private fun workspaceGlyph(module:String):String = when(module) {
 private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(String)->Unit,onBack:()->Unit,onSignOut:()->Unit) {
  val role=when(user.role){"admin"->"Administrator";"manager"->"Manager";"accountant"->"Accountant";"worker"->"Cashier";else->"Staff"}
  val modules=when(user.role) {
-  "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Receipt & Printer Settings","Notifications")
+  "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Cashier Sales Report","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Receipt & Printer Settings","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
   "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Saved Offline Sales","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
@@ -5599,6 +5788,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
           "Quotations & Invoices"->"Quotes and customer billing"
           "Accounting & Finance","Accountant Dashboard"->"Financial records and reports"
           "Payment Verification"->"Review payment submissions"
+          "Cashier Sales Report"->"Individual cashier sales and PDF exports"
           "Document Settings","Receipt & Printer Settings"->"Receipts and document setup"
           "Orders & Vouchers"->"Purchases and vouchers"
           "Payroll"->"Staff payroll records"
