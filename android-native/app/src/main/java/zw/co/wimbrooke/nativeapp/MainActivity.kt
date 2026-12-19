@@ -903,7 +903,7 @@ private suspend fun loadAdminCashierSales(token:String,cashierId:String,from:Str
    val o=arr.optJSONObject(i)?:return@mapNotNull null
    val payments=o.optJSONArray("payments")?:org.json.JSONArray()
    val methods=(0 until payments.length()).mapNotNull { p -> payments.optJSONObject(p)?.optString("mode")?.takeIf { it.isNotBlank() } }.distinct().joinToString(" + ")
-   AdminCashierSale(o.optString("id"),o.optString("date"),o.optString("currency","USD"),o.optDouble("total"),methods,o.optString("status","PAID"))
+   AdminCashierSale(o.optString("id"),o.optString("reportDate",o.optString("date")).take(10),o.optString("currency","USD"),o.optDouble("total"),methods,o.optString("status","PAID"))
   }
  }
 }
@@ -944,7 +944,7 @@ private fun buildAdminCashierSalesPdf(cashier:AdminCashierOption,from:String,to:
     y+=20f
    } else { y+=8f }
    rule(y);y+=17f
-   draw("DATE / TIME",34f,y,8f,true)
+   draw("DATE",34f,y,8f,true)
    draw("RECEIPT NO.",155f,y,8f,true)
    draw("PAYMENT METHOD",290f,y,8f,true)
    draw("TOTAL",490f,y,8f,true)
@@ -954,7 +954,7 @@ private fun buildAdminCashierSalesPdf(cashier:AdminCashierOption,from:String,to:
    if(start==end) draw("No sales found for this cashier and date range.",34f,y,10f,false,muted)
    for(index in start until end) {
     val sale=sales[index]
-    val date=sale.date.replace("T"," ").take(16)
+    val date=sale.date.take(10)
     val receipt=if(sale.id.length>20)sale.id.take(20) else sale.id
     val method=if(sale.paymentMethods.length>26)sale.paymentMethods.take(23)+"..." else sale.paymentMethods.ifBlank{"Not recorded"}
     draw(date,34f,y,8f)
@@ -1056,7 +1056,7 @@ private fun NativeCashierSalesReportScreen(token:String,onBack:()->Unit) {
      Surface(color=LightCard,shape=RoundedCornerShape(12.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth()) {
       Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
        Text(sale.id,color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
-       Text(sale.date.replace("T"," ").take(16)+" · "+sale.paymentMethods.ifBlank{"Payment not recorded"},color=TextSecondary,fontSize=10.sp)
+       Text(sale.date.take(10)+" · "+sale.paymentMethods.ifBlank{"Payment not recorded"},color=TextSecondary,fontSize=10.sp)
        Text((sale.currency.ifBlank{"USD"})+" "+String.format(java.util.Locale.US,"%,.2f",sale.total),color=TextPrimary,fontSize=13.sp,fontWeight=FontWeight.Bold)
       }
      }
