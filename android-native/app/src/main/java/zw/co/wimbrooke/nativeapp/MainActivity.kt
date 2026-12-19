@@ -319,6 +319,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   }) }
   user!=null && token!=null && posSnapshot!=null && activeModule=="Supplier Payment Request" && user!!.role=="worker" -> NativeSupplierPaymentRequestScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="My Sales & History" && user!!.role=="worker" -> NativeCashierSalesHistoryScreen(user!!,token!!,{activeModule=null},{activeModule="POS & Catalogue"})
+  user!=null && token!=null && posSnapshot!=null && activeModule=="Saved Offline Sales" && user!!.role=="worker" -> NativeSavedOfflineSalesScreen(user!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role in listOf("worker","manager") -> NativeDocumentsScreen(user!!,token!!,{activeModule=null})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Quotations & Invoices" && user!!.role=="admin" -> NativeDocumentsScreen(user!!.copy(branch=posSnapshot!!.branch),token!!,{activeModule="Administrator Dashboard"})
   user!=null && token!=null && posSnapshot!=null && activeModule=="Payment Verification" && user!!.role in listOf("admin","manager") -> NativePaymentVerificationScreen(user!!,token!!,{ scope.launch { val destination=if(user!!.role=="admin")"Administrator Dashboard" else null;try{posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)}}catch(_:Exception){};activeModule=destination } })
@@ -876,12 +877,57 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
 }
 
 @Composable
+private fun NativeSavedOfflineSalesScreen(user:StaffUser,onBack:()->Unit) {
+ val context=LocalContext.current
+ var pending by remember { mutableStateOf(readPendingCashierSale(context,user)) }
+ var queue by remember { mutableStateOf(readOfflineCashierQueue(context,user)) }
+ var rejected by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
+ var notice by remember { mutableStateOf<String?>(null) }
+ fun refreshSaved() { pending=readPendingCashierSale(context,user);queue=readOfflineCashierQueue(context,user);rejected=readOfflineCashierRejections(context,user) }
+ LaunchedEffect(user.id,user.branch) { while(true) { refreshSaved();kotlinx.coroutines.delay(5000) } }
+ Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding().padding(horizontal=PageGutter)) {
+  NativeBackButton("Workspace",onBack)
+  Text("SAVED OFFLINE SALES",color=TextPrimary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("These sales remain on this device until the server confirms them. Provisional records are not official receipts.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=4.dp,bottom=12.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedButton(onClick={refreshSaved();notice="Saved sales refreshed."},modifier=Modifier.weight(1f)){Text("REFRESH")}
+   Button(onClick={refreshSaved; if(pending.isNullOrBlank()&&queue.isEmpty())notice="No saved sales are waiting to sync." else if(!hasValidatedNetwork(context))notice="No verified internet connection. Your saved sales are safe on this device." else {enqueueOfflineCashierSync(context,user);notice="Sync queued. The app will retry safely."}},modifier=Modifier.weight(1f)){Text("SYNC SAVED SALES")}
+  }
+  notice?.let{Text(it,color=Accent,fontSize=11.sp,modifier=Modifier.padding(vertical=8.dp))}
+  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=8.dp,bottom=16.dp)) {
+   val rate=readCachedPosSnapshot(context,user.branch)?.exchangeRate?:1.0
+   val payloads=(if(!pending.isNullOrBlank())listOf(pending!!)else emptyList())+queue
+   if(payloads.isEmpty()&&rejected.isEmpty()) Surface(color=LightCard,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Text("No offline sales are currently saved on this device.",color=TextSecondary,fontSize=13.sp,modifier=Modifier.padding(16.dp))}
+   payloads.forEach{payload->
+    val receipt=runCatching{offlineReceiptFromPayload(payload,user,user.branch,rate)}.getOrNull()
+    val requestId=runCatching{JSONObject(payload).optString("clientRequestId")}.getOrDefault("")
+    val reason=rejected[requestId]
+    Surface(color=LightCard,shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,Color(0xFFE2E8F0)),modifier=Modifier.fillMaxWidth().padding(bottom=9.dp)){
+     Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+      Text(receipt?.id?:"Saved sale",color=TextPrimary,fontSize=14.sp,fontWeight=FontWeight.Bold)
+      Text(receipt?.customer?:"Customer details unavailable",color=TextSecondary,fontSize=12.sp)
+      Text((receipt?.date?:"Date unavailable")+" · "+(receipt?.branch?:user.branch),color=TextSecondary,fontSize=11.sp)
+      Text("Payment: "+(receipt?.payments?.joinToString(" + "){it.mode+" "+String.format(java.util.Locale.US,"%.2f",it.amount)}?:"Pending details"),color=TextSecondary,fontSize=11.sp)
+      Text("Total: "+(receipt?.currency?:"USD")+" "+String.format(java.util.Locale.US,"%.2f",receipt?.total?:0.0),color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=13.sp)
+      Text(if(reason!=null)"NEEDS REVIEW · "+reason else "AWAITING SERVER CONFIRMATION",color=if(reason!=null)Color(0xFFB42318)else Color(0xFF80520E),fontSize=10.sp,fontWeight=FontWeight.Bold)
+     }
+    }
+   }
+   rejected.filterKeys{id->payloads.none{p->runCatching{JSONObject(p).optString("clientRequestId")==id}.getOrDefault(false)}}.forEach{(id,reason)->
+    Surface(color=Color(0xFFFDE8E7),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)){Column(Modifier.padding(12.dp)){Text(id,color=TextPrimary,fontWeight=FontWeight.Bold,fontSize=12.sp);Text(reason,color=Color(0xFFB42318),fontSize=11.sp)}}
+   }
+  }
+ }
+}
+
+@Composable
 private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,showHeader:Boolean,onSaleAccepted:()->Unit,onWorkspace:()->Unit,onNotifications:()->Unit,onSignOut:()->Unit) {
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
  var pendingSaleJson by remember { mutableStateOf(readPendingCashierSale(context,user)) }
  var offlineQueue by remember { mutableStateOf(readOfflineCashierQueue(context,user)) }
  var rejectedOfflineSales by remember { mutableStateOf(readOfflineCashierRejections(context,user)) }
+ var offlineToast by remember { mutableStateOf<String?>(null) }
  var onlineAvailable by remember { mutableStateOf(hasValidatedNetwork(context)) }
  var selectedCategory by remember { mutableStateOf("ALL") }
  var displayedItemLimit by remember { mutableStateOf(4) }
@@ -924,6 +970,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
    } catch(e:Exception) { statusMessage=e.message ?: "Auto-print could not send this receipt." }
   }
  }
+ LaunchedEffect(offlineToast) { if(offlineToast!=null) { kotlinx.coroutines.delay(3500);offlineToast=null } }
  LaunchedEffect(user.id,user.branch,token) {
   while(true) {
    onlineAvailable=hasValidatedNetwork(context)
@@ -944,6 +991,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
+  if(!offlineToast.isNullOrBlank()) Surface(color=Color(0xFF173D2B),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter,vertical=5.dp)) { Text(offlineToast.orEmpty(),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(horizontal=13.dp,vertical=10.dp)) }
   if(!checkout && showHeader) {
    Row(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter, vertical=3.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
     FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
@@ -972,52 +1020,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
     }
    }
   }
-  if(user.role=="worker" && offlineQueue.isNotEmpty()) {
-   Surface(color=Color(0xFFFFF4D6),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
-    Column(Modifier.padding(12.dp)) {
-     Text("OFFLINE SALES AWAITING SYNC: "+offlineQueue.size,color=Color(0xFF80520E),fontWeight=FontWeight.Bold)
-     Text("These are provisional local records. They are not yet official server receipts.",color=Color(0xFF80520E),fontSize=12.sp)
-    }
-   }
-  }
-  if(user.role=="worker" && rejectedOfflineSales.isNotEmpty()) {
-   Surface(color=Color(0xFFFDE8E7),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)) {
-    Column(Modifier.padding(12.dp)) {
-     Text("OFFLINE SALES NEED REVIEW",color=Color(0xFFB42318),fontWeight=FontWeight.Bold)
-     Text("The server rejected these saved sales. They remain on this device and will not be sent again automatically.",color=Color(0xFFB42318),fontSize=12.sp)
-     rejectedOfflineSales.forEach { (id,reason) ->
-      Divider(color=Color(0xFFE7B8B5),modifier=Modifier.padding(vertical=6.dp))
-      Text(id,color=TextPrimary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
-      Text(reason,color=Color(0xFFB42318),fontSize=11.sp)
-     }
-    }
-   }
-  }
-  if(user.role=="worker" && (pendingSaleJson!=null || offlineQueue.isNotEmpty())) {
-   Surface(color=Color(0xFFFFF4D6),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().padding(vertical=8.dp)) {
-    Column(Modifier.padding(12.dp)) {
-     Text("SAVED SALES — AWAITING SERVER CONFIRMATION",color=Color(0xFF80520E),fontWeight=FontWeight.Bold)
-     Text((offlineQueue.size+(if(pendingSaleJson!=null)1 else 0)).toString()+" saved sale request(s). These are not marked paid until the server confirms them.",color=Color(0xFF80520E),fontSize=12.sp)
-     Button(onClick={
-      val latestPending=readPendingCashierSale(context,user)
-      val latestQueue=readOfflineCashierQueue(context,user)
-      pendingSaleJson=latestPending
-      offlineQueue=latestQueue
-      if(latestPending.isNullOrBlank()&&latestQueue.isEmpty()) {
-       statusMessage="No saved sales are waiting to sync."
-      } else if(!hasValidatedNetwork(context)) {
-       statusMessage="No verified internet connection. Your saved sales are safe on this device; reconnect and tap SYNC SAVED SALES."
-      } else {
-       statusMessage="Sync started. Checking saved sale requests with the server…"
-       enqueueOfflineCashierSync(context,user)
-      }
-     },enabled=!submitting,modifier=Modifier.fillMaxWidth()) {
-      Text(if(submitting)"PLEASE WAIT…" else "SYNC / RESUME SAVED SALES")
-     }
-     statusMessage?.let { Text(it,color=Color(0xFFFFDDAA),fontSize=12.sp,modifier=Modifier.padding(top=6.dp)) }
-    }
-   }
-  }
+  // Saved offline sales are displayed on their own menu screen, not in the POS catalogue.
   Spacer(Modifier.height(14.dp))
   Surface(color=Color(0xFFEAF1FF),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
    Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=17.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
@@ -1160,6 +1163,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
         writeOfflineCashierQueue(context,user,offlineQueue)
         enqueueOfflineCashierSync(context,user)
         acceptedReceipt=offlineReceiptFromPayload(saved,user,snapshot.branch,rate)
+        offlineToast="Sale saved offline. It will sync when internet returns."
         statusMessage="Sale saved locally as provisional. It is not an official server receipt."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
@@ -1184,6 +1188,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
         clearPendingCashierSale(context,user);pendingSaleJson=null
         offlineQueue=readOfflineCashierQueue(context,user)
         enqueueOfflineCashierSync(context,user)
+        offlineToast="Sale saved offline. It will sync when internet returns."
         statusMessage="Sale saved securely and queued for confirmation. You can continue with the next sale; this sale is not marked paid until the server confirms it."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
@@ -5456,6 +5461,7 @@ private fun workspaceGlyph(module:String):String = when(module) {
  "Payroll" -> "▤"
  "Staff & Activity" -> "♙"
  "Stock Requests","Low Stock" -> "▦"
+ "Saved Offline Sales" -> "↻"
  "Customer Database" -> "♧"
  "Supplier Database","Supplier Payment Request" -> "◇"
  "Bluetooth Devices" -> "ᛒ"
@@ -5471,7 +5477,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
   "admin"->listOf("POS & Catalogue","Catalogue Management","Ledgers & Accounts","Fixed Assets & Depreciation","Branch Management","Currency & Exchange Rate","Quotations & Invoices","Accounting & Finance","Payment Verification","Document Settings","Orders & Vouchers","Payroll","Staff & Activity","Stock Requests","Branch Transfers","Reports & Analytics","Customer Database","Supplier Database","Bluetooth Devices","Receipt & Printer Settings","Notifications")
   "manager"->listOf("POS & Sales","Quotations & Invoices","Payment Verification","Orders & Vouchers","Branch Transfers","Stock Requests","Reports","Notifications")
   "accountant"->listOf("Accountant Dashboard","Branch Transfers","Reports & Analytics","Notifications")
-  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
+  "worker"->listOf("POS & Catalogue","Quotations & Invoices","My Sales & History","Saved Offline Sales","Stock Requests","Supplier Payment Request","Low Stock","Bluetooth Devices","Receipt & Printer Settings","Branch Transfers","Notifications")
   else->emptyList()
  }
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding()) {
@@ -5562,6 +5568,7 @@ private fun NativeWorkspaceScreen(user:StaffUser,activeModule:String?,onOpen:(St
           "Bluetooth Devices"->"Printer connections"
           "Notifications"->"System alerts and updates"
           "My Sales & History"->"Your sales and receipts"
+          "Saved Offline Sales"->"Offline sales waiting for confirmation"
           "Supplier Payment Request"->"Supplier payment submissions"
           "Low Stock"->"Stock alerts"
           else->"Open section"
