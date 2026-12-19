@@ -945,10 +945,10 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
  val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
   if(!checkout && showHeader) {
-   Row(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter, vertical=6.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-    FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
-    FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
-    OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
+   Row(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter, vertical=3.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
+    FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=10.sp,fontWeight=FontWeight.SemiBold)}
+    FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=12.sp,fontWeight=FontWeight.Bold)}
+    OutlinedButton(onClick=onSignOut,contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp),shape=RoundedCornerShape(10.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Accent)){Text("Sign out",fontSize=9.sp,fontWeight=FontWeight.SemiBold)}
    }
   }
   if(!checkout) {
