@@ -4,6 +4,13 @@ plugins {
  id("org.jetbrains.kotlin.plugin.compose")
  id("com.google.gms.google-services")
 }
+
+val releaseKeystorePath = System.getenv("WIMBROOKE_RELEASE_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("WIMBROOKE_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("WIMBROOKE_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("WIMBROOKE_RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = listOf(releaseKeystorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }
+
 android {
  namespace = "zw.co.wimbrooke.nativeapp"
  compileSdk = 35
@@ -14,6 +21,22 @@ android {
   versionCode = 1
   versionName = "1.0.0"
   buildConfigField("String", "API_BASE_URL", "\"https://wimbrooke-enterprise-api.wimbrooke-investments-pvt-ltd.workers.dev/\"")
+ }
+ if (hasReleaseSigning) {
+  signingConfigs {
+   create("release") {
+    storeFile = file(releaseKeystorePath!!)
+    storePassword = releaseStorePassword
+    keyAlias = releaseKeyAlias
+    keyPassword = releaseKeyPassword
+   }
+  }
+ }
+ buildTypes {
+  getByName("release") {
+   isMinifyEnabled = false
+   if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+  }
  }
  buildFeatures { compose = true; buildConfig = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
