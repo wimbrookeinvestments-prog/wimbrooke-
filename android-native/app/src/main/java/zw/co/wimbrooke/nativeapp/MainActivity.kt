@@ -308,7 +308,7 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      token=null; user=null; branches=emptyList(); selectedBranch=null; posSnapshot=null
     }
    })
-  user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || (user!!.role=="worker" && activeModule=="POS & Catalogue") || (user!!.role=="manager" && activeModule=="POS & Sales")) -> MaterialTheme(colorScheme=lightColorScheme(primary=Accent,onPrimary=Color.White,secondary=Accent,onSecondary=Color.White,background=LightPage,onBackground=TextPrimary,surface=LightCard,onSurface=TextPrimary,outline=Color(0xFF9AAAC0))) { NativePosScreen(user!!,posSnapshot!!,token!!,{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{activeModule="Notifications"},{ 
+  user!=null && token!=null && posSnapshot!=null && ((user!!.role=="admin" && (activeModule==null || activeModule=="POS & Catalogue")) || (user!!.role=="worker" && activeModule=="POS & Catalogue") || (user!!.role=="manager" && activeModule=="POS & Sales")) -> MaterialTheme(colorScheme=lightColorScheme(primary=Accent,onPrimary=Color.White,secondary=Accent,onSecondary=Color.White,background=LightPage,onBackground=TextPrimary,surface=LightCard,onSurface=TextPrimary,outline=Color(0xFF9AAAC0))) { NativePosScreen(user!!,posSnapshot!!,token!!,activeModule=="POS & Catalogue",{ scope.launch { try { posSnapshot=withContext(Dispatchers.IO){getPosState(token!!,selectedBranch ?: user!!.branch)}.also{cachePosSnapshot(appContext,it)} } catch(_:Exception) {} } },{activeModule=if(user!!.role=="admin") "Administrator Dashboard" else null},{activeModule="Notifications"},{ 
    scope.launch {
     busy=true
     try { withContext(Dispatchers.IO){logout(token!!)} } catch(_:Exception) {}
@@ -876,7 +876,7 @@ private fun printCashierReceipt(context:android.content.Context,receipt:NativeRe
 }
 
 @Composable
-private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onSaleAccepted:()->Unit,onWorkspace:()->Unit,onNotifications:()->Unit,onSignOut:()->Unit) {
+private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,showHeader:Boolean,onSaleAccepted:()->Unit,onWorkspace:()->Unit,onNotifications:()->Unit,onSignOut:()->Unit) {
  val scope= rememberCoroutineScope()
  val context=LocalContext.current
  var pendingSaleJson by remember { mutableStateOf(readPendingCashierSale(context,user)) }
@@ -944,7 +944,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
-  if(!checkout && user.role!="manager") {
+  if(!checkout && showHeader) {
    Row(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter, vertical=6.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
     FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
     FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
