@@ -944,7 +944,7 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
-  if(!checkout) {
+  if(!checkout && user.role!="manager") {
    Row(Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter, vertical=6.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
     FilledTonalButton(onClick=onWorkspace,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("☰  Menu",fontSize=11.sp,fontWeight=FontWeight.SemiBold)}
     FilledTonalButton(onClick=onNotifications,contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFE5EEFF),contentColor=Accent)){Text("♢",fontSize=14.sp,fontWeight=FontWeight.Bold)}
