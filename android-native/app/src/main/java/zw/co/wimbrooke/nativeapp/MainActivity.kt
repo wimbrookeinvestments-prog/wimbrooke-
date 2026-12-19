@@ -913,7 +913,7 @@ private fun buildAdminCashierSalesPdf(cashier:AdminCashierOption,from:String,to:
  val output=ByteArrayOutputStream()
  val width=595
  val height=842
- val pageSize=24
+ val pageSize=18
  val pages=maxOf(1,(sales.size+pageSize-1)/pageSize)
  val totals=sales.groupBy { it.currency.ifBlank{"USD"} }.mapValues { entry -> entry.value.sumOf { it.total } }
  val ink=android.graphics.Color.rgb(24,39,62)
@@ -1181,6 +1181,8 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
  val primaryAmount=(receiptTotal-split).coerceAtLeast(0.0)
  val paymentModes=listOf("CASH","ECOCASH","BANK / SWIPE","DIRECT DEPOSIT","CREDIT")
  val splitModes=paymentModes.filter{it!="CREDIT"}
+ fun catalogueType(item:CatalogueItem):String = when(item.type.trim().uppercase()) { "SERVICE","SERVICES" -> "SERVICES"; "STOCK" -> "STOCK"; else -> item.type.trim().uppercase().ifBlank { "OTHER" } }
+ val catalogueCategories=listOf("ALL")+snapshot.items.map{catalogueType(it)}.distinct().sorted()
  Column(Modifier.fillMaxSize().background(LightPage).statusBarsPadding().navigationBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally) {
   if(!offlineToast.isNullOrBlank()) Surface(color=Color(0xFF173D2B),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().widthIn(max=ContentMaxWidth).padding(horizontal=PageGutter,vertical=5.dp)) { Text(offlineToast.orEmpty(),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(horizontal=13.dp,vertical=10.dp)) }
   if(!checkout && showHeader) {
@@ -1228,9 +1230,6 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
   Spacer(Modifier.height(12.dp))
    OutlinedTextField(query,{query=it;displayedItemLimit=4},Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(14.dp),label={Text("Search products and services")},colors=OutlinedTextFieldDefaults.colors(focusedTextColor=TextPrimary,unfocusedTextColor=TextPrimary,focusedLabelColor=Accent,unfocusedLabelColor=TextSecondary,focusedBorderColor=Accent,unfocusedBorderColor=Color(0xFF9AAAC0),cursorColor=Accent))
    Spacer(Modifier.height(10.dp))
-   fun catalogueType(item:CatalogueItem):String = when(item.type.trim().uppercase()) { "SERVICE","SERVICES" -> "SERVICES"; "STOCK" -> "STOCK"; else -> item.type.trim().uppercase().ifBlank { "OTHER" } }
-
-   val catalogueCategories=listOf("ALL")+snapshot.items.map{catalogueType(it)}.distinct().sorted()
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=3.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     catalogueCategories.forEach{category->FilterChip(selected=selectedCategory==category,onClick={selectedCategory=category;displayedItemLimit=24},label={Text(if(category=="ALL")"All items" else category,color=if(selectedCategory==category)Color.White else TextPrimary)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Accent,selectedLabelColor=Color.White,containerColor=Color(0xFFE5ECF6),labelColor=TextPrimary))}
    }
