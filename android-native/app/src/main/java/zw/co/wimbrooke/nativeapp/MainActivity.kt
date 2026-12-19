@@ -436,7 +436,7 @@ private fun readCachedBranches(context:android.content.Context):List<String> = t
 
 private fun parseUser(o:JSONObject)=StaffUser(
  o.optString("id"),o.optString("username"),o.optString("email"),
- o.optString("fullName",o.optString("full_name")),o.optString("role").lowercase(),
+ o.optString("fullName",o.optString("full_name")),o.optString("role").trim().lowercase().let { if(it=="administrator") "admin" else it },
  o.optString("title"),o.optString("branch")
 )
 private class ApiHttpException(val statusCode:Int,message:String):IOException(message)
