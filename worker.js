@@ -53,7 +53,7 @@ if((p==="/"||p==="/index.html")&&req.method==="GET")return new Response(HTML,{he
   const zeroTree=value=>{if(Array.isArray(value))return value.map(zeroTree);if(value&&typeof value==="object"){const out={};for(const [k,v] of Object.entries(value))out[k]=zeroTree(v);return out;}return typeof value==="number"?0:value;};
   const emptyByBranch=value=>{const out={};for(const b of branches)out[b]=[];return out;};
   for(const key of ["items","cart","customers","suppliers","sales","assets","orders","vouchers","journal","employees"])pos[key]=[];
-  for(const key of ["branchCustomers","branchJournal","branchOrders","branchVouchers","branchEmployees","branchStock"])pos[key]=emptyByBranch(pos[key]);
+  for(const key of ["branchCustomers","branchJournal","branchOrders","branchVouchers","branchEmployees"])pos[key]=emptyByBranch(pos[key]);pos.branchStock=Object.fromEntries(branches.map(b=>[b,{}]));
   for(const key of ["wallets","branchWallets","walletsByCurrency","branchWalletsByCurrency"])if(pos[key]&&typeof pos[key]==="object")pos[key]=zeroTree(pos[key]);
   pos.lastReceipt=null;pos.selectedCustomerId="";pos.selectedDocType=pos.selectedDocType||"INVOICE";pos.catalogFilter="ALL";pos.searchQuery="";pos.salesPeriod="DAY";pos.activeTab="pos";pos.cart=[];
   const adminStaff=(Array.isArray(legacy.staff)?legacy.staff:[]).filter(x=>x&&String(x.role).toLowerCase()==="admin");
