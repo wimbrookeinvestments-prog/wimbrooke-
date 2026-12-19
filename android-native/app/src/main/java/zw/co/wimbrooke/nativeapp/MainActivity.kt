@@ -891,7 +891,7 @@ private fun NativeSavedOfflineSalesScreen(user:StaffUser,onBack:()->Unit) {
   Text("These sales remain on this device until the server confirms them. Provisional records are not official receipts.",color=TextSecondary,fontSize=12.sp,modifier=Modifier.padding(top=4.dp,bottom=12.dp))
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedButton(onClick={refreshSaved();notice="Saved sales refreshed."},modifier=Modifier.weight(1f)){Text("REFRESH")}
-   Button(onClick={refreshSaved; if(pending.isNullOrBlank()&&queue.isEmpty())notice="No saved sales are waiting to sync." else if(!hasValidatedNetwork(context))notice="No verified internet connection. Your saved sales are safe on this device." else {enqueueOfflineCashierSync(context,user);notice="Sync queued. The app will retry safely."}},modifier=Modifier.weight(1f)){Text("SYNC SAVED SALES")}
+   Button(onClick={refreshSaved(); if(pending.isNullOrBlank()&&queue.isEmpty())notice="No saved sales are waiting to sync." else if(!hasValidatedNetwork(context))notice="No verified internet connection. Your saved sales are safe on this device." else {enqueueOfflineCashierSync(context,user);notice="Sync queued. The app will retry safely."}},modifier=Modifier.weight(1f)){Text("SYNC SAVED SALES")}
   }
   notice?.let{Text(it,color=Accent,fontSize=11.sp,modifier=Modifier.padding(vertical=8.dp))}
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=8.dp,bottom=16.dp)) {
