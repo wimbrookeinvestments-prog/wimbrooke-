@@ -60,6 +60,7 @@ if((p==="/"||p==="/index.html")&&req.method==="GET")return new Response(HTML,{he
   const walkIn=(Array.isArray(legacy.customers)?legacy.customers:[]).filter(x=>x&&String(x.id)==="C-0").slice(0,1);
   legacy.staff=adminStaff;legacy.products=[];legacy.customers=walkIn;legacy.suppliers=[];legacy.grns=[];legacy.deliveryNotes=[];legacy.auditLog=[];legacy.quotes=[];legacy.expenses=[];legacy.returns=[];legacy.sales=[];legacy.shift={isOpen:false,openedAt:null,openedBy:null,openingFloat:0,cashDrops:0};legacy.session=null;
   const now=new Date().toISOString(),auditId=crypto.randomUUID();
+  const apiIdempotencyTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='api_idempotency'").first();
   const statements=[
    env.DB.prepare("UPDATE app_records SET payload=?,updated_at=CURRENT_TIMESTAMP WHERE record_type='pos_state' AND record_id='main'").bind(JSON.stringify(pos)),
    env.DB.prepare("UPDATE app_settings SET setting_value=?,updated_at=CURRENT_TIMESTAMP WHERE setting_key='application_state'").bind(JSON.stringify(legacy)),
@@ -72,6 +73,7 @@ if((p==="/"||p==="/index.html")&&req.method==="GET")return new Response(HTML,{he
    env.DB.prepare("DELETE FROM stock_movements"),
    env.DB.prepare("DELETE FROM stock_requests"),
    env.DB.prepare("DELETE FROM app_records WHERE record_type='cashier_sale_idempotency'"),
+   ...(apiIdempotencyTable?[env.DB.prepare("DELETE FROM api_idempotency")]:[]),
    env.DB.prepare("DELETE FROM device_tokens WHERE user_id IN (SELECT id FROM staff WHERE role<>'admin')"),
    env.DB.prepare("DELETE FROM staff WHERE role<>'admin'"),
    env.DB.prepare("DELETE FROM login_attempts"),
