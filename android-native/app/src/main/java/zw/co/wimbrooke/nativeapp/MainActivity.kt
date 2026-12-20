@@ -440,9 +440,22 @@ private suspend fun getPosState(token:String,branch:String?):PosSnapshot = withC
   }
   val activeBranch=state.optString("activeBranch",branch.orEmpty())
   val walletRoot=state.optJSONObject("wallets")?:JSONObject()
-  fun walletMap(x:JSONObject?):Map<String,Double>{val out=mutableMapOf<String,Double>();x?.keys()?.forEach{key->out[key]=x.optDouble(key)};return out}
+  fun walletMap(x:JSONObject?):Map<String,Double>{
+   val out=mutableMapOf<String,Double>()
+   x?.keys()?.forEach{key->
+    val raw=x.opt(key)
+    val number=when(raw){is Number->raw.toDouble();is String->raw.trim().toDoubleOrNull();else->null}
+    if(number!=null&&number.isFinite())out[key]=number
+   }
+   return out
+  }
   val usdWallets=walletMap(walletRoot.optJSONObject("USD")?:walletRoot)
-  val zigWallets=walletMap(walletRoot.optJSONObject("ZiG")?:walletRoot.optJSONObject("ZWG")?:state.optJSONObject("walletsByCurrency")?.optJSONObject("ZiG")?:state.optJSONObject("branchWalletsByCurrency")?.optJSONObject(activeBranch))
+  val zigCurrencyRoot=state.optJSONObject("walletsByCurrency")?.optJSONObject("ZiG")
+  val branchCurrencyRoot=state.optJSONObject("branchWalletsByCurrency")?.optJSONObject(activeBranch)
+  val zigWalletSource=walletRoot.optJSONObject("ZiG")?:walletRoot.optJSONObject("ZWG")
+   ?:zigCurrencyRoot?.optJSONObject("ZiG")?:zigCurrencyRoot?.optJSONObject("ZWG")?:zigCurrencyRoot
+   ?:branchCurrencyRoot?.optJSONObject("ZiG")?:branchCurrencyRoot?.optJSONObject("ZWG")?:branchCurrencyRoot
+  val zigWallets=walletMap(zigWalletSource)
   val settingsObject=state.optJSONObject("receiptSettings")?.optJSONObject(activeBranch) ?: JSONObject()
   val receiptSettings=NativeReceiptSettings(settingsObject.optString("name"),settingsObject.optString("address"),settingsObject.optString("phone"),settingsObject.optString("cell"),settingsObject.optString("tin"),settingsObject.optString("paperWidth","80").ifBlank{"80"},settingsObject.optString("footer"))
   PosSnapshot(activeBranch,branchNames,items,state.optDouble("exchangeRateZiGPerUSD",state.optJSONObject("currencySettings")?.optDouble("exchangeRateZiGPerUSD",0.0) ?: 0.0),transferItems,receiptSettings,usdWallets,zigWallets)
