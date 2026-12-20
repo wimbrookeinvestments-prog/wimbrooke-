@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - native-apk-live-production-fresh
+  pull_request:
+    branches:
+      - native-apk-live-production-fresh
   workflow_dispatch:
 
 permissions:
