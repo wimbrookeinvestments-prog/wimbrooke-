@@ -264,7 +264,10 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
      branches=available.branches
      cachePosSnapshot(appContext,available)
-    } catch(e:Exception) { branches=readCachedBranches(appContext);branchError="OFFLINE: using saved branch data." }
+    } catch(e:Exception) {
+     branches=readCachedBranches(appContext)
+     branchError=if(branches.isNotEmpty()) "OFFLINE: using saved branch data." else workspaceDownloadFailure(e)
+    }
    } else { branches=readCachedBranches(appContext);branchError="OFFLINE MODE — choose a previously saved branch." }
    selectedBranch=null
   } else {
@@ -273,7 +276,10 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
    selectedBranch=assignedBranch
    posSnapshot=if(hasValidatedNetwork(appContext)) {
     try { withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}.also{cachePosSnapshot(appContext,it)} }
-    catch(e:Exception) { readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.") }
+    catch(e:Exception) {
+     readCachedPosSnapshot(appContext,assignedBranch)
+      ?: throw IOException(workspaceDownloadFailure(e),e)
+    }
    } else readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.")
   }
  }
@@ -310,7 +316,9 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
      try {
       posSnapshot=if(hasValidatedNetwork(appContext)) {
        try { withContext(Dispatchers.IO){getPosState(token!!,branch)}.also{cachePosSnapshot(appContext,it)} }
-       catch(e:Exception) { readCachedPosSnapshot(appContext,branch) ?: throw IOException("This branch has no saved offline data yet.") }
+       catch(e:Exception) {
+       readCachedPosSnapshot(appContext,branch) ?: throw IOException(workspaceDownloadFailure(e),e)
+      }
       } else readCachedPosSnapshot(appContext,branch) ?: throw IOException("This branch has no saved offline data yet. Connect once to download it.")
       selectedBranch=branch
      } catch(e:Exception) { branchError=e.message ?: "Could not load this branch." }
@@ -580,6 +588,14 @@ private fun parseUser(o:JSONObject)=StaffUser(
  o.optString("title"),o.optString("branch")
 )
 private class ApiHttpException(val statusCode:Int,message:String):IOException(message)
+private fun workspaceDownloadFailure(error:Exception):String {
+ val detail=error.message?.replace(Regex("[\\r\\n]+")," ")?.trim()?.take(180)
+ return if(error is ApiHttpException) {
+  "Could not download branch data from the server (HTTP ${error.statusCode})"+(if(!detail.isNullOrBlank()) ": ${detail}" else ".")
+ } else {
+  "Could not download branch data from the server"+(if(!detail.isNullOrBlank()) ": ${detail}" else " (${error.javaClass.simpleName}).")
+ }
+}
 private fun <T> request(req:Request,parse:(String)->T):T {
  // Native Android POST/PUT requests must carry the same trusted Origin accepted by the API.
  val trustedRequest=if(req.method=="POST"||req.method=="PUT") req.newBuilder().header("Origin",BuildConfig.API_BASE_URL.trimEnd('/')).build() else req
