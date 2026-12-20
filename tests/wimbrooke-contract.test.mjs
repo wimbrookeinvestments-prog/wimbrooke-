@@ -202,3 +202,19 @@ test("partial branch-transfer stock refresh does not advance the full POS revisi
   assert.doesNotMatch(flow, /wpStateRevision\s*=/);
   assert.doesNotMatch(flow, /wpLastSyncedState\s*=/);
 });
+
+
+test("non-admin branch projections and revision checks are locked to the assigned branch", () => {
+  const revisionStart = worker.indexOf('if(p==="\/api\/pos\/revision"&&req.method==="GET")');
+  const revisionEnd = worker.indexOf('if(p==="\/api\/pos\/state"&&req.method==="GET")', revisionStart);
+  const stateStart = revisionEnd;
+  const stateEnd = worker.indexOf('if(p==="\/api\/pos\/state"&&req.method==="PUT")', stateStart);
+  assert.notEqual(revisionStart, -1);
+  const revision = worker.slice(revisionStart, revisionEnd);
+  const state = worker.slice(stateStart, stateEnd);
+  assert.match(revision, /u\.role==="admin"\?requested:\(u\.branch\|\|""\)/);
+  assert.match(revision, /u\.role!=="admin"&&branch!==String\(u\.branch\|\|""\)/);
+  assert.match(state, /u\.role==="admin"\?\(branches\.includes\(requested\)/);
+  assert.match(state, /!branches\.includes\(b\).*outside your assignment/);
+  assert.match(state, /sales:Array\.isArray\(shared\.sales\)\?shared\.sales\.filter/);
+});
