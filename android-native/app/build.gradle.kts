@@ -5,6 +5,18 @@ plugins {
  id("com.google.gms.google-services")
 }
 android {
+ val releaseKeystorePath = System.getenv("WIMBROOKE_RELEASE_KEYSTORE_PATH")
+ val releaseStorePassword = System.getenv("WIMBROOKE_RELEASE_STORE_PASSWORD")
+ val releaseKeyAlias = System.getenv("WIMBROOKE_RELEASE_KEY_ALIAS")
+ val releaseKeyPassword = System.getenv("WIMBROOKE_RELEASE_KEY_PASSWORD")
+ signingConfigs {
+  create("officialRelease") {
+   storeFile = file(releaseKeystorePath ?: "missing-official-release-key.jks")
+   storePassword = releaseStorePassword
+   keyAlias = releaseKeyAlias
+   keyPassword = releaseKeyPassword
+  }
+ }
  namespace = "zw.co.wimbrooke.nativeapp"
  compileSdk = 35
  defaultConfig {
@@ -16,6 +28,12 @@ android {
   buildConfigField("String", "API_BASE_URL", "\"https://wimbrooke-enterprise-api.wimbrooke-investments-pvt-ltd.workers.dev/\"")
  }
  buildFeatures { compose = true; buildConfig = true }
+ buildTypes {
+  getByName("release") {
+   signingConfig = signingConfigs.getByName("officialRelease")
+   isMinifyEnabled = false
+  }
+ }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
 }
