@@ -18,6 +18,10 @@ Branding source uses the Wimbrooke artwork for the launcher icon, Android splash
 
 A manual GitHub Actions workflow is available at `.github/workflows/android-apk.yml` and builds `:app:assembleDebug` with JDK 17 and Gradle 8.9. The workflow is deliberately manual; no APK build is started automatically during source development.
 
+## Signed release build
+
+The production GitHub Actions workflow builds a release APK using the existing permanent release keystore secrets and verifies the APK certificate fingerprint before publishing the artifact. Do not replace or regenerate the permanent key.
+
 ## Release verification status
 
 Source commits and source read-back are not the same as a successful build or device test. Before release, run the manual build, resolve all compiler/dependency errors, install on supported Android devices, and verify each role, online/offline recovery, receipt/PDF output, Bluetooth/USB printing, notifications, and server-side payment/accounting behaviour. Firebase push delivery also depends on a valid Cloudflare Worker service-account secret. No physical printer test or production push-delivery test is implied by the presence of source code.
