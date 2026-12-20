@@ -1,7 +1,6 @@
 # Native Wimbrooke Android APK build
 name: Build Wimbrooke native Android APK
 
-# Manual builds remain available; this branch also builds when updated.
 on:
   workflow_dispatch:
   push:
@@ -13,8 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Build debug APK
+  build-official-release-apk:
+    name: Build and verify official signed APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -28,8 +27,6 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
 
       - name: Install required Android SDK components
         run: |
@@ -41,14 +38,39 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        working-directory: android-native
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Prepare permanent release keystore
+        env:
+          WIMBROOKE_RELEASE_KEYSTORE_BASE64: ${{ secrets.WIMBROOKE_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$WIMBROOKE_RELEASE_KEYSTORE_BASE64" || { echo "Missing permanent release keystore secret."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/wimbrooke-signing"
+          printf '%s' "$WIMBROOKE_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/wimbrooke-signing/wimbrooke-release.jks"
+          test -s "$RUNNER_TEMP/wimbrooke-signing/wimbrooke-release.jks"
 
-      - name: Upload APK
+      - name: Build release APK with permanent signing key
+        working-directory: android-native
+        env:
+          WIMBROOKE_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/wimbrooke-signing/wimbrooke-release.jks
+          WIMBROOKE_RELEASE_STORE_PASSWORD: ${{ secrets.WIMBROOKE_RELEASE_STORE_PASSWORD }}
+          WIMBROOKE_RELEASE_KEY_ALIAS: ${{ secrets.WIMBROOKE_RELEASE_KEY_ALIAS }}
+          WIMBROOKE_RELEASE_KEY_PASSWORD: ${{ secrets.WIMBROOKE_RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$WIMBROOKE_RELEASE_STORE_PASSWORD"
+          test -n "$WIMBROOKE_RELEASE_KEY_ALIAS"
+          test -n "$WIMBROOKE_RELEASE_KEY_PASSWORD"
+          gradle --no-daemon :app:assembleRelease
+
+      - name: Verify official APK signature
+        run: |
+          APK="$(find android-native/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK" || { echo "Release APK not found."; exit 1; }
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          echo "Verified signed release APK: $APK"
+
+      - name: Upload official signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: wimbrooke-native-debug-apk
-          path: android-native/app/build/outputs/apk/debug/*.apk
+          name: wimbrooke-native-official-signed-release
+          path: android-native/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
