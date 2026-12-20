@@ -1390,9 +1390,10 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,sho
         }
         clearPendingCashierSale(context,user);pendingSaleJson=null
         offlineQueue=readOfflineCashierQueue(context,user)
+        acceptedReceipt=runCatching{offlineReceiptFromPayload(failedPayload,user,snapshot.branch,rate)}.getOrNull()
         enqueueOfflineCashierSync(context,user)
-        offlineToast="Sale saved offline. It will sync when internet returns."
-        statusMessage="Sale saved securely and queued for confirmation. You can continue with the next sale; this sale is not marked paid until the server confirms it."
+        offlineToast="Sale saved offline. A provisional receipt is ready; confirmation will sync automatically."
+        statusMessage="Provisional receipt ready. Sale is safely queued and will be confirmed when the connection recovers."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
         statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected."
@@ -1619,6 +1620,13 @@ private fun saveOfflineCashierRejection(context:android.content.Context,user:Sta
  val prefs=offlineCashierQueuePrefs(context);val obj=try{JSONObject(prefs.getString(offlineCashierRejectedKey(user),"{}")?:"{}")}catch(_:Exception){JSONObject()}
  obj.put(requestId,reason.take(300));prefs.edit().putString(offlineCashierRejectedKey(user),obj.toString()).apply()
 }
+private fun clearOfflineCashierRejection(context:android.content.Context,user:StaffUser,requestId:String) {
+ val prefs=offlineCashierQueuePrefs(context);val obj=try{JSONObject(prefs.getString(offlineCashierRejectedKey(user),"{}")?:"{}")}catch(_:Exception){JSONObject()}
+ obj.remove(requestId);prefs.edit().putString(offlineCashierRejectedKey(user),obj.toString()).apply()
+}
+private fun isRecoverableCashierPosConflict(error:Exception):Boolean =
+ error is ApiHttpException && error.statusCode==409 &&
+  (error.message?: "").contains("POS data changed while this sale was being processed",ignoreCase=true)
 private fun enqueueOfflineCashierSync(context:android.content.Context,user:StaffUser) {
  if(user.role!="worker" || user.id.isBlank() || user.branch.isBlank()) return
  val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -1724,7 +1732,8 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
     submitNativeCashierSale(token,legacyPending,legacyId)
     clearPendingCashierSale(applicationContext,staff)
    } catch(e:Exception) {
-    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) {
+    if(isRecoverableCashierPosConflict(e)) return Result.retry()
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,409,425,429)) {
      saveOfflineCashierRejection(applicationContext,staff,legacyId,e.message ?: "Server rejected saved sale (HTTP "+e.statusCode+").")
      return Result.failure()
     }
@@ -1733,6 +1742,11 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
   }
   val queued=readOfflineCashierQueue(applicationContext,staff)
   if(queued.isEmpty()) return Result.success()
+  val oldRejections=readOfflineCashierRejections(applicationContext,staff)
+  oldRejections.forEach { (id,reason) ->
+   if(reason.contains("POS data changed while this sale was being processed",ignoreCase=true))
+    clearOfflineCashierRejection(applicationContext,staff,id)
+  }
   val rejected=readOfflineCashierRejections(applicationContext,staff)
   val pending=queued.filterNot { saved -> runCatching { rejected.containsKey(JSONObject(saved).optString("clientRequestId")) }.getOrDefault(false) }
   if(pending.isEmpty()) return Result.success()
@@ -1754,7 +1768,8 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
     }
     writeOfflineCashierQueue(applicationContext,staff,updatedQueue)
    } catch(e:Exception) {
-    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved and will not be retried automatically.");return Result.failure() }
+    if(isRecoverableCashierPosConflict(e)) return Result.retry()
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,409,425,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved and will not be retried automatically.");return Result.failure() }
     return Result.retry()
    }
   }
