@@ -1079,8 +1079,11 @@ private fun NativePosScreen(user:StaffUser,snapshot:PosSnapshot,token:String,onS
         }
         clearPendingCashierSale(context,user);pendingSaleJson=null
         offlineQueue=readOfflineCashierQueue(context,user)
+        // Show a locally generated provisional receipt even when the request reached
+        // the server but its response was lost. Keep the same request ID for retries.
+        acceptedReceipt=offlineReceiptFromPayload(failedPayload,user,snapshot.branch,rate)
         enqueueOfflineCashierSync(context,user)
-        statusMessage="Sale saved securely and queued for confirmation. You can continue with the next sale; this sale is not marked paid until the server confirms it."
+        statusMessage="Receipt saved on this device. Sale queued for server confirmation; do not create it again."
         cart=emptyList();requestId=java.util.UUID.randomUUID().toString();checkout=false
        } else {
         statusMessage=e.message ?: "Sale was not confirmed. Retry safely when connected."
@@ -1258,7 +1261,7 @@ private fun enqueueOfflineCashierSync(context:android.content.Context,user:Staff
  val work=OneTimeWorkRequestBuilder<OfflineCashierSyncWorker>()
   .setInputData(androidx.work.workDataOf("userId" to user.id,"branch" to user.branch))
   .setConstraints(constraints)
-  .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS)
+  .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,10,TimeUnit.SECONDS)
   .build()
  val uniqueName="wimbrooke-offline-sales-"+user.id+"-"+user.branch
  WorkManager.getInstance(context).enqueueUniqueWork(uniqueName,ExistingWorkPolicy.APPEND_OR_REPLACE,work)
@@ -1357,7 +1360,9 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
     submitNativeCashierSale(token,legacyPending,legacyId)
     clearPendingCashierSale(applicationContext,staff)
    } catch(e:Exception) {
-    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) {
+    // 409 means the server state changed during processing. The request may
+    // already have been accepted, so retain the idempotency key and retry safely.
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,409,429)) {
      saveOfflineCashierRejection(applicationContext,staff,legacyId,e.message ?: "Server rejected saved sale (HTTP "+e.statusCode+").")
      return Result.failure()
     }
@@ -1387,7 +1392,9 @@ class OfflineCashierSyncWorker(appContext:android.content.Context,params:WorkerP
     }
     writeOfflineCashierQueue(applicationContext,staff,updatedQueue)
    } catch(e:Exception) {
-    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved and will not be retried automatically.");return Result.failure() }
+    // A 409 is a recoverable state conflict, not proof that the sale is invalid.
+    // Keep the queued payload and original request ID; server idempotency prevents duplicates.
+    if(e is ApiHttpException && e.statusCode in 400..499 && e.statusCode !in listOf(408,409,429)) { saveOfflineCashierRejection(applicationContext,staff,requestId,e.message ?: "Server rejected this sale (HTTP "+e.statusCode+"). Sale remains saved for review.");return Result.failure() }
     return Result.retry()
    }
   }
