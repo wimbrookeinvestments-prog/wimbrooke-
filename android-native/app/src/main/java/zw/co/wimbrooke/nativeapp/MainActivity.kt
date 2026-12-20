@@ -2408,8 +2408,10 @@ private fun hasValidatedNetwork(context:android.content.Context):Boolean {
  val manager=context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
  val network=manager.activeNetwork ?: return false
  val capabilities=manager.getNetworkCapabilities(network) ?: return false
- return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-  capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+ // INTERNET means Android has an internet-capable network. Do not require VALIDATED:
+ // some working Wi-Fi/mobile networks leave VALIDATED unset, but must still try the live API.
+ // Actual API failures are handled by the existing online/offline fallback.
+ return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 
