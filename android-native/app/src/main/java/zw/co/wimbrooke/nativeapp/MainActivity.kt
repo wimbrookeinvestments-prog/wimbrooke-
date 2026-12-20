@@ -258,29 +258,32 @@ private fun WimbrookeApp(loadToken:()->String?,saveToken:(String)->Unit,clearTok
   cacheStaffUser(appContext,staff)
   scheduleWimbrookeSystemSync(appContext,staff)
   enqueueOfflineCashierSync(appContext,staff)
+  // Always attempt the authenticated live API first. Android network capability
+  // checks can be stale or report INTERNET unavailable even while data requests work.
+  // The server remains authoritative; encrypted cache is only a fallback.
   if(staff.role=="admin") {
-   if(hasValidatedNetwork(appContext)) {
-    try {
-     val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
-     branches=available.branches
-     cachePosSnapshot(appContext,available)
-    } catch(e:Exception) {
-     branches=readCachedBranches(appContext)
-     branchError=if(branches.isNotEmpty()) "OFFLINE: using saved branch data." else workspaceDownloadFailure(e)
-    }
-   } else { branches=readCachedBranches(appContext);branchError="OFFLINE MODE — choose a previously saved branch." }
+   try {
+    val available=withContext(Dispatchers.IO){getPosState(accessToken,null)}
+    branches=available.branches
+    cachePosSnapshot(appContext,available)
+    branchError=""
+   } catch(e:Exception) {
+    if(e is ApiHttpException && e.statusCode in listOf(401,403,409)) throw e
+    branches=readCachedBranches(appContext)
+    branchError=if(branches.isNotEmpty()) "OFFLINE: using saved branch data. "+workspaceDownloadFailure(e) else workspaceDownloadFailure(e)
+   }
    selectedBranch=null
   } else {
    val assignedBranch=staff.branch.trim()
    if(assignedBranch.isBlank()) throw IOException("Your staff account has no assigned branch. Ask an administrator to assign your branch before signing in.")
    selectedBranch=assignedBranch
-   posSnapshot=if(hasValidatedNetwork(appContext)) {
-    try { withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}.also{cachePosSnapshot(appContext,it)} }
-    catch(e:Exception) {
-     readCachedPosSnapshot(appContext,assignedBranch)
-      ?: throw IOException(workspaceDownloadFailure(e),e)
-    }
-   } else readCachedPosSnapshot(appContext,assignedBranch) ?: throw IOException("No saved offline branch data is available yet. Connect once to download this branch's data.")
+   posSnapshot=try {
+    withContext(Dispatchers.IO){getPosState(accessToken,assignedBranch)}.also{cachePosSnapshot(appContext,it)}
+   } catch(e:Exception) {
+    if(e is ApiHttpException && e.statusCode in listOf(401,403,409)) throw e
+    readCachedPosSnapshot(appContext,assignedBranch)
+     ?: throw IOException(workspaceDownloadFailure(e),e)
+   }
   }
  }
  LaunchedEffect(Unit) {
