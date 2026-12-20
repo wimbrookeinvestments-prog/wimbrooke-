@@ -26,8 +26,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Use preinstalled Android SDK
+        run: |
+          test -n "${ANDROID_HOME:-}" || test -n "${ANDROID_SDK_ROOT:-}"
+          echo "Android SDK environment is available."
 
       - name: Install required Android SDK components
         run: |
