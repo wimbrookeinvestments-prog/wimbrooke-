@@ -1,7 +1,5 @@
-# Native Wimbrooke Android APK build
-name: Build Wimbrooke native Android APK
+name: Build signed Wimbrooke Android release APK
 
-# Builds are intentionally manual while development is in progress.
 on:
   workflow_dispatch:
 
@@ -9,11 +7,11 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Build debug APK
+  build-release-apk:
+    name: Build and verify signed release APK
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
+      - name: Check out synchronized GitLab source
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -35,14 +33,50 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        working-directory: android-native
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Prepare permanent release key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.WIMBROOKE_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.WIMBROOKE_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.WIMBROOKE_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.WIMBROOKE_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_KEYSTORE_BASE64" || { echo "Missing WIMBROOKE_RELEASE_KEYSTORE_BASE64"; exit 1; }
+          test -n "$RELEASE_STORE_PASSWORD" || { echo "Missing WIMBROOKE_RELEASE_STORE_PASSWORD"; exit 1; }
+          test -n "$RELEASE_KEY_ALIAS" || { echo "Missing WIMBROOKE_RELEASE_KEY_ALIAS"; exit 1; }
+          test -n "$RELEASE_KEY_PASSWORD" || { echo "Missing WIMBROOKE_RELEASE_KEY_PASSWORD"; exit 1; }
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/wimbrooke-release.keystore"
+          test -s "$RUNNER_TEMP/wimbrooke-release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/wimbrooke-release.keystore" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          echo "WIMBROOKE_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/wimbrooke-release.keystore" >> "$GITHUB_ENV"
+          echo "WIMBROOKE_RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "WIMBROOKE_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "WIMBROOKE_RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Upload APK
+      - name: Build signed release APK
+        working-directory: android-native
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify APK signature and permanent certificate
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.WIMBROOKE_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.WIMBROOKE_RELEASE_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APK="android-native/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
+          EXPECTED="$(keytool -exportcert -rfc -keystore "$RUNNER_TEMP/wimbrooke-release.keystore" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//;s/://g' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-signature.txt" | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$EXPECTED"
+          test -n "$ACTUAL"
+          test "$EXPECTED" = "$ACTUAL" || { echo "APK certificate does not match the configured permanent release key"; exit 1; }
+          echo "APK signature verified against the configured permanent release certificate."
+
+      - name: Upload signed release APK only
         uses: actions/upload-artifact@v4
         with:
-          name: wimbrooke-native-debug-apk
-          path: android-native/app/build/outputs/apk/debug/*.apk
+          name: wimbrooke-signed-release-apk
+          path: android-native/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

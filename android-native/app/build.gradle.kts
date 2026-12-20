@@ -15,6 +15,20 @@ android {
   versionName = "1.0.0"
   buildConfigField("String", "API_BASE_URL", "\"https://wimbrooke-enterprise-api.wimbrooke-investments-pvt-ltd.workers.dev/\"")
  }
+ signingConfigs {
+  create("release") {
+   storeFile = file(System.getenv("WIMBROOKE_RELEASE_KEYSTORE_PATH") ?: "missing-release.keystore")
+   storePassword = System.getenv("WIMBROOKE_RELEASE_STORE_PASSWORD") ?: ""
+   keyAlias = System.getenv("WIMBROOKE_RELEASE_KEY_ALIAS") ?: ""
+   keyPassword = System.getenv("WIMBROOKE_RELEASE_KEY_PASSWORD") ?: ""
+  }
+ }
+ buildTypes {
+  getByName("release") {
+   signingConfig = signingConfigs.getByName("release")
+   isMinifyEnabled = false
+  }
+ }
  buildFeatures { compose = true; buildConfig = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
